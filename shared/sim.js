@@ -1,0 +1,631 @@
+// Deterministic obstacle-course simulation shared by the server, the bots and
+// the client's prediction. Every hazard is a pure function of the round tick,
+// so only players (and the few touch-activated tiles) travel over the network.
+export const TICK = 60,
+  DT = 1 / TICK;
+export const RADIUS = 0.36,
+  HEIGHT = 1.78;
+export const RUN = 6.3,
+  JUMP = 7.4,
+  GRAVITY = 20;
+const SPHERES = [RADIUS, 0.9, HEIGHT - RADIUS];
+const mod = (a, b) => ((a % b) + b) % b;
+
+export function euler(x, y, z) {
+  const a = Math.cos(x),
+    b = Math.sin(x),
+    c = Math.cos(y),
+    d = Math.sin(y),
+    e = Math.cos(z),
+    f = Math.sin(z);
+  return [
+    c * e + d * f * b,
+    d * e * b - c * f,
+    a * d,
+    a * f,
+    a * e,
+    -b,
+    c * f * b - d * e,
+    d * f + c * e * b,
+    a * c,
+  ];
+}
+function mul(a, b) {
+  const o = new Array(9);
+  for (let r = 0; r < 3; r++)
+    for (let c = 0; c < 3; c++)
+      o[r * 3 + c] =
+        a[r * 3] * b[c] + a[r * 3 + 1] * b[c + 3] + a[r * 3 + 2] * b[c + 6];
+  return o;
+}
+const rotX = (a) => euler(a, 0, 0),
+  rotY = (a) => euler(0, a, 0),
+  rotZ = (a) => euler(0, 0, a);
+
+export function spinAngle(m, t) {
+  if (!m.acc) return m.ph + m.w * t;
+  const k = Math.max(0, t),
+    ramp = Math.min(k, m.until || 60);
+  return (
+    m.ph +
+    m.w * t +
+    Math.sign(m.w) * (0.5 * m.acc * ramp * ramp + m.acc * ramp * (k - ramp))
+  );
+}
+
+// Pose of a part at time t (seconds since GO). `touched` is the tick a tile was
+// first stepped on, or undefined.
+export function pose(part, t, touched) {
+  const m = part.motion,
+    p = part.p;
+  const o = { x: p[0], y: p[1], z: p[2], m: part.m, on: true };
+  if (!m) return o;
+  switch (m.k) {
+    case "spin": {
+      const a = spinAngle(m, t),
+        c = Math.cos(a),
+        s = Math.sin(a),
+        dx = p[0] - m.c[0],
+        dz = p[2] - m.c[1];
+      o.x = m.c[0] + dx * c + dz * s;
+      o.z = m.c[1] - dx * s + dz * c;
+      o.m = mul(rotY(a), part.m);
+      break;
+    }
+    case "slide": {
+      const s = Math.sin((t / m.per + m.ph) * Math.PI * 2);
+      o.x += m.a[0] * s;
+      o.y += m.a[1] * s;
+      o.z += m.a[2] * s;
+      break;
+    }
+    case "pend": {
+      const a = m.amp * Math.sin((t / m.per + m.ph) * Math.PI * 2);
+      o.x = p[0] + m.len * Math.sin(a);
+      o.y = p[1] - m.len * Math.cos(a);
+      o.m = mul(rotZ(a), part.m);
+      break;
+    }
+    case "log":
+      o.m = mul(part.m, rotY(m.w * t));
+      if (m.bob) o.y += Math.sin(t * 1.7 + m.ph) * m.bob;
+      break;
+    case "path": {
+      let s = mod(t + m.ph, m.per) * m.v,
+        i = 0;
+      const total = s;
+      while (i < m.seg.length && s > m.seg[i]) s -= m.seg[i++];
+      if (i >= m.seg.length) {
+        o.on = false;
+        i = m.seg.length - 1;
+        s = m.seg[i];
+      }
+      const a = m.pts[i],
+        b = m.pts[i + 1],
+        k = s / m.seg[i];
+      o.x = a[0] + (b[0] - a[0]) * k;
+      o.y = a[1] + (b[1] - a[1]) * k;
+      o.z = a[2] + (b[2] - a[2]) * k;
+      o.m = mul(rotX(total / m.r), part.m);
+      break;
+    }
+    case "shot": {
+      const k = mod(t + m.ph, m.per);
+      o.on = k < m.life && t > -0.5;
+      o.x += m.v[0] * k;
+      o.y += m.v[1] * k - 4.9 * k * k * (m.g ?? 1);
+      o.z += m.v[2] * k;
+      break;
+    }
+    case "tile": {
+      if (m.bob) o.y += Math.sin(t * 1.4 + m.ph) * m.bob;
+      if (m.at !== undefined && t > m.at) {
+        const k = t - m.at;
+        o.y -= k * k * 6;
+        o.on = k < 0.25;
+      } else if (touched !== undefined) {
+        const k = t - touched / TICK - m.delay;
+        if (k > 0 && (!m.back || k < m.back)) {
+          o.y -= Math.min(30, k * k * 8);
+          o.on = k < 0.12;
+        }
+      }
+      break;
+    }
+  }
+  return o;
+}
+
+export function boundRadius(part) {
+  return part.shape === "box"
+    ? Math.hypot(...part.s)
+    : part.shape === "cyl"
+      ? Math.hypot(part.r, part.h / 2)
+      : part.r;
+}
+
+const CELL = 5;
+export class World {
+  constructor(course) {
+    this.course = course;
+    this.touched = new Map();
+    this.cache = new Map();
+    this.cells = new Map();
+    this.colliders = course.parts.filter((p) => !p.deco);
+    for (const part of this.colliders) {
+      part.br = boundRadius(part);
+      let lo = part.p[2],
+        hi = lo;
+      if (part.motion)
+        for (let t = 0; t < 40; t += 0.1) {
+          const o = pose(part, t);
+          if (!o.on) continue;
+          lo = Math.min(lo, o.z);
+          hi = Math.max(hi, o.z);
+        }
+      for (
+        let c = Math.floor((lo - part.br - 1) / CELL);
+        c <= Math.floor((hi + part.br + 1) / CELL);
+        c++
+      ) {
+        if (!this.cells.has(c)) this.cells.set(c, []);
+        this.cells.get(c).push(part);
+      }
+    }
+  }
+  near(z) {
+    return this.cells.get(Math.floor(z / CELL)) || [];
+  }
+  poseAt(part, tick) {
+    if (!part.motion) return (part.still ||= pose(part, 0));
+    let row = this.cache.get(tick);
+    if (!row) this.cache.set(tick, (row = new Map()));
+    let o = row.get(part.id);
+    if (!o)
+      row.set(
+        part.id,
+        (o = pose(part, tick * DT, this.touchedAt(part.id, tick))),
+      );
+    return o;
+  }
+  touchedAt(id, tick) {
+    const t = this.touched.get(id);
+    return t !== undefined && t <= tick ? t : undefined;
+  }
+  touch(part, tick) {
+    const old = this.touched.get(part.id);
+    if (old !== undefined) {
+      const m = part.motion;
+      if (!m?.back || tick * DT < old * DT + m.delay + m.back) return false;
+    }
+    this.setTouched(part.id, tick);
+    return true;
+  }
+  setTouched(id, tick) {
+    this.touched.set(id, tick);
+    for (const [k, row] of this.cache) if (k >= tick) row.delete(id);
+  }
+  prune(tick) {
+    for (const k of this.cache.keys()) if (k < tick) this.cache.delete(k);
+  }
+}
+
+export function newPlayer(course, slot) {
+  const s = spawnPoint(course, 0, slot);
+  return {
+    x: s[0],
+    y: s[1],
+    z: s[2],
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    yaw: Math.PI,
+    ground: 1,
+    air: 0,
+    stun: 0,
+    safe: 0,
+    dive: 0,
+    diveCd: 0,
+    jumpBuf: 0,
+    down: 0,
+    cp: 0,
+    done: 0,
+    out: 0,
+    slot,
+    ev: 0,
+  };
+}
+export function spawnPoint(course, cp, slot) {
+  const c = course.checkpoints[cp],
+    cols = c.cols || 4;
+  if (c.ring) {
+    const a = (slot / 12) * Math.PI * 2;
+    return [
+      c.p[0] + Math.sin(a) * c.ring,
+      c.p[1] + 0.05,
+      c.p[2] + Math.cos(a) * c.ring,
+    ];
+  }
+  const w = c.w || 9;
+  return [
+    c.p[0] + (((slot % cols) + 0.5) / cols - 0.5) * w,
+    c.p[1] + 0.05,
+    c.p[2] + Math.floor(slot / cols) * 1.5,
+  ];
+}
+export const EV = { JUMP: 1, HIT: 2, SPLASH: 4, LAND: 8, DIVE: 16, CP: 32 };
+
+const lp = [0, 0, 0],
+  cp = [0, 0, 0];
+// Closest point on a part to a sphere centre. Returns penetration depth and
+// writes the world normal to `n` and world contact to `w`.
+const n = [0, 0, 0],
+  w = [0, 0, 0];
+function contact(part, o, x, y, z) {
+  const dx = x - o.x,
+    dy = y - o.y,
+    dz = z - o.z,
+    reach = part.br + RADIUS + 0.05;
+  if (dx * dx + dy * dy + dz * dz > reach * reach) return 0;
+  if (part.shape === "sphere") {
+    const d = Math.hypot(dx, dy, dz) || 1e-6;
+    n[0] = dx / d;
+    n[1] = dy / d;
+    n[2] = dz / d;
+    w[0] = o.x + n[0] * part.r;
+    w[1] = o.y + n[1] * part.r;
+    w[2] = o.z + n[2] * part.r;
+    return part.r + RADIUS - d;
+  }
+  const m = o.m;
+  lp[0] = m[0] * dx + m[3] * dy + m[6] * dz;
+  lp[1] = m[1] * dx + m[4] * dy + m[7] * dz;
+  lp[2] = m[2] * dx + m[5] * dy + m[8] * dz;
+  let nx = 0,
+    ny = 0,
+    nz = 0,
+    d;
+  if (part.shape === "box") {
+    const s = part.s;
+    for (let i = 0; i < 3; i++) cp[i] = Math.max(-s[i], Math.min(s[i], lp[i]));
+    nx = lp[0] - cp[0];
+    ny = lp[1] - cp[1];
+    nz = lp[2] - cp[2];
+    d = Math.hypot(nx, ny, nz);
+    if (d > RADIUS) return 0;
+    if (d < 1e-6) {
+      let best = 0,
+        bd = Infinity;
+      for (let i = 0; i < 3; i++) {
+        const q = s[i] - Math.abs(lp[i]);
+        if (q < bd) {
+          bd = q;
+          best = i;
+        }
+      }
+      const sg = lp[best] < 0 ? -1 : 1;
+      nx = best === 0 ? sg : 0;
+      ny = best === 1 ? sg : 0;
+      nz = best === 2 ? sg : 0;
+      d = -bd;
+    } else {
+      nx /= d;
+      ny /= d;
+      nz /= d;
+    }
+  } else {
+    const hh = part.h / 2,
+      rad = Math.hypot(lp[0], lp[2]) || 1e-6,
+      ux = lp[0] / rad,
+      uz = lp[2] / rad;
+    const cr = Math.min(rad, part.r),
+      cy = Math.max(-hh, Math.min(hh, lp[1]));
+    cp[0] = ux * cr;
+    cp[1] = cy;
+    cp[2] = uz * cr;
+    const er = rad - cr,
+      ey = lp[1] - cy;
+    d = Math.hypot(er, ey);
+    if (d > RADIUS) return 0;
+    if (d < 1e-6) {
+      if (part.r - rad < hh - Math.abs(lp[1])) {
+        nx = ux;
+        nz = uz;
+        d = rad - part.r;
+      } else {
+        ny = lp[1] < 0 ? -1 : 1;
+        d = Math.abs(lp[1]) - hh;
+      }
+    } else {
+      nx = (ux * er) / d;
+      ny = ey / d;
+      nz = (uz * er) / d;
+    }
+  }
+  n[0] = m[0] * nx + m[1] * ny + m[2] * nz;
+  n[1] = m[3] * nx + m[4] * ny + m[5] * nz;
+  n[2] = m[6] * nx + m[7] * ny + m[8] * nz;
+  w[0] = o.x + m[0] * cp[0] + m[1] * cp[1] + m[2] * cp[2];
+  w[1] = o.y + m[3] * cp[0] + m[4] * cp[1] + m[5] * cp[2];
+  w[2] = o.z + m[6] * cp[0] + m[7] * cp[1] + m[8] * cp[2];
+  return RADIUS - d;
+}
+const sv = [0, 0, 0];
+function surfaceVelocity(world, part, o, tick) {
+  sv[0] = sv[1] = sv[2] = 0;
+  if (!part.motion) return;
+  const q = world.poseAt(part, tick - 1);
+  if (!q.on) return;
+  const dx = w[0] - o.x,
+    dy = w[1] - o.y,
+    dz = w[2] - o.z,
+    a = o.m,
+    b = q.m;
+  const lx = a[0] * dx + a[3] * dy + a[6] * dz,
+    ly = a[1] * dx + a[4] * dy + a[7] * dz,
+    lz = a[2] * dx + a[5] * dy + a[8] * dz;
+  sv[0] = (w[0] - q.x - b[0] * lx - b[1] * ly - b[2] * lz) * TICK;
+  sv[1] = (w[1] - q.y - b[3] * lx - b[4] * ly - b[5] * lz) * TICK;
+  sv[2] = (w[2] - q.z - b[6] * lx - b[7] * ly - b[8] * lz) * TICK;
+  if (Math.hypot(...sv) > 45) sv[0] = sv[1] = sv[2] = 0;
+}
+
+// Advance one player by one tick. input: {x, z, jump, dive} with x/z in world
+// space, |xz| <= 1. `dry` rollouts (bots) never touch shared tiles.
+export function step(world, p, input, tick, dt = DT, dry = false) {
+  const course = world.course;
+  p.ev = 0;
+  if (p.out) return;
+  if (p.down > 0) {
+    p.down -= dt;
+    if (p.down <= 0) {
+      if (course.survival) {
+        p.out = tick;
+        return;
+      }
+      const s = spawnPoint(course, p.cp, p.slot);
+      p.x = s[0];
+      p.y = s[1];
+      p.z = s[2];
+      p.vx = p.vy = p.vz = 0;
+      p.yaw = Math.PI;
+      p.down = p.stun = p.dive = 0;
+      p.safe = 1.5;
+      p.ground = 1;
+    }
+    return;
+  }
+  p.stun = Math.max(0, p.stun - dt);
+  p.safe = Math.max(0, p.safe - dt);
+  p.diveCd = Math.max(0, p.diveCd - dt);
+  p.dive = Math.max(0, p.dive - dt);
+  p.jumpBuf = input.jump ? 0.12 : Math.max(0, p.jumpBuf - dt);
+  const free = p.stun <= 0 && p.dive <= 0;
+  let ix = free ? input.x : 0,
+    iz = free ? input.z : 0;
+  const il = Math.hypot(ix, iz);
+  if (il > 1) {
+    ix /= il;
+    iz /= il;
+  }
+  const slip = p.slip || 0,
+    grounded = p.ground > 0;
+  const acc = !free ? (grounded ? 7 : 0.6) : grounded ? (slip ? 11 : 46) : 17;
+  const bx = p.gx || 0,
+    bz = p.gz || 0;
+  const tx = ix * RUN + bx,
+    tz = iz * RUN + bz;
+  let ax = tx - p.vx,
+    az = tz - p.vz;
+  if (!free && !grounded) ax = az = 0;
+  const al = Math.hypot(ax, az),
+    mx = acc * dt;
+  if (al > mx) {
+    ax *= mx / al;
+    az *= mx / al;
+  }
+  p.vx += ax;
+  p.vz += az;
+  if (free && il > 0.1) {
+    const want = Math.atan2(ix, iz);
+    const dy = Math.atan2(Math.sin(want - p.yaw), Math.cos(want - p.yaw));
+    p.yaw += Math.max(-14 * dt, Math.min(14 * dt, dy));
+  }
+  if (free && p.jumpBuf > 0 && (grounded || p.air < 0.1) && !p.jumped) {
+    p.vy = JUMP + Math.max(0, p.gy || 0);
+    p.ground = 0;
+    p.jumped = 1;
+    p.jumpBuf = 0;
+    p.ev |= EV.JUMP;
+  }
+  if (free && input.dive && p.diveCd <= 0) {
+    const dx = il > 0.1 ? ix / Math.max(il, 1) : Math.sin(p.yaw),
+      dz = il > 0.1 ? iz / Math.max(il, 1) : Math.cos(p.yaw);
+    p.vx = dx * 8.6 + bx;
+    p.vz = dz * 8.6 + bz;
+    p.vy = Math.max(p.vy, 3.4);
+    p.dive = 0.75;
+    p.diveCd = 1.5;
+    p.ground = 0;
+    p.jumped = 1;
+    p.ev |= EV.DIVE;
+  }
+  const was = p.ground > 0;
+  p.vy -= GRAVITY * dt;
+  if (p.vy < -24) p.vy = -24;
+  p.x += p.vx * dt;
+  p.y += p.vy * dt;
+  p.z += p.vz * dt;
+  p.ground = 0;
+  const fall = p.vy;
+  resolve(world, p, tick, dt, dry, false);
+  if (!p.ground && was && !p.jumped && p.stun <= 0 && p.vy < 1) {
+    // Stick to descending slopes and small steps.
+    const y = p.y,
+      vy = p.vy;
+    p.y -= 0.2;
+    resolve(world, p, tick, dt, dry, true);
+    if (!p.ground) {
+      p.y = y;
+      p.vy = vy;
+    }
+  }
+  if (p.ground) {
+    if (!was && fall < -4) p.ev |= EV.LAND;
+    p.air = 0;
+    if (p.vy <= 0.5 + Math.max(0, p.gy || 0)) p.jumped = 0;
+  } else {
+    p.air += dt;
+    if (p.air > 0.12) {
+      p.slip = 0;
+      const k = Math.max(0, 1 - dt * 1.2);
+      p.gx = (p.gx || 0) * k;
+      p.gz = (p.gz || 0) * k;
+    }
+  }
+  if (p.y < course.killY) {
+    p.down = 1.3;
+    p.ev |= EV.SPLASH;
+    p.vx = p.vz = 0;
+    return;
+  }
+  if (!course.survival && p.ground && !p.done) {
+    const next = course.checkpoints[p.cp + 1];
+    if (next && p.z < next.at) {
+      p.cp++;
+      p.ev |= EV.CP;
+    }
+    if (p.z < course.finishZ) p.done = tick;
+  }
+}
+function resolve(world, p, tick, dt, dry, probe) {
+  const list = world.near(p.z);
+  for (let i = 0; i < list.length; i++) {
+    const part = list[i];
+    if (probe && part.hit) continue;
+    const o = world.poseAt(part, tick);
+    if (!o.on) continue;
+    const ry = p.y + 0.9 - o.y,
+      rr = part.br + 1.4;
+    const qx = p.x - o.x,
+      qz = p.z - o.z;
+    if (qx * qx + qz * qz + ry * ry > rr * rr) continue;
+    for (let k = 0; k < (probe ? 1 : 3); k++) {
+      const depth = contact(part, o, p.x, p.y + SPHERES[k], p.z);
+      if (depth <= 0) continue;
+      if (part.pass) {
+        if (!dry) world.onTouch?.(part, p);
+        break;
+      }
+      surfaceVelocity(world, part, o, tick);
+      const sp = Math.hypot(sv[0], sv[2]);
+      if (part.hit && p.safe <= 0 && (sp > 1.2 || part.always)) {
+        const nh = Math.hypot(n[0], n[2]) || 1;
+        let hx = n[0] / nh,
+          hz = n[2] / nh;
+        if (sp > 1.2) {
+          hx = hx * 0.45 + (sv[0] / sp) * 0.55;
+          hz = hz * 0.45 + (sv[2] / sp) * 0.55;
+        }
+        p.vx = hx * part.hit;
+        p.vz = hz * part.hit;
+        p.vy = 3 + part.hit * 0.22;
+        p.stun = 0.95;
+        p.safe = 1.25;
+        p.dive = 0;
+        p.ground = 0;
+        p.jumped = 1;
+        p.ev |= EV.HIT;
+        p.x += n[0] * depth;
+        p.y += Math.max(0, n[1]) * depth;
+        p.z += n[2] * depth;
+        return;
+      }
+      if (n[1] > 0.6 && k === 0) {
+        if (p.vy > sv[1] + 2.5 && !probe) continue;
+        p.y += depth / n[1];
+        const slope =
+          -(n[0] * (p.vx - sv[0]) + n[2] * (p.vz - sv[2])) / n[1] + sv[1];
+        if (p.vy < slope || probe) p.vy = Math.min(slope, 6);
+        p.ground = 1;
+        p.gx = sv[0];
+        p.gy = sv[1];
+        p.gz = sv[2];
+        p.slip = part.slip || 0;
+        if (part.slip) {
+          p.vx += n[0] * GRAVITY * part.slip * dt;
+          p.vz += n[2] * GRAVITY * part.slip * dt;
+        }
+        if (part.bounce && !probe) {
+          p.vy = part.bounce;
+          p.ground = 0;
+          p.jumped = 1;
+          p.ev |= EV.JUMP;
+        }
+        if (part.motion?.k === "tile" && part.motion.at === undefined && !dry)
+          world.onTouch?.(part, p);
+      } else if (!probe) {
+        p.x += n[0] * depth;
+        p.y += n[1] * depth;
+        p.z += n[2] * depth;
+        const vn =
+          (p.vx - sv[0]) * n[0] + (p.vy - sv[1]) * n[1] + (p.vz - sv[2]) * n[2];
+        if (vn < 0) {
+          p.vx -= vn * n[0];
+          p.vy -= vn * n[1];
+          p.vz -= vn * n[2];
+        }
+      }
+    }
+  }
+}
+
+// Soft body contact between contestants (server only).
+export function separate(players) {
+  for (let i = 0; i < players.length; i++) {
+    const a = players[i];
+    if (a.out || a.down > 0 || a.gone) continue;
+    for (let j = i + 1; j < players.length; j++) {
+      const b = players[j];
+      if (b.out || b.down > 0 || b.gone || Math.abs(a.y - b.y) > 1.5) continue;
+      const dx = b.x - a.x,
+        dz = b.z - a.z,
+        d = Math.hypot(dx, dz);
+      if (d > 0.62) continue;
+      const ux = d > 0.01 ? dx / d : 1,
+        uz = d > 0.01 ? dz / d : 0,
+        k = (0.62 - d) * 0.18;
+      a.x -= ux * k;
+      a.z -= uz * k;
+      b.x += ux * k;
+      b.z += uz * k;
+    }
+  }
+}
+export function shove(players, a) {
+  if (a.stun > 0 || a.down > 0 || a.out) return null;
+  let best = null,
+    bd = 1.9;
+  for (const b of players) {
+    if (b === a || b.out || b.down > 0 || b.gone || b.safe > 0) continue;
+    const dx = b.x - a.x,
+      dz = b.z - a.z,
+      d = Math.hypot(dx, dz);
+    if (d < bd && Math.abs(b.y - a.y) < 1.2) {
+      const f = (dx * Math.sin(a.yaw) + dz * Math.cos(a.yaw)) / (d || 1);
+      if (f > 0.3) {
+        bd = d;
+        best = b;
+      }
+    }
+  }
+  if (!best) return null;
+  best.vx += Math.sin(a.yaw) * 6.5;
+  best.vz += Math.cos(a.yaw) * 6.5;
+  best.vy = Math.max(best.vy, 2.6);
+  best.ground = 0;
+  best.jumped = 1;
+  best.stun = Math.max(best.stun, 0.4);
+  best.ev |= EV.HIT;
+  return best;
+}

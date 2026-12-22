@@ -1,0 +1,201 @@
+import * as THREE from "three";
+const soft = (hard) => {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const x = c.getContext("2d"),
+    g = x.createRadialGradient(32, 32, 0, 32, 32, 31);
+  g.addColorStop(0, "rgba(255,255,255,1)");
+  g.addColorStop(hard, "rgba(255,255,255,.55)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  x.fillStyle = g;
+  x.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+};
+const MAX = 420;
+// One pooled point cloud covers spray, dust and cannon smoke.
+export class Fx {
+  constructor(scene) {
+    this.p = Array.from({ length: MAX }, () => ({ l: 0 }));
+    this.i = 0;
+    const g = (this.g = new THREE.BufferGeometry());
+    for (const [k, n] of [
+      ["position", 3],
+      ["aC", 4],
+      ["aS", 1],
+    ])
+      g.setAttribute(
+        k,
+        new THREE.BufferAttribute(new Float32Array(MAX * n), n).setUsage(
+          THREE.DynamicDrawUsage,
+        ),
+      );
+    const m = new THREE.ShaderMaterial({
+      uniforms: { t: { value: soft(0.35) }, h: { value: 800 } },
+      transparent: true,
+      depthWrite: false,
+      vertexShader:
+        "attribute vec4 aC;attribute float aS;varying vec4 c;uniform float h;void main(){c=aC;vec4 m=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*m;gl_PointSize=min(220.,aS*h/max(.3,-m.z));}",
+      fragmentShader:
+        "varying vec4 c;uniform sampler2D t;void main(){gl_FragColor=vec4(c.rgb,c.a*texture2D(t,gl_PointCoord).a);if(gl_FragColor.a<.004)discard;\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}",
+    });
+    this.points = new THREE.Points(g, m);
+    this.points.frustumCulled = false;
+    this.points.renderOrder = 5;
+    scene.add(this.points);
+    const rg = new THREE.RingGeometry(0.82, 1, 40).rotateX(-Math.PI / 2);
+    this.rings = Array.from({ length: 8 }, () => {
+      const o = new THREE.Mesh(
+        rg,
+        new THREE.MeshBasicMaterial({
+          color: 0xe8f4f5,
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+        }),
+      );
+      o.visible = false;
+      scene.add(o);
+      return o;
+    });
+    this.ri = 0;
+    this.col = new THREE.Color();
+    this.seen = new Set();
+  }
+  reset(course) {
+    this.seen = new Set();
+    this.shots = course.parts
+      .filter((p) => p.motion?.k === "shot")
+      .map((p) => ({ p, on: true }));
+    for (const q of this.p) q.l = 0;
+  }
+  emit(x, y, z, vx, vy, vz, size, life, color, grow = 0, grav = 0, a = 0.5) {
+    const q = this.p[(this.i = (this.i + 1) % MAX)];
+    Object.assign(q, {
+      x,
+      y,
+      z,
+      vx,
+      vy,
+      vz,
+      s: size,
+      l: life,
+      L: life,
+      grow,
+      grav,
+      a,
+      c: this.col.set(color).toArray(),
+    });
+  }
+  splash(x, z) {
+    for (let i = 0; i < 46; i++) {
+      const a = Math.random() * 6.28,
+        r = Math.random(),
+        s = 0.6 + r * 2.3;
+      this.emit(
+        x + Math.cos(a) * 0.3,
+        0.1,
+        z + Math.sin(a) * 0.3,
+        Math.cos(a) * s,
+        2.5 + Math.random() * 5.2 * (1.15 - r * 0.6),
+        Math.sin(a) * s,
+        0.09 + Math.random() * 0.24,
+        0.8 + Math.random() * 0.6,
+        0xeaf5f6,
+        0.35,
+        12,
+        0.62,
+      );
+    }
+    for (let k = 0; k < 2; k++) {
+      const o = this.rings[(this.ri = (this.ri + 1) % 8)];
+      o.position.set(x, 0.05 + k * 0.01, z);
+      o.userData.t = -k * 0.22;
+      o.visible = true;
+    }
+  }
+  dust(p, n, color = 0xb9a98e) {
+    for (let i = 0; i < n; i++)
+      this.emit(
+        p.x + (Math.random() - 0.5) * 0.4,
+        p.y + 0.08,
+        p.z + (Math.random() - 0.5) * 0.4,
+        (Math.random() - 0.5) * 1.3,
+        0.3 + Math.random() * 0.7,
+        (Math.random() - 0.5) * 1.3,
+        0.16,
+        0.5 + Math.random() * 0.4,
+        color,
+        0.7,
+        0,
+        n > 3 ? 0.24 : 0.1,
+      );
+  }
+  hazards(world, tick, audio) {
+    if (tick === this.lastTick) return;
+    this.lastTick = tick;
+    for (const s of this.shots || []) {
+      const o = world.poseAt(s.p, tick);
+      if (o.on && !s.on) {
+        const v = s.p.motion.v,
+          l = Math.hypot(v[0], v[2]);
+        for (let i = 0; i < 9; i++)
+          this.emit(
+            o.x,
+            o.y,
+            o.z,
+            (v[0] / l) * Math.random() * 5 + (Math.random() - 0.5),
+            0.4 + Math.random(),
+            (v[2] / l) * Math.random() * 5 + (Math.random() - 0.5),
+            0.5,
+            1 + Math.random() * 0.8,
+            0xd9d6d0,
+            1.6,
+            0,
+            0.42,
+          );
+        audio.play("cannon", 2.4, 0.85, { x: o.x, y: o.y, z: o.z });
+      }
+      s.on = o.on;
+    }
+  }
+  update(dt, camera) {
+    const P = this.g.attributes.position.array,
+      C = this.g.attributes.aC.array,
+      S = this.g.attributes.aS.array;
+    this.points.material.uniforms.h.value =
+      (innerHeight * 0.83 * (window.__hl?.renderer.getPixelRatio() || 1)) /
+      Math.tan((camera.fov * Math.PI) / 360) /
+      1.2;
+    for (let i = 0; i < MAX; i++) {
+      const q = this.p[i];
+      if (q.l <= 0) {
+        S[i] = C[i * 4 + 3] = 0;
+        continue;
+      }
+      q.l -= dt;
+      q.vy -= q.grav * dt;
+      const d = Math.exp(-dt * (q.grav ? 0.4 : 2));
+      q.vx *= d;
+      q.vz *= d;
+      q.x += q.vx * dt;
+      q.y += q.vy * dt;
+      q.z += q.vz * dt;
+      q.s += q.grow * dt;
+      P[i * 3] = q.x;
+      P[i * 3 + 1] = q.y;
+      P[i * 3 + 2] = q.z;
+      C.set(q.c, i * 4);
+      C[i * 4 + 3] = q.a * Math.max(0, q.l / q.L);
+      S[i] = q.s;
+    }
+    for (const k of ["position", "aC", "aS"])
+      this.g.attributes[k].needsUpdate = true;
+    for (const o of this.rings) {
+      if (!o.visible) continue;
+      const t = (o.userData.t += dt);
+      o.scale.setScalar(Math.max(0.01, 0.4 + t * 2.6));
+      o.material.opacity = t < 0 ? 0 : Math.max(0, 0.4 - t * 0.28);
+      if (t > 1.5) o.visible = false;
+    }
+  }
+}

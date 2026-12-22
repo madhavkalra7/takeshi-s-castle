@@ -1,749 +1,1035 @@
-import { io } from "socket.io-client";
-import { SnapshotBuffer } from "./snapshots.js";
-import { Music } from "./music.js";
-import { ArenaScene } from "./scene.js";
-import {
-  ARENA,
-  doorIsOpen,
-  COST,
-  COOLDOWN,
-  TEAM_NAMES,
-  obstacles,
-  move,
-} from "../shared/game.js";
+import * as THREE from "three";
 import "@fontsource/barlow-condensed/latin-700.css";
-import "@fontsource/barlow-condensed/latin-900.css";
+import "@fontsource/barlow-condensed/latin-900-italic.css";
 import "@fontsource/dm-sans/latin-400.css";
-import "@fontsource/dm-sans/latin-500.css";
 import "@fontsource/dm-sans/latin-700.css";
 import "./style.css";
-const app = document.querySelector("#app");
-app.innerHTML =
-  '<div id="world" aria-label="3D maze arena"></div><main id="ui"></main><div id="notifications" role="status" aria-live="polite"></div><div id="modal-root"></div>';
-const ui = document.querySelector("#ui"),
-  modalRoot = document.querySelector("#modal-root");
-const socket = io({ autoConnect: true, reconnection: true });
-let scene;
+import { COURSES, buildCourse, courseInfo } from "../shared/courses.js";
+import { EV, TICK } from "../shared/sim.js";
+import { TIERS, ORDER, detect } from "./quality.js";
+import { progress } from "./assets.js";
+import { Environment, uTime, uHype } from "./world.js";
+import { CourseMesh } from "./coursemesh.js";
+import { Person, AVATARS } from "./people.js";
+import { Fx } from "./fx.js";
+import { Audio } from "./audio.js";
+import { Input } from "./input.js";
+import { Net } from "./net.js";
+
+const $ = (s, r = document) => r.querySelector(s),
+  esc = (s) =>
+    String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const ui = $("#ui"),
+  tags = $("#tags"),
+  canvas = $("#view");
+const store = (k, v) =>
+  v === undefined
+    ? localStorage.getItem("hl-" + k)
+    : localStorage.setItem("hl-" + k, v);
+let tierName = detect(),
+  tier = TIERS[tierName];
+
+// Renderer ----------------------------------------------------------------
+let renderer;
 try {
-  scene = new ArenaScene(document.querySelector("#world"));
-} catch (error) {
-  app.innerHTML =
-    '<div style="padding:50px;font:18px system-ui;color:white"><h1>3D graphics unavailable</h1><p>MAZE RIOT needs WebGL. Enable hardware acceleration in your browser, then reload.</p></div>';
-  throw error;
-}
-let state = null,
-  lobby = null,
-  slot = 0,
-  token = "",
-  connected = false,
-  local = null,
-  lastFrame = performance.now(),
-  sendAt = 0,
-  lastEvent = 0,
-  screenKey = "",
-  mute = localStorage.getItem("mr-mute") === "true",
-  quality = localStorage.getItem("mr-quality") || "high",
-  audio = null;
-const music = new Music();
-const snapshots = new SnapshotBuffer();
-let visualPoses = null,
-  clientWalls = [],
-  markerTime = 0;
-let roomActive = false;
-let selectedTool = "door",
-  nearDoor = null;
-const keys = new Set();
-let jump = false,
-  shove = false,
-  drag = false,
-  lastPointer = { x: 0, y: 0 },
-  toastTimer,
-  requestBusy = false;
-const esc = (s) =>
-  String(s ?? "").replace(
-    /[&<>"']/g,
-    (c) =>
-      ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[
-        c
-      ],
-  );
-const icon = '<span class="brand-icon">↱</span>';
-const brand = `<div class="brand">${icon} MAZE<span>RIOT</span></div>`;
-const devices = [
-  ...ARENA.rotators,
-  ...ARENA.gates,
-  ...ARENA.bumpers,
-  ...ARENA.doors,
-];
-function toast(message) {
-  const root = document.querySelector("#notifications");
-  root.innerHTML = `<div class="toast">${esc(message)}</div>`;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (root.innerHTML = ""), 3500);
-}
-function sound(frequency = 500, duration = 0.08) {
-  music.unlock();
-  if (mute) return;
-  try {
-    audio ||= new AudioContext();
-    if (audio.state === "suspended") audio.resume();
-    const osc = audio.createOscillator(),
-      gain = audio.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(frequency, audio.currentTime);
-    gain.gain.setValueAtTime(0.055 * music.volume, audio.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + duration);
-    osc.connect(gain);
-    gain.connect(audio.destination);
-    osc.start();
-    osc.stop(audio.currentTime + duration);
-  } catch {}
-}
-function button(id, fn) {
-  document.getElementById(id)?.addEventListener("click", fn);
-}
-function modal(content) {
-  stopInput();
-  document.exitPointerLock?.();
-  modalRoot.innerHTML = `<div class="modal-backdrop"><section class="modal" role="dialog" aria-modal="true"><button class="close" aria-label="Close dialog">×</button>${content}</section></div>`;
-  modalRoot.querySelector(".close").onclick = closeModal;
-  modalRoot.querySelector("input,button:not(.close)")?.focus();
-  modalRoot.querySelector(".modal-backdrop").onclick = (e) => {
-    if (e.target === e.currentTarget) closeModal();
-  };
-}
-function closeModal() {
-  modalRoot.innerHTML = "";
-}
-function instructions() {
-  modal(
-    `<h2>Friends. Rivals. Chaos.</h2><p>Four players. Two teams. The first team to win three rounds takes the arena.</p><div class="instruction"><span class="num">01</span><div><strong>RUN THE MAZE</strong><p>Grab your team-coloured key, then race to the north EXIT. WASD to move, mouse to look, Space to jump, E to open doors, F to shove nearby rivals.</p></div></div><div class="instruction"><span class="num">02</span><div><strong>CONTROL THE CHAOS</strong><p>Click labelled devices to rotate walls (30 energy), close gates for 3 seconds (35), or fire bumpers (40). Energy regenerates. Devices have shared cooldowns.</p></div></div><div class="instruction"><span class="num">03</span><div><strong>PLAY AS A TEAM</strong><p>Talk using your favourite voice app. Controllers can track both runners across the entire maze. All traps affect both teams! Roles swap every round.</p></div></div><p>Traps flash before firing. Walls and gates refuse to close through a runner and refund the energy. Jump over an active bumper to avoid its hit.</p><button id="got-it" class="primary">LET’S GO →</button>`,
-  );
-  button("got-it", closeModal);
-}
-function topbar() {
-  return `<header class="topbar">${brand}<div class="top-right"><span class="live-text"><i class="status-dot"></i>4 PLAYERS · 2 TEAMS</span><button id="how" class="quiet">How to play ↗</button></div></header>`;
-}
-function landing() {
-  ui.style.overflowY = "auto";
-  screenKey = "landing";
-  ui.innerHTML = `<div class="landing-shade"></div>${topbar()}<section class="hero"><div class="eyebrow">THE FRIENDSHIP STRESS TEST</div><h1>RUN THE<br>MAZE.<br><em>RULE THE<br>CHAOS.</em></h1><p class="hero-description">Your friend runs. You pull the strings.<br>A 2v2 maze race where the arena fights back.</p><div class="tags"><span class="tag">REAL-TIME 3D</span><span class="tag">2V2 MULTIPLAYER</span><span class="tag">FREE TO PLAY</span></div><form id="entry" class="entry-form"><label class="field-label" for="name">WHAT SHOULD WE CALL YOU?</label><input id="name" name="name" maxlength="18" autocomplete="nickname" placeholder="Your player name" value="${esc(localStorage.getItem("mr-name") || "")}" required/><div class="entry-actions"><button id="create" type="submit" class="primary">CREATE ROOM ↗</button><button id="join" type="button" class="secondary">Join room</button></div><button id="practice" type="button" class="practice-link">Just exploring? Try solo with bots →</button><p class="small-screen">Best played on a computer with a keyboard and mouse.</p></form></section><div class="hero-note"><strong>ONE ARENA.<br>ZERO TRUST.</strong><br>Rotate walls. Drop gates.<br>Try not to trap your teammate.</div><footer class="footer"><div class="steps"><span><b>01</b> INVITE YOUR CREW</span><span><b>02</b> PICK YOUR SIDE</span><span><b>03</b> CAUSE SOME CHAOS</span></div><span>HEADPHONES ON. FRIENDSHIPS OPTIONAL.</span></footer>`;
-  button("how", instructions);
-  document.querySelector("#entry").onsubmit = (e) => {
-    e.preventDefault();
-    enter("create");
-  };
-  button("join", joinDialog);
-  button("practice", practiceDialog);
-}
-function playerName() {
-  const value =
-    document.querySelector("#name")?.value.trim() ||
-    localStorage.getItem("mr-name") ||
-    "Player";
-  localStorage.setItem("mr-name", value);
-  return value;
-}
-function joinDialog() {
-  playerName();
-  modal(
-    '<h2>Join your crew.</h2><p>Get the six-character code from your host.</p><form id="join-form"><label class="field-label" for="code">ROOM CODE</label><input id="code" maxlength="6" autocomplete="off" placeholder="A1B2C3" style="text-transform:uppercase;letter-spacing:4px" required/><button class="primary" type="submit">JOIN ROOM →</button></form>',
-  );
-  document.querySelector("#join-form").onsubmit = (e) => {
-    e.preventDefault();
-    enter("join", { code: document.querySelector("#code").value });
-  };
-}
-function practiceDialog() {
-  playerName();
-  modal(
-    '<h2>Pick your playground.</h2><p>Three bots fill the other seats. Your role swaps after each round, just like a real match.</p><div class="choice-row"><button id="practice-runner" class="secondary">🏃 Start as runner</button><button id="practice-controller" class="secondary">⌘ Start as controller</button></div>',
-  );
-  button("practice-runner", () => enter("practice", { role: "runner" }));
-  button("practice-controller", () =>
-    enter("practice", { role: "controller" }),
-  );
-}
-async function request(event, data = {}) {
-  return new Promise((resolve) =>
-    socket.timeout(6000).emit(event, data, (error, result) =>
-      resolve(
-        error
-          ? {
-              error:
-                "Server did not respond. Check your connection and try again.",
-            }
-          : result || { error: "Unexpected server response." },
-      ),
-    ),
-  );
-}
-async function enter(mode, extra = {}) {
-  if (requestBusy) return;
-  if (!connected)
-    return toast("Connecting to the arena server. Try again in a moment.");
-  requestBusy = true;
-  const result = await request("enter", { mode, name: playerName(), ...extra });
-  requestBusy = false;
-  if (result.error) return toast(result.error);
-  roomActive = true;
-  slot = result.slot;
-  token = result.token;
-  lobby = result.lobby;
-  state = null;
-  local = null;
-  lastEvent = 0;
-  closeModal();
-  sessionStorage.setItem(
-    "mr-session",
-    JSON.stringify({ code: lobby.code, token }),
-  );
-  history.replaceState({}, "", `?room=${lobby.code}`);
-  renderLobby();
-  sound(660);
-}
-function renderLobby() {
-  if (!lobby || state) return;
-  ui.style.overflowY = "auto";
-  screenKey = "lobby";
-  const host = lobby.host === slot;
-  ui.innerHTML = `<div class="landing-shade" style="background:#07132177"></div>${topbar()}<div class="lobby-wrap"><section class="lobby"><div class="lobby-head"><div><div class="lobby-kicker">${lobby.practice ? "PRACTICE ARENA" : "PRIVATE ROOM · INVITE YOUR FRIENDS"}</div><h2>ASSEMBLE YOUR CREW.</h2></div><div class="room-code"><small>CLICK TO COPY INVITE</small><button id="copy-room" title="Copy room invite">${lobby.code}</button></div></div><div class="teams">${[
-    0, 1,
-  ]
-    .map(
-      (team) =>
-        `<div class="${team ? "orange-team" : ""}"><div class="team-title ${team ? "orange" : ""}"><span>TEAM ${TEAM_NAMES[team]}</span><span>${team ? "◆" : "◈"}</span></div><div class="team-seats">${[
-          team * 2,
-          team * 2 + 1,
-        ]
-          .map((i) => {
-            const m = lobby.members[i];
-            return `<div class="seat"><span class="seat-icon">${i % 2 ? "⌘" : "↟"}</span><div><strong>${m ? esc(m.name) : "Open seat"}</strong><small>${i % 2 ? "CONTROLLER" : "RUNNER"}${i === lobby.host ? " · HOST" : ""}</small></div>${i === slot ? '<span class="you">YOU</span>' : !m ? `<button data-seat="${i}">Take seat</button>` : ""}</div>`;
-          })
-          .join("")}</div></div>`,
-    )
-    .join(
-      "",
-    )}</div><div class="lobby-bottom"><p>${lobby.members.filter(Boolean).length}/4 seats filled · Roles swap each round.<br>${host ? "Invite friends or add bots to fill the arena." : "Waiting for the host to start the match."}</p><div class="buttons"><button id="leave-lobby" class="quiet">Leave</button>${host ? `${lobby.members.some((m) => !m) ? '<button id="fill" class="secondary">Add bots</button>' : ""}<button id="start" class="primary" ${lobby.members.some((m) => !m) ? "disabled" : ""}>ENTER ARENA →</button>` : ""}</div></div></section></div>`;
-  button("how", instructions);
-  button("copy-room", copyInvite);
-  button("leave-lobby", leaveRoom);
-  button("fill", async () => {
-    const r = await request("fill");
-    if (r.error) toast(r.error);
+  renderer = new THREE.WebGLRenderer({
+    canvas,
+    antialias: tier.msaa && !tier.post,
+    powerPreference: "high-performance",
+    stencil: false,
   });
-  button("start", async () => {
-    const r = await request("start");
-    if (r.error) toast(r.error);
-  });
-  ui.querySelectorAll("[data-seat]").forEach(
-    (b) =>
-      (b.onclick = async () => {
-        const r = await request("seat", Number(b.dataset.seat));
-        if (r.error) toast(r.error);
-        else {
-          roomActive = true;
-          slot = r.slot;
-          renderLobby();
-        }
+} catch (e) {
+  $("#cover").innerHTML =
+    "<b>HEADLONG</b><p>This browser could not start WebGL 2. Turn on hardware acceleration, then reload.</p>";
+  throw e;
+}
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+const scene = new THREE.Scene(),
+  camera = new THREE.PerspectiveCamera(62, 1, 0.1, 1500);
+const env = new Environment(renderer, scene),
+  mesh = new CourseMesh(scene),
+  fx = new Fx(scene),
+  audio = new Audio(),
+  input = new Input(canvas),
+  net = new Net();
+let composer = null,
+  scale = 1;
+function resize() {
+  const w = innerWidth,
+    h = innerHeight;
+  renderer.setPixelRatio(
+    Math.min(
+      devicePixelRatio,
+      innerWidth * innerHeight < 5e5 ? Math.max(1.4, tier.dpr) : tier.dpr,
+    ) * scale,
+  );
+  renderer.setSize(w, h, false);
+  composer?.setPixelRatio(renderer.getPixelRatio());
+  composer?.setSize(w, h);
+  camera.aspect = w / h;
+  camera.fov = w < h ? 78 : 62;
+  camera.updateProjectionMatrix();
+}
+addEventListener("resize", resize);
+async function applyTier() {
+  renderer.shadowMap.enabled = tier.shadow > 0;
+  renderer.shadowMap.type = tier.pbr
+    ? THREE.PCFSoftShadowMap
+    : THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = tier.pbr;
+  env.shadows(tier.shadow);
+  composer = null;
+  if (tier.post) {
+    const [
+      { EffectComposer },
+      { RenderPass },
+      { UnrealBloomPass },
+      { OutputPass },
+    ] = await Promise.all([
+      import("three/addons/postprocessing/EffectComposer.js"),
+      import("three/addons/postprocessing/RenderPass.js"),
+      import("three/addons/postprocessing/UnrealBloomPass.js"),
+      import("three/addons/postprocessing/OutputPass.js"),
+    ]);
+    composer = new EffectComposer(
+      renderer,
+      new THREE.WebGLRenderTarget(4, 4, {
+        type: THREE.HalfFloatType,
+        samples: 4,
       }),
-  );
-}
-async function copyInvite() {
-  try {
-    await navigator.clipboard.writeText(
-      `${location.origin}${location.pathname}?room=${lobby.code}`,
     );
-    toast("Invite link copied. Send it to your crew.");
-  } catch {
-    toast(`Room code: ${lobby.code}`);
+    composer.addPass(new RenderPass(scene, camera));
+    composer.addPass(
+      new UnrealBloomPass(new THREE.Vector2(256, 256), 0.16, 0.5, 0.92),
+    );
+    composer.addPass(new OutputPass());
+  }
+  resize();
+}
+
+// State -------------------------------------------------------------------
+let lobby = null,
+  screen = "boot",
+  building = 0,
+  stage = null,
+  people = new Map(),
+  round = null,
+  results = null,
+  spectate = 0,
+  countdown = -99,
+  feed = [];
+let avatar = Math.max(
+  0,
+  Math.min(
+    AVATARS.length - 1,
+    parseInt(store("avatar") ?? Math.floor(Math.random() * AVATARS.length)) ||
+      0,
+  ),
+);
+const member = (id) => lobby?.members.find((m) => m.id === id);
+let toastTimer;
+function toast(t) {
+  const el = $("#toast");
+  el.textContent = t;
+  el.className = "on";
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (el.className = ""), 3200);
+}
+progress.on = (v) => ($("#bar").style.width = v * 100 + "%");
+const cover = (on) => ($("#cover").className = on ? "" : "off");
+
+async function setPeople(list) {
+  const keep = new Set(list.map((m) => m.id));
+  for (const [id, p] of people)
+    if (!keep.has(id) || p.avatar !== list.find((m) => m.id === id).avatar)
+      (p.dispose(), p.tag.remove(), people.delete(id));
+  const jobs = [];
+  for (const m of list) {
+    let p = people.get(m.id);
+    if (!p) {
+      p = new Person(scene, m.avatar);
+      p.tag = document.createElement("div");
+      p.tag.className = "tag";
+      tags.append(p.tag);
+      p.visible = false;
+      people.set(m.id, p);
+      p.ready = p.load(tier.chars, tier.shadow > 0, !tier.pbr).catch(() => {});
+    }
+    p.tag.textContent = m.name;
+    p.tag.classList.toggle("me", m.id === net.id);
+    jobs.push(p.ready);
+  }
+  await Promise.all(jobs);
+}
+
+// The menu is staged live on a real start deck.
+async function showStage() {
+  if (stage) return;
+  const token = ++building;
+  const course = { ...buildCourse("splinter", 3), az: 2.45, sky: "lakeside" };
+  stage = course;
+  await Promise.all([env.build(course, tier), mesh.build(course, tier)]);
+  if (token !== building) return;
+  renderer.shadowMap.needsUpdate = true;
+}
+const stageWorld = {
+  poseAt: (p) =>
+    (p.still ||= { x: p.p[0], y: p.p[1], z: p.p[2], m: p.m, on: true }),
+  touchedAt() {},
+  touched: new Map(),
+};
+
+async function startRound(info) {
+  const token = ++building;
+  round = info;
+  results = null;
+  stage = null;
+  feed = [];
+  screen = "loading";
+  closeModal();
+  const first = info.round === 1;
+  cover(true);
+  document.exitPointerLock?.();
+  const course = net.begin(info);
+  try {
+    await Promise.all([
+      env.build(course, tier),
+      mesh.build(course, tier),
+      setPeople(lobby.members),
+    ]);
+  } catch (e) {
+    console.error(e);
+    toast("Some assets failed to load. Check your connection.");
+  }
+  if (token !== building) return;
+  fx.reset(course);
+  renderer.compile(scene, camera);
+  for (const p of people.values()) (p.play(null), (p.visible = true));
+  input.yaw = Math.PI;
+  input.pitch = 0.3;
+  input.active = true;
+  spectate = 0;
+  countdown = -99;
+  screen = "play";
+  audio.music(
+    course.survival ? "survival" : course.id === "longhaul" ? "final" : "race",
+  );
+  audio.crowd(0.55);
+  if (first) audio.play("horn", 0.5);
+  hud(course);
+  cover(false);
+}
+async function toMenu(kind) {
+  input.active = false;
+  document.exitPointerLock?.();
+  net.reset();
+  round = results = null;
+  audio.music("menu");
+  audio.crowd(0.18);
+  screen = kind;
+  if (kind === "home") home();
+  else lobbyUI();
+  await showStage();
+  if (screen !== kind) return;
+  await stageCast();
+  cover(false);
+}
+async function stageCast() {
+  if (screen === "home") await setPeople([{ id: -1, name: "", avatar }]);
+  else if (screen === "lobby" && lobby) await setPeople(lobby.members);
+  let i = 0;
+  const n = people.size;
+  for (const p of people.values()) {
+    p.visible = true;
+    const row = Math.floor(i / 6),
+      cols = Math.min(6, n - row * 6);
+    p.stage =
+      screen === "home"
+        ? [-1.15, 2.4, -6.4, Math.PI + 0.28]
+        : [
+            ((i % 6) - (cols - 1) / 2) * 1.05 + (row % 2) * 0.4,
+            2.4,
+            -5.4 + row * 1.5,
+            Math.PI,
+          ];
+    i++;
   }
 }
-function leaveRoom() {
-  snapshots.clear();
-  visualPoses = null;
-  roomActive = false;
-  socket.emit("leave");
-  sessionStorage.removeItem("mr-session");
-  history.replaceState({}, "", location.pathname);
-  state = null;
-  music.setActive(false);
-  lobby = null;
-  local = null;
-  stopInput();
-  document.exitPointerLock?.();
+
+// Networking --------------------------------------------------------------
+const session = (v) =>
+  v === undefined
+    ? JSON.parse(sessionStorage.getItem("hl-seat") || "null")
+    : v
+      ? sessionStorage.setItem("hl-seat", JSON.stringify(v))
+      : sessionStorage.removeItem("hl-seat");
+async function enter(mode, extra = {}) {
+  audio.unlock();
+  audio.play("click", 0.6);
+  if (!net.socket.connected)
+    return toast("Still connecting to the server. Try again in a second.");
+  const name = ($("#name")?.value || store("name") || "Player").trim();
+  store("name", name);
+  const r = await net.request("enter", { mode, name, avatar, ...extra });
+  if (r.error) return toast(r.error);
+  accept(r);
+  if (mode === "solo") {
+    const s = await net.request("start");
+    if (s.error) toast(s.error);
+  }
+}
+function accept(r) {
+  net.id = r.id;
+  lobby = r.lobby;
+  session({ code: lobby.code, token: r.token });
+  history.replaceState({}, "", "?room=" + lobby.code);
   closeModal();
-  landing();
+  if (r.round) startRound(r.round);
+  else toMenu("lobby");
 }
-function leaveDialog() {
-  modal(
-    '<h2>Leave the arena?</h2><p>Your match pauses briefly if you disconnect. After 20 seconds, a bot takes your seat.</p><div class="choice-row"><button id="stay" class="secondary">Keep playing</button><button id="leave-now" class="primary">Leave match</button></div>',
+function leave() {
+  net.socket.emit("leave");
+  session(null);
+  lobby = null;
+  history.replaceState({}, "", location.pathname);
+  closeModal();
+  toMenu("home");
+}
+const S = net.socket;
+S.on("connect", async () => {
+  net.probe();
+  document.body.classList.remove("offline");
+  const s = session();
+  if (s) {
+    const r = await net.request("enter", { mode: "resume", ...s });
+    if (!r.error) return accept(r);
+    session(null);
+    if (lobby)
+      (toast("Your seat expired while you were offline."),
+        (lobby = null),
+        toMenu("home"));
+  }
+});
+S.on("disconnect", () => document.body.classList.add("offline"));
+S.on(
+  "replaced",
+  () => (
+    session(null),
+    (lobby = null),
+    toast("This seat was opened in another tab."),
+    toMenu("home")
+  ),
+);
+S.on(
+  "closed",
+  (m) => (session(null), (lobby = null), toast(m), toMenu("home")),
+);
+S.on("lobby", (l) => {
+  lobby = l;
+  if (screen === "lobby") (lobbyUI(), stageCast());
+  else if (screen === "play")
+    setPeople(l.members).then(() => people.forEach((p) => (p.visible = true)));
+});
+S.on("round", (r) => startRound(r));
+S.on("s", (s) => net.snapshot(s));
+S.on("finish", (d) => {
+  const m = member(d.id);
+  say(
+    `<b>${d.place}${["st", "nd", "rd"][d.place - 1] || "th"}</b> ${esc(m?.name)} <i>${clock(d.time)}</i>`,
   );
-  button("stay", closeModal);
-  button("leave-now", leaveRoom);
+  people.get(d.id)?.play(d.place < 4 ? "cheer" : "clap", true);
+  uHype.value = 1.4;
+  audio.play("applause", d.id === net.id ? 0.8 : 0.35);
+  if (d.id === net.id) {
+    audio.play(d.place < 4 ? "fanfare" : "win", 0.6);
+    banner(
+      d.place === 1
+        ? "FIRST!"
+        : `${d.place}${["st", "nd", "rd"][d.place - 1] || "th"} PLACE`,
+      clock(d.time),
+    );
+  }
+});
+S.on("out", (d) => {
+  say(`${esc(member(d.id)?.name)} is out · <b>${d.left}</b> left`);
+  if (d.id === net.id) banner("SPLASHED OUT", `${d.left} still standing`);
+  audio.play("crowd_ooh", 0.5);
+});
+S.on("shove", (d) => {
+  const p = people.get(d.from);
+  if (p) p.shoveT = 0.3;
+  audio.any(["woosh1", "woosh2"], 1, 1, p?.root.position);
+  if (d.to) audio.any(["hit01", "hit02"], 0.9, 1, p?.root.position);
+});
+S.on("emote", (id) => people.get(id)?.play("wave"));
+S.on("results", (r) => {
+  results = r;
+  results.until = performance.now() + r.wait * 1000;
+  input.active = false;
+  document.exitPointerLock?.();
+  audio.crowd(0.9);
+  audio.play("applause", 0.7);
+  setTimeout(() => results === r && showResults(r), 1100);
+});
+S.on("tolobby", () => toMenu("lobby"));
+
+// Menus -------------------------------------------------------------------
+const label = (id) =>
+  id === "random"
+    ? "Random course"
+    : id === "show"
+      ? "Full show"
+      : courseInfo(id).name;
+function home() {
+  const code = new URLSearchParams(location.search).get("room") || "";
+  ui.className = "home";
+  ui.innerHTML = `<section class="hero"><h1>HEADLONG</h1><p>Twelve contestants. Twelve obstacle courses. One very cold lake.</p>
+  <label for="name">Your name</label><input id="name" maxlength="16" autocomplete="nickname" value="${esc(store("name") || "")}" placeholder="Player">
+  <div class="row"><button class="go" id="solo">Play vs bots</button><button id="quick">Quick match</button></div>
+  <div class="row"><button id="create">Create room</button><form id="join"><input id="code" maxlength="5" placeholder="CODE" aria-label="Room code" value="${esc(code)}"><button>Join</button></form></div></section>
+  <section class="wardrobe"><button id="prev" aria-label="Previous contestant">‹</button><span>Contestant ${avatar + 1} of ${AVATARS.length}</span><button id="next" aria-label="Next contestant">›</button></section>
+  <nav><button id="courses">Courses</button><button id="help">How to play</button><button id="settings">Settings</button></nav>`;
+  $("#solo").onclick = soloDialog;
+  $("#quick").onclick = () => enter("quick");
+  $("#create").onclick = () => enter("create");
+  $("#join").onsubmit = (e) => (
+    e.preventDefault(),
+    enter("join", { code: $("#code").value })
+  );
+  $("#help").onclick = help;
+  $("#settings").onclick = settings;
+  $("#courses").onclick = () =>
+    modal(
+      `<h2>Courses</h2><div class="grid">${COURSES.map((c) => card(c)).join("")}</div>`,
+    );
+  const turn = (d) => {
+    avatar = (avatar + d + AVATARS.length) % AVATARS.length;
+    store("avatar", avatar);
+    audio.play("click", 0.5);
+    $(".wardrobe span").textContent =
+      `Contestant ${avatar + 1} of ${AVATARS.length}`;
+    stageCast().then(() => [...people.values()][0]?.play("wave"));
+  };
+  $("#prev").onclick = () => turn(-1);
+  $("#next").onclick = () => turn(1);
 }
-function gameUI() {
-  ui.style.overflowY = "hidden";
-  const own = state.players[slot],
-    controller = own.role === "controller";
-  screenKey = `game-${own.role}-${state.round}`;
-  ui.dataset.role = own.role;
-  ui.innerHTML = `<header class="game-top"><div class="scoreboard"><div class="score-team">TIDAL<strong id="score0">0</strong></div><div class="clock" id="clock-wrap"><strong id="clock">3:00</strong><small id="round-label">ROUND 1</small></div><div class="score-team orange">EMBER<strong id="score1">0</strong></div></div><div class="game-tools"><button class="quiet" id="audio" aria-label="Toggle music">${mute ? "Music off" : "Music on"}</button><button class="quiet" id="settings">Settings</button><button class="quiet" id="exit-game">Leave</button></div></header><aside class="role-card ${own.team ? "ember" : ""}"><small>${TEAM_NAMES[own.team]}</small><strong>${controller ? "CONTROLLER" : "RUNNER"}</strong></aside><aside class="objective"><small>${controller ? "TEAM OBJECTIVE" : "OBJECTIVE"}</small><div id="key-objective">◇ Find your key</div><div id="exit-objective">↟ Reach the exit</div><div class="compass" id="compass"></div></aside><div id="markers"></div><div id="player-labels"></div><div id="phase-message"></div><div id="connection"></div><div class="event-feed" id="event-feed"></div><div class="game-bottom"><div class="controls-hint">${controller ? '<div class="tool-tabs"><button data-tool="door" class="active">Doors</button><button data-tool="rotate">Walls</button><button data-tool="bumper">Bumpers</button></div>' : "<span><kbd>WASD</kbd> Move</span><span><kbd>E</kbd> Door</span><span><kbd>F</kbd> Shove</span><span><kbd>SPACE</kbd> Jump</span>"}</div>${controller ? '<div class="energy-card"><div class="label"><span>ENERGY</span><b id="energy-value">100 / 100</b></div><div class="energy-track"><div class="energy-fill" id="energy-fill"></div></div></div>' : '<div class="energy-card"><div class="label"><span>SHOVE · F</span><b id="shove-value">READY</b></div><div class="energy-track"><div class="energy-fill" id="shove-fill"></div></div></div>'}</div><div id="door-prompt"></div>${controller ? "" : '<div class="reticle"></div><div class="look-hint" id="look-hint">Click to look around · Esc releases mouse</div>'}`;
-  selectedTool = "door";
-  ui.querySelectorAll("[data-tool]").forEach(
+const card = (c, on, tag = "div") =>
+  `<${tag} class="card ${on ? "on" : ""}" data-map="${c.id}">${c.id === "show" || c.id === "random" ? "" : `<img src="/game/shots/${c.id}.webp" alt="" loading="lazy">`}<b>${c.name}</b><small>${c.type === "race" ? "Race" : c.type === "survival" ? "Last one standing" : c.type}</small><p>${c.blurb}</p></${tag}>`;
+const EXTRA = [
+  {
+    id: "show",
+    name: "Full show",
+    type: "5 rounds, points add up",
+    blurb: "Three races, a survival round and the finale.",
+  },
+  {
+    id: "random",
+    name: "Random course",
+    type: "Surprise",
+    blurb: "Let the draw decide.",
+  },
+];
+function mapGrid(cur) {
+  return `<div class="grid">${[...EXTRA, ...COURSES].map((c) => card(c, c.id === cur, "button")).join("")}</div>`;
+}
+const toSettings = (id) =>
+  id === "show" ? { mode: "show" } : { mode: "single", map: id };
+function soloDialog() {
+  let level = store("level") || "normal";
+  modal(
+    `<h2>Play vs bots</h2><div class="seg" role="group" aria-label="Bot difficulty">${["easy", "normal", "hard"].map((d) => `<button data-d="${d}" class="${d === level ? "on" : ""}">${d}</button>`).join("")}</div>${mapGrid()}`,
+  );
+  document.querySelectorAll("[data-d]").forEach(
     (b) =>
       (b.onclick = () => {
-        selectedTool = b.dataset.tool;
-        ui.querySelectorAll("[data-tool]").forEach((t) =>
-          t.classList.toggle("active", t === b),
-        );
-        positionOverlays();
+        level = b.dataset.d;
+        store("level", level);
+        document
+          .querySelectorAll("[data-d]")
+          .forEach((x) => x.classList.toggle("on", x === b));
       }),
   );
-  button("audio", () => {
-    mute = !mute;
-    localStorage.setItem("mr-mute", mute);
-    music.setMuted(mute);
-    document.querySelector("#audio").textContent = mute
-      ? "Music off"
-      : "Music on";
-    music.unlock();
-  });
-  button("settings", settingsDialog);
-  button("exit-game", leaveDialog);
-  if (controller) {
-    const markers = document.querySelector("#markers");
-    for (const d of devices) {
-      const b = document.createElement("button");
-      b.id = `device-${d.id}`;
-      b.className = `device-marker ${d.type}`;
-      b.title = `${d.type.toUpperCase()} · ${COST[d.type]} energy · ${COOLDOWN[d.type]}s cooldown`;
-      b.setAttribute("aria-label", `${d.type} ${d.id.toUpperCase()}`);
-      b.onclick = (e) => {
-        e.stopPropagation();
-        activate(d.id);
-      };
-      markers.append(b);
-    }
-  }
-  const labels = document.querySelector("#player-labels");
-  for (const p of state.players.filter((p) => p.role === "runner")) {
-    const label = document.createElement("div");
-    label.id = `label-${p.slot}`;
-    label.className = "player-label";
-    label.style.color = p.team ? "var(--orange)" : "var(--cyan)";
-    label.textContent = `${p.name}${p.slot === slot ? " · YOU" : ""}`;
-    labels.append(label);
-  }
-}
-let phaseKey = "";
-function updateHUD() {
-  if (!state) return;
-  const own = state.players[slot],
-    runner = state.players.find(
-      (p) => p.team === own.team && p.role === "runner",
-    ),
-    controller = own.role === "controller";
-  if (screenKey !== `game-${own.role}-${state.round}`) {
-    gameUI();
-    phaseKey = "";
-  }
-  for (let i = 0; i < 2; i++)
-    document.querySelector(`#score${i}`).textContent = state.scores[i];
-  const seconds = Math.ceil(state.remaining);
-  document.querySelector("#clock").textContent =
-    `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-  document
-    .querySelector("#clock-wrap")
-    .classList.toggle("urgent", seconds <= 15);
-  document.querySelector("#round-label").textContent =
-    `ROUND ${state.round} · FIRST TO 3`;
-  document.querySelector("#key-objective").textContent = runner.key
-    ? "✓ Key collected"
-    : "◇ Find your key";
-  document.querySelector("#key-objective").classList.toggle("done", runner.key);
-  document.querySelector("#exit-objective").style.color = runner.key
-    ? "var(--gold)"
-    : "";
-  const target = runner.key ? ARENA.exit : ARENA.keys[own.team],
-    distance = Math.hypot(target.x - runner.x, target.z - runner.z);
-  document.querySelector("#compass").textContent =
-    `${runner.key ? "EXIT" : "KEY"} · ${Math.round(distance)}m`;
-  if (controller) {
-    const e = state.energy[own.team];
-    document.querySelector("#energy-value").textContent =
-      `${Math.floor(e)} / 100`;
-    document.querySelector("#energy-fill").style.width = `${e}%`;
-  } else {
-    const remaining = Math.max(0, own.shoveAt - state.serverTime);
-    document.querySelector("#shove-value").textContent = remaining
-      ? `${remaining.toFixed(1)}s`
-      : "READY";
-    document.querySelector("#shove-fill").style.width =
-      `${(1 - remaining / 2.5) * 100}%`;
-  }
-  const pk = `${state.phase}-${state.round}-${state.roundWinner}-${state.winner}`;
-  if (pk !== phaseKey) {
-    phaseKey = pk;
-    const root = document.querySelector("#phase-message");
-    if (state.phase === "countdown")
-      root.innerHTML = `<section class="center-message"><div class="eyebrow" style="justify-content:center">ROUND ${state.round}</div><h2>${controller ? "PULL THE STRINGS." : "FIND YOUR WAY OUT."}</h2><div class="big" id="countdown">3</div><p>${controller ? "Your runner needs you. Watch for the enemy." : "Your key matches your team colour. Exit is at the north end."}</p></section>`;
-    else if (state.phase === "roundOver")
-      root.innerHTML = `<section class="center-message"><div class="big">${state.roundWinner === null ? "TIME UP" : state.roundWinner === own.team ? "NICE ESCAPE!" : "THEY GOT OUT."}</div><p>${state.roundWinner === null ? "Round drawn. Nobody scores." : "Point to " + TEAM_NAMES[state.roundWinner] + "."}<br>Swap seats. Your next role: <b>${controller ? "RUNNER" : "CONTROLLER"}</b></p></section>`;
-    else if (state.phase === "paused")
-      root.innerHTML =
-        '<section class="center-message"><h2>HOLD THAT THOUGHT.</h2><p>A player disconnected. Waiting up to 20 seconds<br>before a bot takes their seat.</p></section>';
-    else if (state.phase === "finished") {
-      document.exitPointerLock?.();
-      root.innerHTML = `<section class="center-message"><div class="eyebrow" style="justify-content:center">MATCH COMPLETE</div><div class="big">${state.winner === own.team ? "VICTORY!" : "REMATCH?"}</div><h2>TEAM ${TEAM_NAMES[state.winner]} WINS</h2><p>${state.scores[0]} — ${state.scores[1]}<br>${lobby.host === slot ? "Ready for another round of chaos?" : "Waiting for the host to request a rematch."}</p>${lobby.host === slot ? '<button id="rematch" class="primary">PLAY AGAIN →</button>' : ""}<button id="back-home" class="secondary">Back home</button></section>`;
-      button("rematch", async () => {
-        const r = await request("rematch");
-        if (r.error) toast(r.error);
-      });
-      button("back-home", leaveRoom);
-    } else root.innerHTML = "";
-  }
-  if (state.phase === "countdown")
-    document.querySelector("#countdown").textContent = Math.max(
-      1,
-      Math.ceil(state.phaseUntil - state.serverTime),
-    );
-  document.querySelector("#connection").innerHTML = connected
-    ? ""
-    : '<div class="connection-banner">Connection lost · reconnecting…</div>';
-  document.querySelector("#event-feed").innerHTML = state.events
-    .filter((e) => state.serverTime - e.at < 4 && e.id > 0)
-    .filter((e) => /key|escaped|wins/i.test(e.text))
-    .slice(-1)
-    .map((e) => `<div>${esc(e.text)}</div>`)
-    .join("");
-  const event = state.events.at(-1);
-  if (event && event.id > lastEvent) {
-    lastEvent = event.id;
-    sound(event.text.includes("escaped") ? 880 : 440, 0.1);
-  }
-}
-function positionOverlays() {
-  if (!state) return;
-  const own = state.players[slot],
-    runner = (visualPoses?.players || state.players).find(
-      (p) => p.role === "runner" && p.team === own.team,
-    );
-  if (own.role === "controller" && performance.now() - markerTime > 50) {
-    markerTime = performance.now();
-    const candidates = devices
-      .filter((d) =>
-        selectedTool === "door"
-          ? ["door", "gate"].includes(d.type)
-          : d.type === selectedTool,
-      )
-      .sort(
-        (a, b) =>
-          Math.hypot(a.x - runner.x, a.z - runner.z) -
-          Math.hypot(b.x - runner.x, b.z - runner.z),
-      );
-    const visible = new Set(
-      candidates.slice(0, selectedTool === "door" ? 6 : 4).map((d) => d.id),
-    );
-    for (const d of devices) {
-      const b = document.getElementById(`device-${d.id}`);
-      if (!b) continue;
-      const p = scene.project(d.x, d.type === "rotate" ? 3.4 : 3.1, d.z),
-        s = state.devices[d.id] || {},
-        cd = Math.max(0, (s.cooldown || 0) - state.serverTime),
-        warning = s.warning > state.serverTime;
-      b.style.left = `${p.x}px`;
-      b.style.top = `${p.y}px`;
-      b.style.display = p.visible && visible.has(d.id) ? "" : "none";
-      b.disabled =
-        state.phase !== "playing" ||
-        cd > 0 ||
-        state.energy[own.team] < COST[d.type];
-      b.classList.toggle("warning", warning);
-      b.textContent = warning
-        ? "!"
-        : cd > 0
-          ? Math.ceil(cd)
-          : d.type === "rotate"
-            ? "↻"
-            : d.type === "bumper"
-              ? "✦"
-              : "▥";
-      b.title = `${d.type === "door" ? "Lock door" : d.type} · ${COST[d.type]} energy`;
-    }
-  }
-  for (const p of (visualPoses?.players || state.players).filter(
-    (p) => p.role === "runner",
-  )) {
-    const label = document.getElementById(`label-${p.slot}`);
-    if (!label) continue;
-    const projected =
-      own.role === "runner" || p.hidden
-        ? { visible: false }
-        : scene.project(p.x, (p.y || 0) + 2.55, p.z);
-    label.style.display = projected.visible ? "" : "none";
-    label.style.left = `${projected.x}px`;
-    label.style.top = `${projected.y}px`;
-  }
-  nearDoor = null;
-  const prompt = document.querySelector("#door-prompt");
-  if (own.role === "runner" && state.phase === "playing") {
-    const p = local || own;
-    nearDoor = ARENA.doors
-      .filter(
-        (d) =>
-          Math.hypot(p.x - d.x, p.z - d.z) < 2.4 &&
-          !doorIsOpen(state, d.id, state.serverTime),
-      )
-      .sort(
-        (a, b) =>
-          Math.hypot(p.x - a.x, p.z - a.z) - Math.hypot(p.x - b.x, p.z - b.z),
-      )[0];
-    if (nearDoor) {
-      const locked =
-        (state.devices[nearDoor.id]?.lockedUntil || 0) > state.serverTime;
-      prompt.innerHTML = locked
-        ? '<span class="locked">Door locked · try another route</span>'
-        : "<kbd>E</kbd> Open door";
-    } else prompt.innerHTML = "";
-  } else if (prompt) prompt.innerHTML = "";
-  const look = document.querySelector("#look-hint");
-  if (look)
-    look.style.display =
-      document.pointerLockElement || state.phase !== "playing" ? "none" : "";
-}
-function settingsDialog() {
-  modal(
-    `<h2>Make it yours.</h2><label class="field-label" for="volume">MUSIC VOLUME <span id="volume-number">${Math.round(music.volume * 100)}%</span></label><input id="volume" type="range" min="0" max="100" value="${Math.round(music.volume * 100)}"/><label class="field-label" for="quality">GRAPHICS</label><select id="quality" class="quality-select"><option value="high">High graphics</option><option value="low">Low graphics</option></select><p>WASD to move · mouse to look · E to open doors · F to shove · Space to jump. Tell your controller what you see.</p><button id="help" class="secondary">How to play</button><button id="settings-done" class="primary">Back to game</button>`,
+  document.querySelectorAll("#modal [data-map]").forEach(
+    (b) =>
+      (b.onclick = () =>
+        enter("solo", {
+          settings: {
+            ...toSettings(b.dataset.map),
+            bots: 11,
+            difficulty: level,
+          },
+        })),
   );
-  document.querySelector("#quality").value = quality;
-  document.querySelector("#quality").onchange = (e) => {
-    quality = e.target.value;
-    localStorage.setItem("mr-quality", quality);
-  };
-  document.querySelector("#volume").oninput = (e) => {
-    music.unlock();
-    music.setVolume(Number(e.target.value) / 100);
-    document.querySelector("#volume-number").textContent = e.target.value + "%";
-  };
-  button("help", instructions);
-  button("settings-done", closeModal);
 }
-async function activate(id) {
-  if (!state || state.phase !== "playing") return;
-  const r = await request("action", id);
-  if (r.error) toast(r.error);
-  else sound(660);
-}
-function stopInput() {
-  keys.clear();
-  jump = false;
-  shove = false;
-  drag = false;
-  if (state) socket.emit("input", { x: 0, z: 0, jump: false, shove: false });
-}
-window.addEventListener("keydown", (e) => {
-  if (e.target.matches("input,select,textarea") || modalRoot.innerHTML) return;
-  if (
-    [
-      "KeyW",
-      "KeyA",
-      "KeyS",
-      "KeyD",
-      "Space",
-      "KeyE",
-      "KeyF",
-      "ArrowUp",
-      "ArrowDown",
-      "ArrowLeft",
-      "ArrowRight",
-    ].includes(e.code)
-  ) {
-    if (state) e.preventDefault();
-    keys.add(e.code);
-    if (!e.repeat && e.code === "Space") jump = true;
-    if (!e.repeat && e.code === "KeyF") shove = true;
-    if (!e.repeat && e.code === "KeyE" && nearDoor)
-      request("door", nearDoor.id).then((r) => {
-        if (r.error) toast(r.error);
-        else sound(330, 0.12);
-      });
+function lobbyUI() {
+  const s = lobby.settings,
+    host = lobby.host === net.id,
+    cur = s.mode === "show" ? "show" : s.map,
+    humans = lobby.members.length;
+  ui.className = "lobby";
+  ui.innerHTML = `<header><button id="leave">Leave</button><button id="copy" title="Copy invite link"><small>Room code · tap to copy invite</small>${lobby.code}</button><button id="settings">Settings</button></header>
+  <aside><h2>${label(cur)}</h2><p>${cur === "show" ? EXTRA[0].blurb : cur === "random" ? EXTRA[1].blurb : courseInfo(cur).blurb}</p>
+  ${
+    host
+      ? `<button id="pick">Change course</button>
+  <div class="line"><span>Bots</span><button data-b="-1" aria-label="Fewer bots">−</button><b>${Math.min(s.bots, 12 - humans)}</b><button data-b="1" aria-label="More bots">+</button></div>
+  <div class="seg">${["easy", "normal", "hard"].map((d) => `<button data-d="${d}" class="${d === s.difficulty ? "on" : ""}">${d}</button>`).join("")}</div>
+  <label class="check"><input type="checkbox" id="pub" ${lobby.isPublic ? "checked" : ""}> Let anyone join through Quick match</label>
+  <button class="go" id="start">Start</button>`
+      : `<p>${esc(member(lobby.host)?.name || "The host")} picks the course and starts the match.</p>`
   }
-});
-window.addEventListener("keyup", (e) => keys.delete(e.code));
-window.addEventListener("blur", stopInput);
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden) stopInput();
-  music.apply();
-});
-scene.renderer.domElement.addEventListener("pointerdown", (e) => {
-  sound(250, 0.02);
-  if (!state || state.phase !== "playing" || modalRoot.innerHTML) return;
-  if (state.players[slot].role === "controller") {
-    const id = scene.pick(e.clientX, e.clientY);
-    if (id) activate(id);
-  } else {
-    drag = true;
-    lastPointer = { x: e.clientX, y: e.clientY };
-    const result = scene.renderer.domElement.requestPointerLock?.();
-    result?.catch(() => {});
-  }
-});
-window.addEventListener("pointerup", () => (drag = false));
-window.addEventListener("mousemove", (e) => {
-  if (!state || state.players[slot].role !== "runner" || modalRoot.innerHTML)
-    return;
-  const locked = document.pointerLockElement === scene.renderer.domElement;
-  if (!locked && !drag) return;
-  const dx = locked ? e.movementX : e.clientX - lastPointer.x,
-    dy = locked ? e.movementY : e.clientY - lastPointer.y;
-  scene.yaw -= dx * 0.003;
-  scene.pitch = Math.max(-1.35, Math.min(1.35, scene.pitch + dy * 0.003));
-  lastPointer = { x: e.clientX, y: e.clientY };
-});
-scene.renderer.domElement.addEventListener(
-  "wheel",
-  (e) => {
-    if (state?.players[slot].role === "controller") {
-      e.preventDefault();
-      scene.zoom = Math.max(
-        0.75,
-        Math.min(1.6, scene.zoom + e.deltaY * 0.0006),
+  <small>${humans} of 12 players here${s.bots ? `, up to ${Math.min(s.bots, 12 - humans)} bots join at the start` : ""}</small></aside>`;
+  $("#leave").onclick = leave;
+  $("#settings").onclick = settings;
+  $("#copy").onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(
+        location.origin + "/?room=" + lobby.code,
       );
+      toast("Invite link copied.");
+    } catch {
+      toast("Share this code: " + lobby.code);
     }
-  },
-  { passive: false },
-);
-window.addEventListener("keydown", (e) => {
-  if (e.code === "Escape") closeModal();
-});
-socket.on("connect", async () => {
-  connected = true;
-  let saved;
-  try {
-    saved = JSON.parse(sessionStorage.getItem("mr-session"));
-  } catch {}
-  if (saved) {
-    toast("Restoring your arena seat…");
-    const r = await request("enter", { mode: "resume", ...saved });
-    if (r.ok) {
-      clearTimeout(toastTimer);
-      document.querySelector("#notifications").innerHTML = "";
-      roomActive = true;
-      slot = r.slot;
-      token = r.token;
-      lobby = r.lobby;
-      if (!lobby.started) {
-        state = null;
-        renderLobby();
-      }
-    } else {
-      sessionStorage.removeItem("mr-session");
-      state = null;
-      lobby = null;
-      landing();
-      toast(r.error);
-    }
-  }
-});
-socket.on("disconnect", () => {
-  connected = false;
-  stopInput();
-  toast("Connection lost. Reconnecting to your seat…");
-});
-socket.on("replaced", () => {
-  roomActive = false;
-  sessionStorage.removeItem("mr-session");
-  state = null;
-  lobby = null;
-  socket.disconnect();
-  landing();
-  toast("Your seat was opened in another tab. Reload to join again.");
-});
-socket.on("lobby", (data) => {
-  if (!roomActive || lobby?.code !== data.code) return;
-  lobby = data;
-  if (!data.started) {
-    state = null;
-    local = null;
-    renderLobby();
-  }
-});
-socket.on("state", (data) => {
-  if (!roomActive || !lobby?.started || data.room !== lobby.code) return;
-  const changed =
-    !state ||
-    state.round !== data.round ||
-    state.players[slot]?.role !== data.players[slot]?.role;
-  if (changed) snapshots.clear();
-  snapshots.push(data, performance.now());
-  clientWalls = obstacles(data, data.serverTime);
-  state = data;
-  music.setActive(state.phase !== "finished" && state.phase !== "paused");
-  const own = state.players[slot];
-  if (changed || !local || Math.hypot(local.x - own.x, local.z - own.z) > 2)
-    local = { x: own.x, z: own.z, y: own.y };
-  updateHUD();
-});
-function inputVector() {
-  const f =
-      Number(keys.has("KeyW") || keys.has("ArrowUp")) -
-      Number(keys.has("KeyS") || keys.has("ArrowDown")),
-    r =
-      Number(keys.has("KeyD") || keys.has("ArrowRight")) -
-      Number(keys.has("KeyA") || keys.has("ArrowLeft"));
-  return {
-    x: r * Math.cos(scene.yaw) - f * Math.sin(scene.yaw),
-    z: -f * Math.cos(scene.yaw) - r * Math.sin(scene.yaw),
+  };
+  if (!host) return;
+  const send = (d) =>
+    net.request("settings", d).then((r) => r.error && toast(r.error));
+  $("#pick").onclick = () => {
+    modal(`<h2>Choose a course</h2>${mapGrid(cur)}`);
+    document
+      .querySelectorAll("#modal [data-map]")
+      .forEach(
+        (b) =>
+          (b.onclick = () => (send(toSettings(b.dataset.map)), closeModal())),
+      );
+  };
+  ui.querySelectorAll("[data-b]").forEach(
+    (b) =>
+      (b.onclick = () =>
+        send({
+          bots: Math.max(
+            0,
+            Math.min(11, Math.min(s.bots, 12 - humans) + +b.dataset.b),
+          ),
+        })),
+  );
+  ui.querySelectorAll("[data-d]").forEach(
+    (b) => (b.onclick = () => send({ difficulty: b.dataset.d })),
+  );
+  $("#pub").onchange = (e) => send({ isPublic: e.target.checked });
+  $("#start").onclick = async (e) => {
+    e.target.disabled = true;
+    audio.play("gong", 0.5);
+    const r = await net.request("start");
+    if (r.error) (toast(r.error), (e.target.disabled = false));
   };
 }
-function animate(time) {
-  const frameTime = (time - lastFrame) / 1000;
-  const dt = Math.min(0.05, frameTime);
-  visualPoses = snapshots.sample(time);
-  lastFrame = time;
-  if (state && local) {
-    const own = state.players[slot],
-      input = inputVector(),
-      active = connected && state.phase === "playing" && !modalRoot.innerHTML;
-    if (own.role === "runner") {
-      if (active && own.stun <= state.serverTime) {
-        const n = Math.max(1, Math.hypot(input.x, input.z));
-        move(
-          local,
-          (input.x / n) * 5.4 * dt,
-          (input.z / n) * 5.4 * dt,
-          clientWalls,
-        );
-      }
-      const correction = 1 - Math.exp(-dt * 8);
-      local.x += (own.x - local.x) * correction;
-      local.z += (own.z - local.z) * correction;
-      local.y += (own.y - local.y) * (1 - Math.exp(-dt * 24));
-      if (own.y === 0 && local.y < 0.015) local.y = 0;
-      if (time - sendAt > 33) {
-        socket.emit("input", {
-          x: active ? input.x : 0,
-          z: active ? input.z : 0,
-          jump: active && jump,
-          shove: active && shove,
-        });
-        jump = false;
-        shove = false;
-        sendAt = time;
-      }
-    }
+function modal(html) {
+  $("#modal").innerHTML =
+    `<div class="sheet" role="dialog" aria-modal="true"><button class="x" aria-label="Close">×</button>${html}</div>`;
+  $("#modal").className = "on";
+  $("#modal .x").onclick = closeModal;
+  $("#modal").onclick = (e) => e.target.id === "modal" && closeModal();
+}
+function closeModal() {
+  $("#modal").className = "";
+  $("#modal").innerHTML = "";
+}
+addEventListener("keydown", (e) => e.key === "Escape" && closeModal());
+function help() {
+  modal(
+    `<h2>How to play</h2><dl>${input.touch ? "<dt>Move</dt><dd>Left thumb stick. Drag anywhere else to turn the camera.</dd><dt>Jump, dive, shove</dt><dd>The buttons on the right. A dive stretches a jump, but you slide on landing. Shove works when a rival is right in front of you.</dd>" : `<dt>Move</dt><dd>WASD or arrow keys. The mouse turns the camera.</dd><dt>Jump</dt><dd>Space</dd><dt>Dive</dt><dd>Q or right click. A dive stretches a jump, but you slide on landing.</dd><dt>Shove</dt><dd>F or left click, when a rival is right in front of you.</dd><dt>Wave</dt><dd>T</dd><dt>Watch others</dt><dd>Tab, once you have finished or been knocked out.</dd>`}</dl><p>In races, fall in and you restart from your last checkpoint. In survival rounds, one splash and you are out. Gamepads and touch screens work too.</p>`,
+  );
+}
+function settings() {
+  modal(`<h2>Settings</h2><label>Graphics</label><div class="seg">${ORDER.map((q) => `<button data-q="${q}" class="${q === tierName ? "on" : ""}">${q}</button>`).join("")}</div><p>Resolution adapts on its own to hold 60 fps.</p>
+  ${[
+    ["music", "Music", audio.vol.music, 1],
+    ["sfx", "Sound effects", audio.vol.sfx, 1],
+    ["sens", "Camera speed", input.sens, 2.5],
+  ]
+    .map(
+      ([k, n, v, m]) =>
+        `<label for="r-${k}">${n}</label><input type="range" id="r-${k}" min="${k === "sens" ? 0.2 : 0}" max="${m}" step=".05" value="${v}">`,
+    )
+    .join("")}
+  <label class="check"><input type="checkbox" id="fps" ${store("fps") === "1" ? "checked" : ""}> Show frame rate</label>${lobby ? '<button id="quit">Leave match</button>' : ""}`);
+  document
+    .querySelectorAll("[data-q]")
+    .forEach(
+      (b) =>
+        (b.onclick = () => (store("quality", b.dataset.q), location.reload())),
+    );
+  $("#r-music").oninput = (e) => audio.set("music", +e.target.value);
+  $("#r-sfx").oninput = (e) => audio.set("sfx", +e.target.value);
+  $("#r-sens").oninput = (e) => (
+    (input.sens = +e.target.value),
+    store("sens", input.sens)
+  );
+  $("#fps").onchange = (e) => (
+    store("fps", e.target.checked ? "1" : "0"),
+    document.body.classList.toggle("fps", e.target.checked)
+  );
+  if (lobby) $("#quit").onclick = leave;
+}
+document.body.classList.toggle("fps", store("fps") === "1");
+document.body.append(
+  Object.assign(document.createElement("div"), { id: "fpsbox" }),
+);
+
+// HUD ---------------------------------------------------------------------
+const clock = (s) =>
+  s == null
+    ? "–"
+    : `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
+function hud(course) {
+  ui.className = "hud";
+  ui.innerHTML = `<div class="top"><div id="place"></div><div id="time"></div><button id="menu" aria-label="Settings">☰</button></div>
+  ${course.survival ? "" : '<div id="track"><i></i></div>'}<div id="feed"></div><div id="banner"></div><div id="intro"><small>${round.rounds > 1 ? `Round ${round.round} of ${round.rounds}` : course.survival ? "Last one standing" : "Race"}</small><h2>${course.name}</h2><p>${course.blurb}</p></div><div id="watch"></div>
+  ${input.touch ? '<div class="stick"><i></i></div><div class="pads"><button class="t-shove">Shove</button><button class="t-dive">Dive</button><button class="t-jump">Jump</button></div>' : '<div class="keys"><kbd>WASD</kbd> run <kbd>Space</kbd> jump <kbd>Q</kbd> dive <kbd>F</kbd> shove</div>'}`;
+  $("#menu").onclick = () => (document.exitPointerLock?.(), settings());
+  input.bindTouch(ui);
+}
+function say(html) {
+  const f = $("#feed");
+  if (!f) return;
+  const d = document.createElement("div");
+  d.innerHTML = html;
+  f.prepend(d);
+  while (f.children.length > 4) f.lastChild.remove();
+  setTimeout(() => d.remove(), 5000);
+}
+let bannerTimer;
+function banner(big, small = "", ms = 2600) {
+  const b = $("#banner");
+  if (!b) return;
+  b.innerHTML = `<b>${big}</b><span>${small}</span>`;
+  b.className = "";
+  void b.offsetWidth;
+  b.className = "on";
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => (b.className = ""), ms);
+}
+function showResults(r) {
+  const next = r.final ? "Back to the lobby in" : "Next round in";
+  ui.className = "results";
+  ui.innerHTML = `<section><small>${r.rounds > 1 ? (r.final ? "Final standings" : `After round ${r.round} of ${r.rounds}`) : label(r.course)}</small><h2>${esc((r.rounds > 1 && r.final ? [...r.table].sort((a, b) => b.score - a.score) : r.table)[0].name)} wins${r.rounds > 1 && r.final ? " the show" : ""}</h2><table>${(r.rounds > 1 ? [...r.table].sort((a, b) => b.score - a.score) : r.table).map((m, i) => `<tr class="${m.id === net.id ? "me" : ""}"><td>${i + 1}</td><td><img src="/game/thumbs/${AVATARS[m.avatar]}.webp" alt=""></td><td>${esc(m.name)}</td><td>${r.survival ? (m.time ? "out at " + clock(m.time) : "survived") : m.time ? clock(m.time) : "did not finish"}</td><td>+${m.gained}</td>${r.rounds > 1 ? `<td><b>${m.score}</b></td>` : ""}</tr>`).join("")}</table><p>${next} <span id="wait"></span></p></section>`;
+}
+let hudAt = 0;
+function updateHud(now) {
+  if (now < hudAt || screen !== "play" || results) return;
+  hudAt = now + 100;
+  const t = net.serverTick,
+    c = net.course,
+    me = net.me;
+  if (!$("#time")) return;
+  const left = Math.max(0, (net.endAt - Math.max(0, t)) / TICK);
+  $("#time").textContent =
+    t < 0
+      ? ""
+      : `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")}`;
+  $("#time").classList.toggle("low", left < 15);
+  const all = [...net.ghosts].map(([id, g]) => ({ id, p: g.p }));
+  if (me) all.push({ id: net.id, p: me });
+  if (c.survival)
+    $("#place").innerHTML = `<b>${all.filter((a) => !a.p.out).length}</b> left`;
+  else {
+    all.sort(
+      (a, b) => (b.p.done ? 1 : 0) - (a.p.done ? 1 : 0) || a.p.z - b.p.z,
+    );
+    const i = all.findIndex((a) => a.id === net.id);
+    $("#place").innerHTML =
+      i < 0 ? "Watching" : `<b>${i + 1}</b>/${all.length}`;
+    const tr = $("#track");
+    while (tr.children.length < all.length + 1)
+      tr.append(document.createElement("s"));
+    all.forEach((a, k) => {
+      const e = tr.children[k + 1];
+      e.style.left =
+        Math.max(0, Math.min(1, (a.p.z + 6) / (c.finishZ + 6))) * 100 + "%";
+      e.className = a.id === net.id ? "me" : "";
+    });
   }
-  scene.render(dt, state, slot, local, quality, visualPoses, frameTime);
-  positionOverlays();
-  requestAnimationFrame(animate);
+  const n = Math.ceil(-t / TICK);
+  $("#intro").className = t < -3 * TICK ? "on" : "";
+  if (n !== countdown) {
+    if (n > 0 && n <= 3) (banner(n, "", 900), audio.play("bell", 0.7, 1));
+    else if (n === 0 && countdown === 1) {
+      banner("GO!", "", 900);
+      audio.play("gong", 0.8);
+      audio.play("applause", 0.35);
+      uHype.value = 1.3;
+    }
+    countdown = n;
+  }
 }
-landing();
-requestAnimationFrame(animate);
-const invite = new URLSearchParams(location.search).get("room");
-if (invite && !sessionStorage.getItem("mr-session")) {
-  setTimeout(() => {
-    joinDialog();
-    document.querySelector("#code").value = invite.slice(0, 6);
-  }, 150);
+
+// Frame -------------------------------------------------------------------
+const cam = {
+    p: new THREE.Vector3(0, 6, 12),
+    t: new THREE.Vector3(),
+    snap: true,
+    shake: 0,
+  },
+  v = new THREE.Vector3(),
+  v2 = new THREE.Vector3();
+const damp = (a, b, r, dt) => a + (b - a) * (1 - Math.exp(-r * dt));
+function floorBelow(p) {
+  let best = -99;
+  if (!net.world) return 2.4;
+  for (const q of net.world.near(p.z)) {
+    if (q.hit || q.pass) continue;
+    const o = net.world.poseAt(q, net.tick);
+    if (!o.on) continue;
+    let top;
+    if (q.shape === "cyl" && Math.abs(o.m[4]) < 0.5) {
+      const along = Math.abs(q.rot[0]) > 1,
+        d = along ? p.x - o.x : p.z - o.z;
+      if (
+        Math.abs(d) > q.r ||
+        Math.abs(along ? p.z - o.z : p.x - o.x) > q.h / 2
+      )
+        continue;
+      top = o.y + Math.sqrt(q.r * q.r - d * d);
+    } else if (q.shape === "cyl") {
+      if (Math.hypot(p.x - o.x, p.z - o.z) > q.r) continue;
+      top = o.y + q.h / 2;
+    } else if (q.shape === "box") {
+      if (Math.abs(p.x - o.x) > q.s[0] || Math.abs(p.z - o.z) > q.s[2])
+        continue;
+      const a = q.rot[0];
+      top = o.y + q.s[1] / Math.cos(a) - (p.z - o.z) * Math.tan(a);
+    } else continue;
+    if (top <= p.y + 0.35 && top > best) best = top;
+  }
+  return best;
 }
+function drawPerson(per, st, pos, dt, id) {
+  if (!per) return;
+  const hidden = st.out || (st.down > 0 && pos.y < -0.6);
+  per.visible = !hidden;
+  if (hidden) return void (per.tag.style.display = "none");
+  const rx = st.vx - (st.ground ? st.gx || 0 : 0),
+    rz = st.vz - (st.ground ? st.gz || 0 : 0);
+  per.yaw ??= st.yaw;
+  per.yaw +=
+    Math.atan2(Math.sin(st.yaw - per.yaw), Math.cos(st.yaw - per.yaw)) *
+    (1 - Math.exp(-16 * dt));
+  per.airT = st.ground ? 0 : (per.airT || 0) + dt;
+  const speed = Math.hypot(rx, rz);
+  per.update(dt, {
+    speed: st.done ? speed * 0.8 : speed,
+    air: per.airT > 0.07,
+    vy: st.vy,
+    dive: st.dive > 0,
+    stun: st.stun > 0.05,
+  });
+  if (per.shoveT > 0)
+    ((per.shoveT -= dt),
+      (per.tilt.rotation.x += Math.sin((per.shoveT / 0.3) * Math.PI) * 0.35));
+  const fl = floorBelow(pos);
+  per.place(pos.x, pos.y, pos.z, per.yaw, fl);
+  // Footfalls follow the animation, so they land with the feet.
+  const half = Math.floor(per.phase * 2);
+  if (half !== per.half && per.airT < 0.07 && speed > 2.5) {
+    const at = per.root.position;
+    audio.any(
+      ["step", "wood01", "wood02", "wood03"],
+      id === net.id ? 0.22 : 0.16,
+      0.9 + Math.random() * 0.3,
+      at,
+    );
+    if (tier.shadow) fx.dust(at, 1);
+  }
+  per.half = half;
+  v.set(pos.x, pos.y + 2.12, pos.z).project(camera);
+  const d = camera.position.distanceTo(per.root.position),
+    show =
+      id !== net.id &&
+      v.z < 1 &&
+      Math.abs(v.x) < 1.1 &&
+      d < 42 &&
+      screen === "play" &&
+      !results;
+  per.tag.style.display = show ? "" : "none";
+  if (show) {
+    per.tag.style.transform = `translate(-50%,-100%) translate(${((v.x + 1) / 2) * innerWidth}px,${((1 - v.y) / 2) * innerHeight}px)`;
+    per.tag.style.opacity = Math.min(1, (42 - d) / 12);
+  }
+}
+function ghostEvents(g, per) {
+  if (!g.events || !per) return;
+  const e = g.events,
+    at = per.root.position;
+  g.events = 0;
+  if (e & 8)
+    (fx.splash(at.x, at.z),
+      audio.any(["splash1", "splash2", "splash3"], 1, 1, at));
+  if (e & 2)
+    (audio.any(["slam01", "slam02", "hit01"], 1, 1, at), fx.dust(at, 6));
+}
+function playFrame(dt, now) {
+  const ev = net.update(dt, () => input.sample()),
+    me = net.me,
+    tick = net.tick + net.acc;
+  mesh.update(net.world, tick, dt);
+  fx.hazards(net.world, net.tick, audio);
+  let focus = null;
+  if (me) {
+    const p = net.lerp(me, net.prev, net.err);
+    drawPerson(people.get(net.id), me, p, dt, net.id);
+    if (!me.out) focus = p;
+    if (ev & EV.JUMP) audio.any(["woosh1", "woosh2"], 0.35);
+    if (ev & EV.DIVE) audio.play("woosh1", 0.8, 0.8);
+    if (ev & EV.LAND) (audio.play("thud", 0.4), fx.dust(p, 5));
+    if (ev & EV.HIT)
+      (audio.any(["slam01", "slam02", "slam03"], 1),
+        audio.play("crowd_ooh", 0.6),
+        (cam.shake = 0.5),
+        (uHype.value = 1.2),
+        fx.dust(p, 9));
+    if (ev & EV.SPLASH)
+      (audio.any(["splash1", "splash2"], 1),
+        audio.play("crowd_ooh", 0.45),
+        fx.splash(p.x, p.z));
+    if (ev & EV.CP)
+      (audio.play("bell", 0.5, 1.25), banner("CHECKPOINT", "", 1000));
+  }
+  const watch = [];
+  for (const [id, g] of net.ghosts) {
+    const p = net.lerp(g.p, g.prev, g.err);
+    drawPerson(people.get(id), g.p, p, dt, id);
+    ghostEvents(g, people.get(id));
+    if (!g.p.out && !g.p.done) watch.push([id, p]);
+  }
+  for (const id of net.world.touched.keys())
+    if (!fx.seen.has(id)) {
+      fx.seen.add(id);
+      const q = net.course.parts[id];
+      if (q.door)
+        (audio.play("slam03", 1, 1.1, { x: q.p[0], y: q.p[1], z: q.p[2] }),
+          fx.dust({ x: q.p[0], y: q.p[1] - 0.8, z: q.p[2] }, 12, 0xb79a72));
+    }
+  const st = net.serverTick;
+  // Camera: flyover, then a chase camera, then spectating.
+  if (st < -3 * TICK && !results) {
+    const k = Math.max(0, Math.min(1, (st + 8 * TICK) / (5 * TICK))),
+      e = k * k * (3 - 2 * k),
+      c = net.course;
+    if (c.survival)
+      (v2.set(
+        Math.sin(e * 2.4 + 0.6) * 24,
+        c.topY + 9 - e * 3,
+        Math.cos(e * 2.4 + 0.6) * 24,
+      ),
+        v.set(0, c.topY - 1, 0));
+    else {
+      const z = c.endZ * (1 - e) - 6 * e;
+      v2.set(
+        9 * (1 - e * 0.7),
+        c.topY + (3 - c.topY) * e + 9 - e * 3,
+        z + 12 * e + 8 - 0 * e,
+      );
+      v.set(0, c.topY + (2.4 - c.topY) * e, z - 14);
+    }
+    camera.position.copy(v2);
+    camera.lookAt(v);
+    cam.snap = true;
+    env.follow(v);
+    return;
+  }
+  const meDone = !focus || (me?.done && net.tick > me.done + 150);
+  if (meDone && watch.length) {
+    watch.sort((a, b) => a[1].z - b[1].z);
+    const w = watch[((spectate % watch.length) + watch.length) % watch.length];
+    focus = w[1];
+    const el = $("#watch");
+    if (el)
+      el.textContent = `Watching ${member(w[0])?.name || ""}${input.touch ? "" : " · Tab for next"}`;
+  } else if ($("#watch")) $("#watch").textContent = "";
+  if (!focus)
+    focus = me
+      ? { x: me.x, y: Math.max(1, me.y), z: me.z }
+      : { x: 0, y: net.course.topY, z: 0 };
+  chase(focus, dt);
+}
+function chase(f, dt) {
+  const dist = innerWidth < innerHeight ? 6.2 : 4.9,
+    cp = Math.cos(input.pitch),
+    fy = Math.max(f.y, 0.3);
+  if (cam.snap) (cam.t.set(f.x, fy, f.z), (cam.snap = false));
+  if (cam.t.distanceTo(v.set(f.x, fy, f.z)) > 9) cam.t.copy(v);
+  cam.t.x = damp(cam.t.x, f.x, 22, dt);
+  cam.t.y = damp(cam.t.y, fy, 9, dt);
+  cam.t.z = damp(cam.t.z, f.z, 22, dt);
+  const sx = Math.sin(input.yaw),
+    cz = Math.cos(input.yaw);
+  camera.position.set(
+    cam.t.x - sx * cp * dist - cz * 0.35,
+    Math.max(0.6, cam.t.y + 1.5 + Math.sin(input.pitch) * dist),
+    cam.t.z - cz * cp * dist + sx * 0.35,
+  );
+  cam.shake = Math.max(0, cam.shake - dt * 1.4);
+  const s = cam.shake * cam.shake * 0.5;
+  v.set(
+    cam.t.x - cz * 0.35 + (Math.random() - 0.5) * s,
+    cam.t.y + 1.35 + (Math.random() - 0.5) * s,
+    cam.t.z + sx * 0.35,
+  );
+  camera.lookAt(v);
+  env.follow(cam.t);
+}
+function stageFrame(dt, now) {
+  mesh.update(stageWorld, (now / 16.7) % 1e6, dt);
+  const lob = screen === "lobby",
+    a = Math.sin(now / 9000) * 0.12,
+    portrait = innerWidth < innerHeight;
+  for (const p of people.values()) {
+    if (!p.stage) continue;
+    if (!p.act && Math.random() < dt * 0.04)
+      p.play(["wave", "stretch", "clap"][Math.floor(Math.random() * 3)]);
+    p.update(dt, { speed: 0, air: false, vy: 0 });
+    p.place(
+      p.stage[0],
+      p.stage[1],
+      p.stage[2],
+      p.stage[3] + (lob ? 0 : 0),
+      p.stage[1],
+    );
+    if (lob) {
+      v.set(p.stage[0], p.stage[1] + 2.05, p.stage[2]).project(camera);
+      p.tag.style.display = "";
+      p.tag.style.opacity = 1;
+      p.tag.style.transform = `translate(-50%,-100%) translate(${((v.x + 1) / 2) * innerWidth}px,${((1 - v.y) / 2) * innerHeight}px)`;
+    } else p.tag.style.display = "none";
+  }
+  // Looking back down +Z from the start line, contestants face the lens.
+  if (lob)
+    (camera.position.set(a * 3, 4, portrait ? -14.5 : -11.2),
+      camera.lookAt(portrait ? 0 : 1.1, 3.15, -5));
+  else
+    (camera.position.set(-0.2 + a, 3.75, portrait ? -11 : -9.7),
+      camera.lookAt(portrait ? -1.15 : 0.35, portrait ? 2.9 : 3.3, -6.4));
+  env.follow(v.set(0, 2.4, -6));
+}
+let last = performance.now(),
+  slot = 0,
+  frames = 0,
+  fpsAt = last,
+  slowFor = 0,
+  patience = 4,
+  raisedAt = -1e9;
+const STEP = 1000 / 60;
+let shadowTurn = 0,
+  fps = 60,
+  manual = !!store("quality");
+function frame(now) {
+  requestAnimationFrame(frame);
+  // Hard 60 fps cap on faster displays.
+  if (now < slot - 2.5) return;
+  slot = Math.max(slot + STEP, now - STEP);
+  const dt = Math.min(0.1, (now - last) / 1000);
+  // Loading and shader stalls say nothing about steady speed: start over.
+  if (now - last > 200 || document.hidden)
+    ((frames = 0), (fpsAt = now), (slowFor = Math.max(0, slowFor)));
+  last = now;
+  if (document.hidden) return;
+  // Light tiers redraw the shadow map every other frame.
+  if (!renderer.shadowMap.autoUpdate)
+    renderer.shadowMap.needsUpdate = ++shadowTurn % 2 === 0;
+  uTime.value += dt;
+  uHype.value = damp(uHype.value, screen === "play" ? 0.45 : 0.15, 0.5, dt);
+  if (screen === "play" && net.world) playFrame(dt, now);
+  else if (stage && (screen === "home" || screen === "lobby"))
+    stageFrame(dt, now);
+  else return;
+  fx.update(dt, camera);
+  audio.listener = {
+    x: camera.position.x,
+    y: camera.position.y,
+    z: camera.position.z,
+    yaw:
+      Math.atan2(cam.t.x - camera.position.x, cam.t.z - camera.position.z) +
+      Math.PI,
+  };
+  updateHud(now);
+  if (results && $("#wait"))
+    $("#wait").textContent = Math.max(
+      0,
+      Math.ceil((results.until - now) / 1000),
+    );
+  if (composer) composer.render(dt);
+  else renderer.render(scene, camera);
+  frames++;
+  if (now - fpsAt > 1000) {
+    fps = (frames * 1000) / (now - fpsAt);
+    fpsAt = now;
+    frames = 0;
+    $("#fpsbox").textContent =
+      `${Math.round(fps)} fps · ${Math.round(renderer.getPixelRatio() * 100)}% · ${renderer.info.render.calls} draws · ${Math.round(net.rtt * 1000)} ms`;
+    adapt();
+  }
+}
+function adapt() {
+  if (window.__noadapt) return;
+  slowFor =
+    fps < 56
+      ? Math.max(0, slowFor) + 1
+      : Math.max(-60, Math.min(0, slowFor) - 1);
+  if (slowFor >= 2 && scale > tier.floor) {
+    scale = Math.max(tier.floor, scale * (fps < 40 ? 0.75 : 0.88));
+    // A raise that did not hold: wait longer before trying again.
+    if (performance.now() - raisedAt < 6000)
+      patience = Math.min(60, patience * 2);
+    slowFor = 0;
+    resize();
+  } else if (slowFor >= 5 && !manual && tierName !== "low") {
+    // Resolution alone was not enough: remember a lighter tier for next load,
+    // and drop the most expensive feature right now.
+    store("quality-hint", ORDER[ORDER.indexOf(tierName) - 1]);
+    if (renderer.shadowMap.enabled) {
+      env.sun.castShadow = false;
+      composer = null;
+    }
+    slowFor = -8;
+  } else if (slowFor <= -patience && scale < 1) {
+    scale = Math.min(1, scale * 1.1);
+    slowFor = 0;
+    raisedAt = performance.now();
+    resize();
+  }
+}
+input.onShove = () =>
+  screen === "play" &&
+  net.serverTick > 0 &&
+  !results &&
+  net.socket.emit("shove");
+input.onEmote = () => net.socket.emit("emote");
+input.onNext = () => spectate++;
+window.__hl = {
+  net,
+  input,
+  renderer,
+  scene,
+  camera,
+  env,
+  mesh,
+  get fps() {
+    return fps;
+  },
+  get scale() {
+    return scale;
+  },
+  get screen() {
+    return screen;
+  },
+  people,
+};
+
+const hint = store("quality-hint");
+if (!manual && TIERS[hint] && ORDER.indexOf(hint) < ORDER.indexOf(tierName))
+  ((tierName = hint), (tier = TIERS[hint]));
+await applyTier();
+requestAnimationFrame(frame);
+if (!lobby) toMenu("home");

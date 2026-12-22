@@ -1,217 +1,154 @@
-import test from "node:test";
+import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { io } from "socket.io-client";
-import { ARENA } from "../shared/game.js";
-const port = 3187,
-  url = `http://127.0.0.1:${port}`;
-const server = spawn(process.execPath, ["server/index.js"], {
-  env: { ...process.env, PORT: String(port), NODE_ENV: "production" },
-  stdio: ["ignore", "pipe", "pipe"],
-});
-let logs = "";
-server.stdout.on("data", (d) => (logs += d));
-server.stderr.on("data", (d) => (logs += d));
-async function ready() {
-  for (let i = 0; i < 80; i++) {
-    try {
-      const response = await fetch(url + "/health");
-      if (response.ok) return;
-    } catch {}
-    await new Promise((r) => setTimeout(r, 50));
-  }
-  throw Error(logs);
-}
-const ack = (s, event, data = {}) =>
-  new Promise((resolve, reject) =>
-    s.timeout(3000).emit(event, data, (e, r) => (e ? reject(e) : resolve(r))),
-  );
-const until = (s, event, predicate = () => true, timeout = 5000) =>
-  new Promise((resolve, reject) => {
-    const timer = setTimeout(() => {
-      s.off(event, on);
-      reject(Error(`Timed out: ${event}`));
-    }, timeout);
-    function on(data) {
-      if (predicate(data)) {
-        clearTimeout(timer);
-        s.off(event, on);
-        resolve(data);
-      }
-    }
-    s.on(event, on);
-  });
-async function connect() {
-  const s = io(url, { forceNew: true, reconnection: false });
-  await until(s, "connect");
-  return s;
-}
-await ready();
-test(
-  "four-player room lifecycle, permissions, input validation, and seat recovery",
-  { timeout: 20000 },
-  async () => {
-    const clients = [];
-    try {
-      for (let i = 0; i < 5; i++) clients.push(await connect());
-      const host = await ack(clients[0], "enter", {
-        mode: "create",
-        name: "<Host>",
-      });
-      assert.equal(host.slot, 0);
-      assert.equal(host.lobby.members[0].name, "Host");
-      for (let i = 1; i < 4; i++) {
-        const r = await ack(clients[i], "enter", {
+import { startServer, client } from "./helpers.js";
+let srv;
+const open = [];
+const join = async () => (open.push(await client(srv.url)), open.at(-1));
+before(async () => (srv = await startServer(3391)));
+after(() => (open.forEach((s) => s.close()), srv?.stop()));
+
+test("twelve people share one room, race, and a thirteenth is refused", async () => {
+  const host = await join(),
+    a = await host.ask("enter", { mode: "create", name: "Host", avatar: 1 });
+  assert.match(a.lobby.code, /^[A-Z2-9]{5}$/);
+  const rest = await Promise.all(Array.from({ length: 11 }, join));
+  for (const [i, s] of rest.entries())
+    assert.ok(
+      (
+        await s.ask("enter", {
           mode: "join",
-          code: host.lobby.code,
-          name: `Player ${i}`,
-        });
-        assert.equal(r.slot, i);
-      }
-      const full = await ack(clients[4], "enter", {
-        mode: "join",
-        code: host.lobby.code,
-      });
-      assert.match(full.error, /four players/);
-      assert.match((await ack(clients[1], "start")).error, /host/);
-      const live = until(clients[0], "state", (s) => s.phase === "playing");
-      assert.ok((await ack(clients[0], "start")).ok);
-      const state = await live;
-      assert.equal(state.players.length, 4);
-      assert.match(
-        (await ack(clients[0], "action", "g0")).error,
-        /controllers/,
+          code: a.lobby.code.toLowerCase(),
+          name: "P" + i,
+        })
+      ).ok,
+    );
+  assert.match(
+    (await (await join()).ask("enter", { mode: "join", code: a.lobby.code }))
+      .error,
+    /12 players/,
+  );
+  assert.match((await rest[0].ask("start")).error, /host/);
+  assert.match((await rest[0].ask("settings", { map: "sweep" })).error, /host/);
+  assert.ok((await host.ask("settings", { map: "logdrive", bots: 5 })).ok);
+  const all = [host, ...rest],
+    rounds = Promise.all(all.map((s) => s.next("round")));
+  assert.ok((await host.ask("start")).ok);
+  const infos = await rounds;
+  assert.ok(
+    infos.every((r) => r.course === "logdrive" && r.seed === infos[0].seed),
+  );
+  const snap = await rest[4].next("s");
+  assert.equal(snap.p.length, 12);
+  assert.ok(snap.me && Number.isFinite(snap.me.x));
+  // Everyone runs; the server must move them all from their own inputs.
+  let tick = snap.t;
+  all.forEach((s) =>
+    s.on("s", (m) => {
+      tick = m.t;
+      s.last = m;
+      s.emit(
+        "in",
+        Array.from({ length: 10 }, (_, i) => [m.t + 2 + i, 0, -1, 0]),
       );
-      assert.ok((await ack(clients[1], "action", "g0")).ok);
-      const initial = state.players[0];
-      const nearbyDoor = ARENA.doors.find(
-        (d) => Math.hypot(d.x - initial.x, d.z - initial.z) < 2.4,
-      );
-      assert.ok(nearbyDoor);
-      assert.ok((await ack(clients[0], "door", nearbyDoor.id)).ok);
-      assert.match(
-        (await ack(clients[1], "door", nearbyDoor.id)).error,
-        /runners/,
-      );
-      const opened = await until(
-        clients[0],
-        "state",
-        (s) => (s.devices[nearbyDoor.id]?.openUntil || 0) > s.serverTime,
-      );
-      assert.ok(opened.devices[nearbyDoor.id].openUntil > opened.serverTime);
-      clients[0].emit("input", { x: 10000, z: 0 });
-      await new Promise((r) => setTimeout(r, 160));
-      clients[0].emit("input", { x: 0, z: 0 });
-      const after = await until(clients[0], "state");
-      assert.ok(Math.abs(after.players[0].x - initial.x) < 2);
-      clients[0].emit("input", { x: "malicious", z: Infinity });
-      const sane = await until(clients[0], "state");
-      assert.ok(Number.isFinite(sane.players[0].x));
-      const paused = until(clients[1], "state", (s) => s.phase === "paused");
-      clients[0].disconnect();
-      await paused;
-      const replacement = await connect();
-      clients.push(replacement);
-      const resumed = until(clients[1], "state", (s) => s.phase === "playing");
-      const resume = await ack(replacement, "enter", {
-        mode: "resume",
-        code: host.lobby.code,
-        token: host.token,
-      });
-      assert.equal(resume.slot, 0);
-      await resumed;
-      assert.match(
-        (
-          await ack(clients[4], "enter", {
-            mode: "join",
-            code: host.lobby.code,
-          })
-        ).error,
-        /already started/,
-      );
-      const invalid = await ack(clients[4], "enter", {
-        mode: "resume",
-        code: host.lobby.code,
-        token: "wrong",
-      });
-      assert.match(invalid.error, /expired/);
-    } finally {
-      clients.forEach((s) => s.disconnect());
-    }
-  },
-);
-test(
-  "practice, seat selection, host migration and fill-bots work",
-  { timeout: 10000 },
-  async () => {
-    const a = await connect(),
-      b = await connect();
-    try {
-      const invalidResume = await ack(a, "enter", {
-        mode: "resume",
-        code: "ABCDEF",
-      });
-      assert.match(invalidResume.error, /expired/);
-      a.emit("seat", null, {});
-      a.emit("fill", null, {});
-      a.emit("action", null, {});
-      const practice = await ack(a, "enter", {
-        mode: "practice",
-        name: "Solo",
-        role: "controller",
-      });
-      assert.equal(practice.slot, 1);
-      assert.equal(practice.lobby.members.filter((m) => m.bot).length, 3);
-      a.emit("leave");
-      const host = await ack(a, "enter", { mode: "create" });
-      const joined = await ack(b, "enter", {
-        mode: "join",
-        code: host.lobby.code,
-      });
-      assert.equal(joined.slot, 1);
-      const seat = await ack(b, "seat", 3);
-      assert.equal(seat.slot, 3);
-      assert.match((await ack(b, "seat", 0)).error, /unavailable/);
-      const migrate = until(b, "lobby", (r) => r.host === 3);
-      a.emit("leave");
-      await migrate;
-      assert.ok((await ack(b, "fill")).ok);
-      assert.ok((await ack(b, "start")).ok);
-    } finally {
-      a.disconnect();
-      b.disconnect();
-    }
-  },
-);
-test(
-  "a solo practice seat survives a reload with no other humans online",
-  { timeout: 10000 },
-  async () => {
-    const first = await connect();
-    let second;
-    try {
-      const room = await ack(first, "enter", {
-        mode: "practice",
-        name: "Solo",
-        role: "runner",
-      });
-      await ack(first, "start");
-      await until(first, "state");
-      first.disconnect();
-      await new Promise((r) => setTimeout(r, 100));
-      second = await connect();
-      const resumed = await ack(second, "enter", {
-        mode: "resume",
-        code: room.lobby.code,
-        token: room.token,
-      });
-      assert.ok(resumed.ok);
-      assert.equal(resumed.slot, 0);
-      assert.notEqual((await until(second, "state")).phase, "paused");
-    } finally {
-      first.disconnect();
-      second?.disconnect();
-    }
-  },
-);
-test.after(() => server.kill());
+    }),
+  );
+  while (tick < 100) await new Promise((r) => setTimeout(r, 100));
+  for (const s of all)
+    assert.ok(
+      s.last.me.z < -7 || s.last.me.cp > 0 || s.last.me.down > 0,
+      `z=${s.last.me.z}`,
+    );
+  // Late joiners are turned away only while the room is full.
+  rest[10].close();
+});
+test("a dropped player gets the same seat back", async () => {
+  const s = await join(),
+    r = await s.ask("enter", {
+      mode: "solo",
+      name: "Ann",
+      settings: {
+        mode: "single",
+        map: "splinter",
+        bots: 11,
+        difficulty: "easy",
+      },
+    });
+  assert.ok((await s.ask("start")).ok);
+  s.close();
+  const back = await join(),
+    again = await back.ask("enter", {
+      mode: "resume",
+      code: r.lobby.code,
+      token: r.token,
+    });
+  assert.equal(again.id, r.id);
+  assert.equal(again.round.course, "splinter");
+  assert.equal(again.lobby.members.length, 12);
+  assert.ok((await back.next("s")).me);
+  assert.ok(
+    (
+      await (
+        await join()
+      ).ask("enter", { mode: "resume", code: r.lobby.code, token: "x" })
+    ).error,
+  );
+});
+test("quick match fills an open public room, never a private one", async () => {
+  const priv = await (
+    await join()
+  ).ask("enter", { mode: "create", name: "Private" });
+  const one = await (await join()).ask("enter", { mode: "quick", name: "One" }),
+    two = await (await join()).ask("enter", { mode: "quick", name: "Two" });
+  assert.equal(one.lobby.code, two.lobby.code);
+  assert.notEqual(one.lobby.code, priv.lobby.code);
+});
+test("the host seat moves on when the host leaves", async () => {
+  const h = await join(),
+    r = await h.ask("enter", { mode: "create", name: "H" }),
+    g = await join(),
+    j = await g.ask("enter", { mode: "join", code: r.lobby.code, name: "G" });
+  const moved = g.next("lobby");
+  await h.ask("leave");
+  assert.equal((await moved).host, j.id);
+});
+test("garbage input is ignored and names are cleaned", async () => {
+  const s = await join();
+  for (const bad of [
+    null,
+    5,
+    "x",
+    [],
+    { mode: "nope" },
+    { mode: "join", code: {} },
+    { mode: "resume", token: {} },
+  ])
+    assert.ok((await s.ask("enter", bad)).error);
+  const r = await s.ask("enter", {
+    mode: "create",
+    name: "<b>Zed\u0000</b>" + "x".repeat(50),
+    avatar: 9999,
+  });
+  const m = r.lobby.members[0];
+  assert.ok(m.name.length <= 16 && !/[<>\u0000]/.test(m.name) && m.avatar < 15);
+  await s.ask("settings", {
+    map: "__proto__",
+    bots: 1e9,
+    difficulty: "x",
+    mode: 4,
+  });
+  await s.ask("start");
+  for (const bad of [
+    null,
+    "x",
+    [[NaN]],
+    [[1, "a", 2, 3]],
+    [[1e9, 1, 1, 1]],
+    [null],
+    [{}],
+  ])
+    s.emit("in", bad);
+  s.emit("shove", {});
+  assert.ok((await s.next("s")).p.length > 0);
+  assert.equal((await fetch(srv.url + "/health")).status, 200);
+  assert.doesNotMatch(srv.log, /error/i);
+});

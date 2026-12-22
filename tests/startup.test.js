@@ -36,7 +36,7 @@ test(
       for (const path of [
         "/",
         "/src/main.js",
-        "/src/scene.js",
+        "/src/world.js",
         "/src/style.css",
       ]) {
         const response = await fetch("http://127.0.0.1:3289" + path);
@@ -45,7 +45,7 @@ test(
       }
       await new Promise((resolve) => setTimeout(resolve, 2500));
       assert.equal(server.exitCode, null, output);
-      assert.equal((output.match(/MAZE RIOT ready/g) || []).length, 1, output);
+      assert.equal((output.match(/HEADLONG ready/g) || []).length, 1, output);
       assert.doesNotMatch(output, /Restarting|Change detected/);
       assert.equal((await fetch("http://127.0.0.1:3289/health")).status, 200);
     } finally {

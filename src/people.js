@@ -1,0 +1,331 @@
+import * as THREE from "three";
+import { clone } from "three/addons/utils/SkeletonUtils.js";
+import { model, json } from "./assets.js";
+
+export const AVATARS = [
+  "Sports_Male_04",
+  "Sports_Female_02",
+  "Male_Adult_06",
+  "Female_Adult_12",
+  "Male_Adult_01",
+  "Female_Adult_03",
+  "Male_Adult_04",
+  "Female_Adult_17",
+  "Male_Adult_17",
+  "Construction_Female_01",
+  "Male_Adult_16",
+  "Female_Adult_08",
+  "Sports_Male_02",
+  "Male_Adult_10",
+  "Construction_Male_07",
+];
+const BONES = [
+  "Pelvis",
+  "Spine",
+  "Spine1",
+  "Spine2",
+  "Neck",
+  "Head",
+  ...["L", "R"].flatMap((s) =>
+    [
+      "Clavicle",
+      "UpperArm",
+      "Forearm",
+      "Hand",
+      "Thigh",
+      "Calf",
+      "Foot",
+      "Toe0",
+    ].map((b) => `${s}_${b}`),
+  ),
+].map((b) => "Bip01_" + b);
+const N = BONES.length,
+  UPPER = BONES.map((b) =>
+    /Clavicle|UpperArm|Forearm|Hand/.test(b)
+      ? 1
+      : /Spine[12]|Neck|Head/.test(b)
+        ? 0.4
+        : 0,
+  );
+const sets = {};
+async function clips(sex) {
+  if (sets[sex]) return sets[sex];
+  const raw = await json(`anim/${sex}.json`),
+    out = {};
+  for (const [name, c] of Object.entries(raw.clips)) {
+    const q = new Float32Array(c.n * N * 4),
+      p = new Float32Array(c.pos);
+    BONES.forEach((b, i) => {
+      const s = c.q[b];
+      for (let f = 0; f < c.n; f++)
+        for (let k = 0; k < 4; k++)
+          q[(f * N + i) * 4 + k] = s ? s[f * 4 + k] / 32767 : k === 3 ? 1 : 0;
+    });
+    out[name] = { d: c.d, n: c.n, q, p, speed: c.speed };
+  }
+  return (sets[sex] = out);
+}
+const flat = new Map();
+function matted(m) {
+  if (!flat.has(m))
+    flat.set(
+      m,
+      new THREE.MeshLambertMaterial({
+        map: m.map,
+        color: m.color,
+        side: m.side,
+        alphaTest: m.alphaTest,
+      }),
+    );
+  return flat.get(m);
+}
+const buf = new Float32Array(N * 4),
+  pos = new Float32Array(3);
+let total = 0;
+function begin() {
+  total = 0;
+}
+// Accumulate a clip at normalised phase u with weight w (optionally masked).
+function add(clip, u, w, mask) {
+  if (w < 0.004) return;
+  total += w;
+  const k = total <= w + 1e-6 ? 1 : w / total;
+  const f = (((u % 1) + 1) % 1) * (clip.n - 1),
+    a = Math.floor(f),
+    t = f - a,
+    b = Math.min(clip.n - 1, a + 1),
+    q = clip.q;
+  for (let i = 0; i < N; i++) {
+    const kk = mask ? mask[i] * w : k;
+    if (kk <= 0) continue;
+    const A = (a * N + i) * 4,
+      B = (b * N + i) * 4,
+      o = i * 4;
+    const s1 =
+      q[A] * q[B] +
+        q[A + 1] * q[B + 1] +
+        q[A + 2] * q[B + 2] +
+        q[A + 3] * q[B + 3] <
+      0
+        ? -1
+        : 1;
+    const x = q[A] + (q[B] * s1 - q[A]) * t,
+      y = q[A + 1] + (q[B + 1] * s1 - q[A + 1]) * t,
+      z = q[A + 2] + (q[B + 2] * s1 - q[A + 2]) * t,
+      v = q[A + 3] + (q[B + 3] * s1 - q[A + 3]) * t;
+    if (kk === 1) {
+      buf[o] = x;
+      buf[o + 1] = y;
+      buf[o + 2] = z;
+      buf[o + 3] = v;
+    } else {
+      const s =
+        buf[o] * x + buf[o + 1] * y + buf[o + 2] * z + buf[o + 3] * v < 0
+          ? -1
+          : 1;
+      buf[o] += (x * s - buf[o]) * kk;
+      buf[o + 1] += (y * s - buf[o + 1]) * kk;
+      buf[o + 2] += (z * s - buf[o + 2]) * kk;
+      buf[o + 3] += (v * s - buf[o + 3]) * kk;
+    }
+  }
+  if (!mask)
+    for (let i = 0; i < 3; i++) {
+      const v = clip.p[a * 3 + i] + (clip.p[b * 3 + i] - clip.p[a * 3 + i]) * t;
+      pos[i] = k === 1 ? v : pos[i] + (v - pos[i]) * k;
+    }
+  if (mask) total -= w;
+}
+const shadowTex = () => {
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const x = c.getContext("2d"),
+    g = x.createRadialGradient(32, 32, 2, 32, 32, 31);
+  g.addColorStop(0, "rgba(0,0,0,.62)");
+  g.addColorStop(0.5, "rgba(0,0,0,.3)");
+  g.addColorStop(1, "rgba(0,0,0,0)");
+  x.fillStyle = g;
+  x.fillRect(0, 0, 64, 64);
+  return new THREE.CanvasTexture(c);
+};
+let blobMat, blobGeo;
+const ease = (v, to, rate, dt) => v + (to - v) * (1 - Math.exp(-rate * dt));
+
+export class Person {
+  constructor(scene, avatar) {
+    this.scene = scene;
+    this.root = new THREE.Group();
+    this.tilt = new THREE.Group();
+    this.root.add(this.tilt);
+    this.phase = Math.random();
+    this.time = Math.random() * 9;
+    this.w = { move: 0, run: 0, air: 0, dive: 0, stun: 0, act: 0 };
+    this.spin = 0;
+    this.act = null;
+    blobMat ||= new THREE.MeshBasicMaterial({
+      map: shadowTex(),
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -4,
+      polygonOffsetUnits: -4,
+    });
+    blobGeo ||= new THREE.PlaneGeometry(1.25, 1.25).rotateX(-Math.PI / 2);
+    this.blob = new THREE.Mesh(blobGeo, blobMat);
+    scene.add(this.root, this.blob);
+    this.avatar = avatar;
+  }
+  async load(level, shadows, matte) {
+    const name = AVATARS[this.avatar],
+      sex = /Female/.test(name) ? "f" : "m";
+    const [g, c] = await Promise.all([
+      model(`chars/${name}.${level}.glb`),
+      clips(sex),
+    ]);
+    if (this.dead) return this;
+    this.clips = c;
+    this.lit = shadows;
+    if (this.body) this.tilt.remove(this.body);
+    this.body = clone(g.scene);
+    this.body.traverse((o) => {
+      if (o.isMesh) {
+        o.castShadow = shadows;
+        o.receiveShadow = shadows;
+        o.frustumCulled = false;
+        if (matte) o.material = matted(o.material);
+      }
+    });
+    this.tilt.add(this.body);
+    this.bones = BONES.map((b) => this.body.getObjectByName(b));
+    this.armsUp = armsFrame(c.cheer, this.bones, this.body);
+    return this;
+  }
+  play(name, loop = false) {
+    if (this.act?.name === name) return;
+    this.act = name ? { name, t: 0, loop } : null;
+  }
+  // s: {speed, air, vy, dive, stun, spinDir}
+  update(dt, s) {
+    if (!this.bones) return;
+    const C = this.clips,
+      w = this.w;
+    this.time += dt;
+    const moving = !s.air && s.speed > 0.4;
+    w.move = ease(w.move, moving ? 1 : 0, 12, dt);
+    w.run = ease(
+      w.run,
+      Math.max(0, Math.min(1, (s.speed - 1.6) / 2.6)),
+      10,
+      dt,
+    );
+    w.air = ease(w.air, s.air && !s.dive && !s.stun ? 1 : 0, 11, dt);
+    w.dive = ease(w.dive, s.dive ? 1 : 0, 14, dt);
+    w.stun = ease(w.stun, s.stun ? 1 : 0, 13, dt);
+    const loco = w.run > 0.5 ? C.run : C.walk;
+    const v =
+      w.run > 0.5
+        ? Math.max(3, s.speed) / C.run.speed
+        : Math.max(0.6, s.speed) / C.walk.speed;
+    this.phase =
+      (this.phase + (s.air ? dt * 0.35 : (dt / loco.d) * Math.min(1.5, v))) % 1;
+    begin();
+    add(C.idle, this.time / C.idle.d, Math.max(0.001, 1 - w.move));
+    add(C.walk, this.phase, w.move * (1 - w.run));
+    add(C.run, this.phase, w.move * w.run);
+    if (this.act) {
+      const c = C[this.act.name];
+      this.act.t += dt;
+      const end = !this.act.loop && this.act.t > c.d;
+      w.act = ease(w.act, end || moving || s.air ? 0 : 1, 8, dt);
+      if (w.act > 0.01) blend(c, this.act.t / c.d, w.act);
+      if ((end || moving) && w.act < 0.02) this.act = null;
+    }
+    if (w.air > 0.01) {
+      // Leap: a stretched mid-stride with the arms out for balance.
+      blend(C.run, 0.12 + this.phase * 0.12, w.air * 0.92);
+      add(C.cheer, this.armsUp, w.air * (s.vy < -2 ? 0.75 : 0.35), UPPER);
+    }
+    if (w.dive > 0.01) {
+      blend(C.idle, 0, w.dive);
+      add(C.cheer, this.armsUp, w.dive, UPPER);
+    }
+    if (w.stun > 0.01) {
+      blend(C.crouch, 0.2, w.stun * 0.55);
+      add(
+        C.cheer,
+        this.armsUp + Math.sin(this.time * 9) * 0.03,
+        w.stun * 0.7,
+        UPPER,
+      );
+    }
+    for (let i = 0; i < N; i++)
+      this.bones[i]?.quaternion
+        .set(buf[i * 4], buf[i * 4 + 1], buf[i * 4 + 2], buf[i * 4 + 3])
+        .normalize();
+    this.bones[0].position.set(pos[0], pos[1], pos[2]);
+    if (s.stun) this.spin += dt * 9.5;
+    else
+      this.spin = ease(
+        this.spin > Math.PI ? this.spin - Math.PI * 2 : this.spin,
+        0,
+        12,
+        dt,
+      );
+    const pitch =
+      w.dive * 1.35 +
+      (s.stun ? -this.spin : this.spin * -1 * Math.min(1, w.stun + 0.4)) +
+      w.move * w.run * 0.05;
+    this.tilt.rotation.x = pitch;
+    // Rotate around the hips rather than the feet.
+    const h = 0.9 * Math.max(w.dive * 0.75, w.stun);
+    this.tilt.position.set(
+      0,
+      h * (1 - Math.cos(pitch)) - w.dive * 0.45,
+      -h * Math.sin(pitch),
+    );
+  }
+  place(x, y, z, yaw, groundY) {
+    this.root.position.set(x, y, z);
+    this.root.rotation.y = yaw;
+    const d = y - groundY;
+    this.blob.visible = this.root.visible && groundY > -50 && d < 5;
+    if (this.blob.visible) {
+      this.blob.position.set(x, groundY + 0.025, z);
+      this.blob.scale.setScalar((this.lit ? 0.62 : 1) + d * 0.15);
+    }
+  }
+  set visible(v) {
+    this.root.visible = v;
+    if (!v) this.blob.visible = false;
+  }
+  dispose() {
+    this.dead = true;
+    this.scene.remove(this.root, this.blob);
+  }
+}
+function blend(clip, u, w) {
+  const t = total;
+  total = 1 - w || 1e-6;
+  if (w >= 0.999) total = 0;
+  add(clip, u, w);
+  total = t;
+}
+// Normalised time in the cheer clip where both hands are highest.
+function armsFrame(clip, bones, body) {
+  if (clip.up !== undefined) return clip.up;
+  let best = -1,
+    v = new THREE.Vector3(),
+    u = new THREE.Vector3();
+  const L = bones[BONES.indexOf("Bip01_L_Hand")],
+    R = bones[BONES.indexOf("Bip01_R_Hand")];
+  for (let f = 0; f < clip.n; f++) {
+    for (let i = 0; i < N; i++)
+      bones[i]?.quaternion.fromArray(clip.q, (f * N + i) * 4).normalize();
+    body.updateMatrixWorld(true);
+    L.getWorldPosition(v);
+    R.getWorldPosition(u);
+    const h = Math.min(v.y, u.y);
+    if (best < 0 || h > best) ((best = h), (clip.up = f / (clip.n - 1)));
+  }
+  return clip.up;
+}
