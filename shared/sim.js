@@ -159,24 +159,58 @@ export function boundRadius(part) {
       : part.r;
 }
 
-const CELL = 5;
+const CELL = 5,
+  GRID = 3,
+  NONE = [];
 export class World {
   constructor(course) {
     this.course = course;
     this.touched = new Map();
     this.cache = new Map();
     this.cells = new Map();
+    this.grid = new Map();
     this.colliders = course.parts.filter((p) => !p.deco);
     for (const part of this.colliders) {
       part.br = boundRadius(part);
-      let lo = part.p[2],
-        hi = lo;
-      if (part.motion)
+      const [x, y, z] = part.p;
+      let lo = z,
+        hi = z,
+        left = x,
+        right = x,
+        low = y,
+        high = y;
+      if (part.motion?.k === "tile") {
+        // Tiles only bob and sink; they stop being solid after a short drop.
+        const bob = part.motion.bob || 0;
+        low -= bob + 0.6;
+        high += bob;
+      } else if (part.motion)
         for (let t = 0; t < 40; t += 0.1) {
           const o = pose(part, t);
           if (!o.on) continue;
           lo = Math.min(lo, o.z);
           hi = Math.max(hi, o.z);
+          left = Math.min(left, o.x);
+          right = Math.max(right, o.x);
+          low = Math.min(low, o.y);
+          high = Math.max(high, o.y);
+        }
+      const room = part.br + (part.motion ? 2.5 : 1.5);
+      part.low = low - room - 0.9;
+      part.high = high + room;
+      for (
+        let i = Math.floor((left - room) / GRID);
+        i <= Math.floor((right + room) / GRID);
+        i++
+      )
+        for (
+          let j = Math.floor((lo - room) / GRID);
+          j <= Math.floor((hi + room) / GRID);
+          j++
+        ) {
+          const key = i * 4096 + j;
+          if (!this.grid.has(key)) this.grid.set(key, []);
+          this.grid.get(key).push(part);
         }
       for (
         let c = Math.floor((lo - part.br - 1) / CELL);
@@ -190,6 +224,12 @@ export class World {
   }
   near(z) {
     return this.cells.get(Math.floor(z / CELL)) || [];
+  }
+  // Only what could touch someone at (x, z); keeps big arenas cheap.
+  around(x, z) {
+    return (
+      this.grid.get(Math.floor(x / GRID) * 4096 + Math.floor(z / GRID)) || NONE
+    );
   }
   poseAt(part, tick) {
     if (!part.motion) return (part.still ||= pose(part, 0));
@@ -531,10 +571,10 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
   }
 }
 function resolve(world, p, tick, dt, dry, probe) {
-  const list = world.near(p.z);
+  const list = world.around(p.x, p.z);
   for (let i = 0; i < list.length; i++) {
     const part = list[i];
-    if (probe && part.hit) continue;
+    if ((probe && part.hit) || p.y < part.low || p.y > part.high) continue;
     const o = world.poseAt(part, tick);
     if (!o.on) continue;
     const ry = p.y + 0.9 - o.y,

@@ -3,6 +3,11 @@
   --paper: #f3efe6;
   --orange: #e8622a;
   --teal: #1f8a8c;
+  /* Notches, rounded corners and the home bar. */
+  --l: env(safe-area-inset-left, 0px);
+  --r: env(safe-area-inset-right, 0px);
+  --t: env(safe-area-inset-top, 0px);
+  --b: env(safe-area-inset-bottom, 0px);
   --head: "Barlow Condensed", Impact, sans-serif;
 }
 * {
@@ -139,7 +144,7 @@ input:not([type="range"], [type="checkbox"]) {
 }
 .hero {
   position: absolute;
-  left: clamp(20px, 6vw, 96px);
+  left: calc(var(--l) + clamp(20px, 6vw, 96px));
   top: 50%;
   transform: translateY(-52%);
   width: min(400px, calc(100% - 40px));
@@ -178,15 +183,15 @@ input:not([type="range"], [type="checkbox"]) {
 }
 .home nav {
   position: absolute;
-  right: 28px;
-  top: 24px;
+  right: calc(var(--r) + 28px);
+  top: calc(var(--t) + 24px);
   display: flex;
   gap: 8px;
 }
 .wardrobe {
   position: absolute;
-  right: clamp(20px, 17vw, 300px);
-  bottom: 34px;
+  right: calc(var(--r) + clamp(20px, 17vw, 300px));
+  bottom: calc(var(--b) + 34px);
   display: flex;
   align-items: center;
   gap: 14px;
@@ -202,7 +207,8 @@ input:not([type="range"], [type="checkbox"]) {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  padding: 22px 26px;
+  padding: calc(var(--t) + 22px) calc(var(--r) + 26px) 22px
+    calc(var(--l) + 26px);
 }
 #copy {
   font: italic 900 46px/1 var(--head);
@@ -218,8 +224,8 @@ input:not([type="range"], [type="checkbox"]) {
 }
 .lobby aside {
   position: absolute;
-  right: 26px;
-  bottom: 26px;
+  right: calc(var(--r) + 26px);
+  bottom: calc(var(--b) + 26px);
   width: min(320px, calc(100% - 52px));
   background: rgba(13, 27, 30, 0.84);
   padding: 22px;
@@ -283,7 +289,8 @@ aside > button:not(.go),
   display: none;
   z-index: 15;
   background: rgba(6, 14, 16, 0.6);
-  padding: 20px;
+  padding: calc(var(--t) + 20px) calc(var(--r) + 20px) calc(var(--b) + 20px)
+    calc(var(--l) + 20px);
   overflow: auto;
   touch-action: pan-y;
 }
@@ -324,6 +331,8 @@ aside > button:not(.go),
   background: #1b363b;
   border-radius: 6px;
   padding: 0 0 13px;
+  display: flex;
+  flex-direction: column;
   text-align: left;
   overflow: hidden;
   font-weight: 400;
@@ -333,6 +342,13 @@ aside > button:not(.go),
   aspect-ratio: 16/9;
   object-fit: cover;
   display: block;
+}
+.art {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16/9;
+  background: linear-gradient(120deg, var(--orange), #b8342c 55%, var(--teal));
+  font: italic 900 84px/1 var(--head);
 }
 .card b {
   display: block;
@@ -365,7 +381,7 @@ dt {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  padding: 20px 24px;
+  padding: calc(var(--t) + 20px) calc(var(--r) + 24px) 0 calc(var(--l) + 24px);
   text-shadow: 0 2px 8px rgba(0, 0, 0, 0.65);
 }
 #place {
@@ -388,7 +404,7 @@ dt {
 }
 #track {
   position: absolute;
-  top: 80px;
+  top: calc(var(--t) + 80px);
   left: 50%;
   width: min(380px, 56vw);
   height: 5px;
@@ -416,8 +432,8 @@ dt {
 }
 #feed {
   position: absolute;
-  left: 24px;
-  top: 104px;
+  left: calc(var(--l) + 24px);
+  top: calc(var(--t) + 104px);
   display: grid;
   gap: 5px;
   text-shadow: 0 1px 5px #000;
@@ -455,7 +471,7 @@ dt {
 }
 #intro {
   position: absolute;
-  left: clamp(20px, 6vw, 90px);
+  left: calc(var(--l) + clamp(20px, 6vw, 90px));
   bottom: 13%;
   opacity: 0;
   transform: translateX(-30px);
@@ -480,7 +496,7 @@ dt {
 }
 #watch {
   position: absolute;
-  bottom: 64px;
+  bottom: calc(var(--b) + 40px);
   left: 50%;
   transform: translateX(-50%);
   padding: 10px 16px;
@@ -494,15 +510,16 @@ dt {
 #watch:empty {
   display: none;
 }
-@media (pointer: coarse) {
-  #watch {
-    bottom: 220px;
-  }
+/* No thumb controls while the title is up or when only watching. */
+#intro.on ~ .stick,
+#intro.on ~ .pads,
+#watch:not(:empty) ~ .stick,
+#watch:not(:empty) ~ .pads {
+  opacity: 0;
+  pointer-events: none;
 }
-@media (pointer: coarse) and (orientation: landscape) {
-  #watch {
-    bottom: 24px;
-  }
+#watch:not(:empty) ~ .pads button {
+  pointer-events: none;
 }
 .keys {
   position: absolute;
@@ -523,8 +540,8 @@ kbd:first-child {
 }
 .stick {
   position: absolute;
-  left: 26px;
-  bottom: 30px;
+  left: calc(var(--l) + 26px);
+  bottom: calc(var(--b) + 30px);
   width: 132px;
   height: 132px;
   border-radius: 50%;
@@ -532,6 +549,13 @@ kbd:first-child {
   pointer-events: auto;
   display: grid;
   place-items: center;
+}
+/* A thumb landing just outside the ring still steers. */
+.stick:before {
+  content: "";
+  position: absolute;
+  inset: -26px;
+  border-radius: 50%;
 }
 .stick i {
   width: 54px;
@@ -541,8 +565,8 @@ kbd:first-child {
 }
 .pads {
   position: absolute;
-  right: 22px;
-  bottom: 26px;
+  right: calc(var(--r) + 22px);
+  bottom: calc(var(--b) + 26px);
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 10px;
@@ -564,7 +588,18 @@ kbd:first-child {
   grid-column: 2;
   justify-self: end;
 }
+@media (pointer: coarse) {
+  .x {
+    min-width: 46px;
+    min-height: 46px;
+  }
+  .line button {
+    min-width: 46px;
+    min-height: 40px;
+  }
+}
 .results {
+  padding: var(--t) var(--r) var(--b) var(--l);
   background: rgba(9, 20, 22, 0.6);
   display: grid;
   place-items: center;
@@ -677,10 +712,10 @@ input[type="range"] {
   width: 100%;
   accent-color: var(--orange);
 }
-@media (max-width: 720px) {
+@media (max-width: 720px) and (orientation: portrait) {
   .hero {
     top: auto;
-    bottom: 24px;
+    bottom: calc(var(--b) + 24px);
     transform: none;
   }
   .hero h1 {
@@ -701,60 +736,208 @@ input[type="range"] {
   .home nav {
     right: 10px;
     left: 10px;
-    top: 12px;
+    top: calc(var(--t) + 12px);
     justify-content: space-between;
   }
   .home nav button {
-    padding: 9px 12px;
+    padding: 9px 10px;
+    font-size: 13px;
+    white-space: nowrap;
   }
   .wardrobe {
     right: 50%;
     transform: translateX(50%);
     bottom: auto;
-    top: 66px;
+    top: calc(var(--t) + 66px);
     white-space: nowrap;
   }
   .sheet {
     padding: 22px 16px;
   }
   .lobby header {
-    padding: 12px;
+    padding: calc(var(--t) + 12px) 12px 12px;
   }
   #copy {
     font-size: 32px;
   }
   .lobby aside {
     right: 12px;
-    bottom: 12px;
+    bottom: calc(var(--b) + 12px);
     padding: 16px;
   }
   .results td:nth-child(4) {
     font-size: 12px;
   }
 }
-@media (max-height: 480px) {
+/* Phones held sideways: plenty of width, very little height. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .hero {
+    left: calc(var(--l) + 20px);
+    top: auto;
+    bottom: calc(var(--b) + 16px);
+    transform: none;
+    width: min(380px, 52%);
+  }
+  .hero h1 {
+    font-size: 52px;
+    margin-bottom: 10px;
+  }
+  .hero p,
+  .hero label {
+    display: none;
+  }
+  .hero button,
+  .hero input {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+  .home nav {
+    right: calc(var(--r) + 14px);
+    top: calc(var(--t) + 10px);
+    gap: 6px;
+  }
+  .home nav button {
+    padding: 9px 11px;
+    font-size: 13px;
+  }
+  .wardrobe {
+    right: calc(var(--r) + 16px);
+    bottom: calc(var(--b) + 16px);
+    gap: 9px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
   .lobby header {
-    padding: 10px 12px;
+    flex-wrap: wrap;
     justify-content: flex-start;
     gap: 8px;
+    width: calc(100% - var(--r) - 316px);
+    padding: calc(var(--t) + 10px) 0 0 calc(var(--l) + 12px);
   }
-  .lobby aside {
-    right: 12px;
-    bottom: 10px;
-    width: 300px;
-  }
-  .lobby header #settings {
-    order: -1;
+  .lobby header button {
+    padding: 9px 13px;
   }
   #copy {
-    font-size: 28px;
+    font-size: 26px;
+    order: 3;
+  }
+  #copy small {
+    margin-bottom: 2px;
+  }
+  .lobby aside {
+    right: calc(var(--r) + 10px);
+    bottom: calc(var(--b) + 10px);
+    width: 296px;
+    gap: 7px;
+    padding: 12px;
+  }
+  .lobby aside h2 {
+    font-size: 30px;
+  }
+  .lobby aside p,
+  .lobby aside > small {
+    display: none;
+  }
+  .lobby aside .check {
+    font-size: 13px;
+    min-height: 26px;
+  }
+  .lobby aside button {
+    padding-top: 9px;
+    padding-bottom: 9px;
+  }
+  #modal {
+    padding: calc(var(--t) + 8px) calc(var(--r) + 12px) calc(var(--b) + 8px)
+      calc(var(--l) + 12px);
+  }
+  .sheet {
+    padding: 14px 18px;
+    gap: 10px;
+  }
+  .sheet h2 {
+    font-size: 32px;
+    padding-right: 50px;
+  }
+  .sheet:not(:has(.grid)) {
+    width: min(620px, 100%);
+  }
+  .x {
+    right: 6px;
+    top: 4px;
+  }
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(158px, 1fr));
+    gap: 9px;
+  }
+  .card b {
+    font-size: 21px;
+    padding-top: 9px;
+  }
+  .card p {
+    font-size: 12.5px;
+    line-height: 1.35;
+  }
+  .hud .top {
+    padding: calc(var(--t) + 12px) calc(var(--r) + 16px) 0 calc(var(--l) + 18px);
+  }
+  #place b {
+    font-size: 48px;
+  }
+  #place {
+    font-size: 22px;
+  }
+  #time {
+    font-size: 36px;
+  }
+  #track {
+    top: calc(var(--t) + 58px);
+  }
+  #feed {
+    left: calc(var(--l) + 18px);
+    top: calc(var(--t) + 66px);
+    font-size: 13px;
+    gap: 2px;
+  }
+  /* More lines would run into the thumb stick. */
+  #feed div:nth-child(n + 3) {
+    display: none;
+  }
+  #banner b {
+    font-size: 58px;
+  }
+  #banner span {
+    font-size: 16px;
+  }
+  #intro {
+    left: calc(var(--l) + 22px);
+    bottom: calc(var(--b) + 24px);
+  }
+  #intro h2 {
+    font-size: 48px;
+  }
+  #intro p {
+    font-size: 16px;
+    margin-top: 4px;
+  }
+  #watch {
+    bottom: calc(var(--b) + 14px);
+  }
+  .stick {
+    left: calc(var(--l) + 22px);
+    bottom: calc(var(--b) + 20px);
+    width: 124px;
+    height: 124px;
+  }
+  .pads {
+    right: calc(var(--r) + 16px);
+    bottom: calc(var(--b) + 16px);
   }
   .results h2 {
-    font-size: 34px;
-    margin: 0 0 6px;
+    font-size: 32px;
+    margin: 0 0 4px;
   }
   .results section {
-    padding: 8px 0;
+    padding: 6px 0;
   }
   .results td {
     padding: 0 10px;
@@ -764,24 +947,8 @@ input[type="range"] {
   .results img {
     height: 18px;
   }
-  .hero h1 {
-    font-size: 60px;
-  }
-  .hero p {
-    display: none;
-  }
-  #banner b {
-    font-size: 64px;
-  }
-  #intro h2 {
-    font-size: 48px;
-  }
-  .lobby aside {
-    gap: 7px;
-    padding: 12px;
-  }
-  .lobby aside p {
-    display: none;
+  .results p {
+    margin-top: 6px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

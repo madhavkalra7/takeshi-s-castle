@@ -16,6 +16,7 @@ import { Audio } from "./audio.js";
 import { Input } from "./input.js";
 import { Net } from "./net.js";
 
+const screen_ = window.screen;
 const $ = (s, r = document) => r.querySelector(s),
   esc = (s) =>
     String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -422,6 +423,16 @@ S.on("results", (r) => {
 S.on("tolobby", () => toMenu("lobby"));
 
 // Menus -------------------------------------------------------------------
+// Phones lose a third of a landscape screen to browser bars; this frees it.
+// iPhone Safari has no such mode, so the button is left out there.
+const canFill = input.touch && document.fullscreenEnabled;
+async function fill() {
+  try {
+    if (document.fullscreenElement) return await document.exitFullscreen();
+    await document.documentElement.requestFullscreen({ navigationUI: "hide" });
+    await screen_.orientation?.lock?.("landscape");
+  } catch {}
+}
 const label = (id) =>
   id === "random"
     ? "Random course"
@@ -436,7 +447,8 @@ function home() {
   <div class="row"><button class="go" id="solo">Play vs bots</button><button id="quick">Quick match</button></div>
   <div class="row"><button id="create">Create room</button><form id="join"><input id="code" maxlength="5" placeholder="CODE" aria-label="Room code" value="${esc(code)}"><button>Join</button></form></div></section>
   <section class="wardrobe"><button id="prev" aria-label="Previous contestant">‹</button><span>Contestant ${avatar + 1} of ${AVATARS.length}</span><button id="next" aria-label="Next contestant">›</button></section>
-  <nav><button id="courses">Courses</button><button id="help">How to play</button><button id="settings">Settings</button></nav>`;
+  <nav><button id="courses">Courses</button><button id="help">How to play</button><button id="settings">Settings</button>${canFill ? '<button id="fill">Full screen</button>' : ""}</nav>`;
+  if (canFill) $("#fill").onclick = fill;
   $("#solo").onclick = soloDialog;
   $("#quick").onclick = () => enter("quick");
   $("#create").onclick = () => enter("create");
@@ -462,7 +474,7 @@ function home() {
   $("#next").onclick = () => turn(1);
 }
 const card = (c, on, tag = "div") =>
-  `<${tag} class="card ${on ? "on" : ""}" data-map="${c.id}">${c.id === "show" || c.id === "random" ? "" : `<img src="/game/shots/${c.id}.webp" alt="" loading="lazy">`}<b>${c.name}</b><small>${c.type === "race" ? "Race" : c.type === "survival" ? "Last one standing" : c.type}${+store("best-" + c.id) ? ` · best ${clock(+store("best-" + c.id))}` : ""}</small><p>${c.blurb}</p></${tag}>`;
+  `<${tag} class="card ${on ? "on" : ""}" data-map="${c.id}">${c.id === "show" || c.id === "random" ? `<i class="art">${c.id === "show" ? "5" : "?"}</i>` : `<img src="/game/shots/${c.id}.webp" alt="" loading="lazy">`}<b>${c.name}</b><small>${c.type === "race" ? "Race" : c.type === "survival" ? "Last one standing" : c.type}${+store("best-" + c.id) ? ` · best ${clock(+store("best-" + c.id))}` : ""}</small><p>${c.blurb}</p></${tag}>`;
 const EXTRA = [
   {
     id: "show",
@@ -601,7 +613,7 @@ function settings() {
         `<label for="r-${k}">${n}</label><input type="range" id="r-${k}" min="${k === "sens" ? 0.2 : 0}" max="${m}" step=".05" value="${v}">`,
     )
     .join("")}
-  <label class="check"><input type="checkbox" id="fps" ${store("fps") === "1" ? "checked" : ""}> Show frame rate</label>${lobby ? '<button id="quit">Leave match</button>' : ""}`);
+  ${canFill ? '<button id="fill2">Full screen on or off</button>' : ""}<label class="check"><input type="checkbox" id="fps" ${store("fps") === "1" ? "checked" : ""}> Show frame rate</label>${lobby ? '<button id="quit">Leave match</button>' : ""}`);
   document
     .querySelectorAll("[data-q]")
     .forEach(
@@ -618,6 +630,7 @@ function settings() {
     store("fps", e.target.checked ? "1" : "0"),
     document.body.classList.toggle("fps", e.target.checked)
   );
+  if (canFill) $("#fill2").onclick = fill;
   if (lobby) $("#quit").onclick = leave;
 }
 document.body.classList.toggle("fps", store("fps") === "1");
@@ -730,8 +743,8 @@ const damp = (a, b, r, dt) => a + (b - a) * (1 - Math.exp(-r * dt));
 function floorBelow(p) {
   let best = -99;
   if (!net.world) return 2.4;
-  for (const q of net.world.near(p.z)) {
-    if (q.hit || q.pass) continue;
+  for (const q of net.world.around(p.x, p.z)) {
+    if (q.hit || q.pass || q.low > p.y) continue;
     const o = net.world.poseAt(q, net.tick);
     if (!o.on) continue;
     let top;
@@ -770,13 +783,23 @@ function drawPerson(per, st, pos, dt, id) {
     (1 - Math.exp(-16 * dt));
   per.airT = st.ground ? 0 : (per.airT || 0) + dt;
   const speed = Math.hypot(rx, rz);
-  per.update(dt, {
-    speed: st.done ? speed * 0.8 : speed,
-    air: per.airT > 0.07,
-    vy: st.vy,
-    dive: st.dive > 0,
-    stun: st.stun > 0.05,
-  });
+  // Distant bodies move every frame but are posed on every third.
+  per.owed = (per.owed || 0) + dt;
+  per.turn = ((per.turn ?? id) + 1) % 3;
+  if (
+    id === net.id ||
+    !per.turn ||
+    camera.position.distanceTo(per.root.position) < 14
+  ) {
+    per.update(per.owed, {
+      speed: st.done ? speed * 0.8 : speed,
+      air: per.airT > 0.07,
+      vy: st.vy,
+      dive: st.dive > 0,
+      stun: st.stun > 0.05,
+    });
+    per.owed = 0;
+  }
   if (per.shoveT > 0)
     ((per.shoveT -= dt),
       (per.tilt.rotation.x += Math.sin((per.shoveT / 0.3) * Math.PI) * 0.35));
@@ -980,7 +1003,17 @@ function stageFrame(dt, now) {
   // Looking back down +Z from the start line, contestants face the lens.
   if (lob)
     (camera.position.set(a * 3, 4, portrait ? -14.5 : -11.2),
-      camera.lookAt(portrait ? 0 : 1.1, 3.15, -5));
+      // Centre the line-up in the space left of the settings panel.
+      camera.lookAt(
+        portrait
+          ? 0
+          : (-330 / innerWidth) *
+              6.2 *
+              camera.aspect *
+              Math.tan((camera.fov * Math.PI) / 360),
+        3.15,
+        -5,
+      ));
   else
     (camera.position.set(-0.2 + a, 3.75, portrait ? -11 : -9.7),
       camera.lookAt(portrait ? -1.15 : 0.35, portrait ? 2.9 : 3.3, -6.4));

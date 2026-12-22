@@ -71,6 +71,7 @@ export class Net {
     this.err = { x: 0, y: 0, z: 0 };
     this.endAt = 0;
     this.recent = [];
+    this.latest = null;
   }
   // The round is over and snapshots stop: rivals must not run on blindly.
   freeze() {
@@ -96,6 +97,13 @@ export class Net {
     if (this.offsets.length > 40) this.offsets.shift();
     this.endAt = s.e;
     for (const [id, t] of s.x || []) this.world.setTouched(id, t);
+    // A slow device may receive several at once: only the newest matters.
+    if (!this.latest || s.t > this.latest.t) this.latest = s;
+  }
+  apply() {
+    const s = this.latest;
+    this.latest = null;
+    if (!s) return;
     for (const a of s.p) if (a[0] !== this.id) this.ghost(a, s.t);
     if (s.me) this.reconcile(s.me, s.t);
   }
@@ -216,6 +224,7 @@ export class Net {
   // Advance to the present; `sample` returns the current input. Returns events.
   update(dt, sample) {
     if (!this.world) return 0;
+    this.apply();
     let ev = 0;
     const target = this.serverTick + Math.min(30, this.rtt * TICK) + 4,
       drift = target - this.tick - this.acc;

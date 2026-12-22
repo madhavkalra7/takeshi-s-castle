@@ -1,0 +1,16 @@
+{
+  "name": "HEADLONG",
+  "short_name": "HEADLONG",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#0d1b1e",
+  "theme_color": "#0d1b1e",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}
