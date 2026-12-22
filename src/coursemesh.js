@@ -1244,6 +1244,7 @@ export class CourseMesh {
           new THREE.PlaneGeometry(q.s, q.s / 8),
           new THREE.MeshStandardMaterial({ map: t, roughness: 0.7 }),
         );
+        this.owned.push(b.geometry, b.material, t);
         b.position.set(x, y + h - 1.15, z + (f ? -0.05 : 0.05));
         b.rotation.y = f;
         b.castShadow = true;

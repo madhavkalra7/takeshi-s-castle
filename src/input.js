@@ -11,7 +11,10 @@ export class Input {
     this.touch = matchMedia("(pointer: coarse)").matches;
     this.onShove = this.onEmote = this.onNext = () => {};
     addEventListener("keydown", (e) => {
-      if (!this.active || e.target.closest?.("input")) return;
+      if (e.target.closest?.("input")) return;
+      // Tracked even while a round loads, so a key already held still counts.
+      if (!e.ctrlKey && !e.metaKey && !e.altKey) this.keys.add(e.code);
+      if (!this.active) return;
       if (
         ["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(
           e.code,
@@ -19,15 +22,18 @@ export class Input {
       )
         e.preventDefault();
       if (e.repeat) return;
-      this.keys.add(e.code);
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.code === "Space") this.jump = true;
-      if (e.code === "KeyQ" || e.code === "ControlLeft") this.dive = true;
+      if (e.code === "KeyQ") this.dive = true;
       if (e.code === "KeyF" || e.code === "KeyE") this.onShove();
       if (e.code === "KeyT") this.onEmote();
       if (e.code === "Tab") (e.preventDefault(), this.onNext());
     });
     addEventListener("keyup", (e) => this.keys.delete(e.code));
-    addEventListener("blur", () => this.keys.clear());
+    addEventListener("blur", () => {
+      this.keys.clear();
+      this.stick = { x: 0, y: 0 };
+    });
     canvas.addEventListener(
       "click",
       () =>
@@ -90,6 +96,7 @@ export class Input {
     );
   }
   bindTouch(root) {
+    this.stick = { x: 0, y: 0 };
     const pad = root.querySelector(".stick"),
       knob = pad?.firstElementChild;
     if (!pad) return;
@@ -140,6 +147,8 @@ export class Input {
       if (b(0) && !this.g0) jump = true;
       if (b(1) && !this.g1) dive = true;
       if (b(2) && !this.g2) this.onShove();
+      if (b(5) && !this.g5) this.onNext();
+      this.g5 = b(5);
       this.g0 = b(0);
       this.g1 = b(1);
       this.g2 = b(2);

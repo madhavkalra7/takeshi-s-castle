@@ -51,13 +51,33 @@ test("a player who never returns is replaced by a bot; an empty room expires", (
   assert.ok(!room.housekeeping(210));
   assert.ok(room.housekeeping(221));
 });
-test("a human bumps a bot when a running room is full", () => {
+test("a mid-round arrival watches, then takes a bot's seat next round", () => {
   const room = new Room("TEST3");
   room.join("A", 1, "s1");
+  room.configure({ mode: "show", bots: 11 });
   room.start();
-  assert.equal(room.members.length, 12);
-  assert.ok(room.join("B", 1, "s2"));
+  const b = room.join("B", 1, "s2");
+  // Nobody may vanish from a running round: a body without an owner would
+  // stay in the physics and keep a survival round from ever ending.
+  for (const p of room.players) assert.ok(room.members.some((m) => m.p === p));
+  assert.ok(!b.p);
+  play(room, () => room.round === 2 && room.phase === "play");
   assert.equal(room.members.length, 12);
   assert.equal(room.humans().length, 2);
-  assert.doesNotThrow(() => play(room, () => room.phase !== "play"));
+  assert.ok(b.p);
+});
+test("dropping out of the lobby for a moment keeps the room, seat and host", () => {
+  const room = new Room("TEST4"),
+    a = room.join("A", 1, "s1");
+  room.leave(a, 100);
+  assert.ok(!room.housekeeping(190));
+  const b = room.join("B", 2, "s2");
+  assert.equal(room.resume(a.token, "s3").m, a);
+  assert.equal(room.host, a.id);
+  room.leave(a, 200);
+  assert.equal(room.host, b.id);
+  room.housekeeping(321);
+  assert.deepEqual(room.members, [b]);
+  room.leave(b, 400);
+  assert.ok(room.housekeeping(521));
 });

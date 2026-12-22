@@ -50,9 +50,8 @@ export class Audio {
   unlock() {
     if (this.ctx)
       return void (
-        this.ctx.state === "suspended" &&
-        !document.hidden &&
-        this.ctx.resume()
+        // iOS reports "interrupted" after a phone call, not "suspended".
+        this.ctx.state !== "running" && !document.hidden && this.ctx.resume()
       );
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return;
@@ -67,7 +66,7 @@ export class Audio {
       this.bus[k].connect(comp);
     }
     this.crowdGain = c.createGain();
-    this.crowdGain.gain.value = 0;
+    this.crowdGain.gain.value = this.level || 0;
     this.crowdGain.connect(this.bus.sfx);
     Promise.all(SFX.map((n) => this.load(n).catch(() => {}))).then(() => {
       this.loop("crowd_loop", this.crowdGain, 0.5);
@@ -99,6 +98,7 @@ export class Audio {
     s.start();
   }
   crowd(level) {
+    this.level = level;
     this.crowdGain?.gain.setTargetAtTime(level, this.ctx.currentTime, 0.6);
   }
   set(k, v) {

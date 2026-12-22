@@ -70,6 +70,11 @@ export class Net {
     this.pending = [];
     this.err = { x: 0, y: 0, z: 0 };
     this.endAt = 0;
+    this.recent = [];
+  }
+  // The round is over and snapshots stop: rivals must not run on blindly.
+  freeze() {
+    for (const g of this.ghosts.values()) g.input = { x: 0, z: 0 };
   }
   begin(info) {
     this.reset();
@@ -227,9 +232,8 @@ export class Net {
       this.tick++;
       const live = this.tick > 0;
       if (this.me) {
-        const input = live
-          ? sample()
-          : { x: 0, z: 0, jump: false, dive: false };
+        // Always sampled, so a jump pressed in the countdown is not saved up.
+        const input = sample();
         this.prev = { x: this.me.x, y: this.me.y, z: this.me.z };
         if (live) {
           if (!(this.me.done && this.tick > this.me.done + 40))
@@ -244,7 +248,7 @@ export class Net {
             (input.jump ? 1 : 0) | (input.dive ? 2 : 0),
           ]);
         }
-      }
+      } else sample();
       if (live)
         for (const g of this.ghosts.values()) {
           g.prev = { x: g.p.x, y: g.p.y, z: g.p.z };

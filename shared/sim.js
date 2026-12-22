@@ -409,7 +409,8 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
       p.z = s[2];
       p.vx = p.vy = p.vz = 0;
       p.yaw = Math.PI;
-      p.down = p.stun = p.dive = 0;
+      p.down = p.stun = p.dive = p.jumpBuf = 0;
+      p.gx = p.gy = p.gz = p.slip = p.air = p.jumped = 0;
       p.safe = 1.5;
       p.ground = 1;
     }

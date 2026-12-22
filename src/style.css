@@ -481,10 +481,28 @@ dt {
 #watch {
   position: absolute;
   bottom: 64px;
-  width: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 16px;
+  white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
   text-align: center;
   font-weight: 700;
   text-shadow: 0 1px 6px #000;
+}
+#watch:empty {
+  display: none;
+}
+@media (pointer: coarse) {
+  #watch {
+    bottom: 220px;
+  }
+}
+@media (pointer: coarse) and (orientation: landscape) {
+  #watch {
+    bottom: 24px;
+  }
 }
 .keys {
   position: absolute;

@@ -73,8 +73,44 @@ try {
     (await guest.evaluate(() => __hl.net.ghosts.size)) === 11,
     "guest sees eleven rivals",
   );
-  await host.context().close();
-  await guest.context().close();
+  // A third player arrives mid-round: watching, with no stray body on show.
+  const late = await open("Late", small, "?room=" + code);
+  await on(late, "home");
+  await late.click("#join button");
+  await on(late, "play");
+  await late.waitForFunction(() => __hl.net.ghosts.size === 12);
+  await late.waitForFunction(
+    () => __hl.people.get(__hl.net.id)?.root.visible === false,
+  );
+  await late.waitForFunction(
+    () => document.querySelector("#watch").textContent,
+  );
+  // Refreshing the page mid-round returns to the same body.
+  const seat = await guest.evaluate(() => __hl.net.id);
+  await guest.reload();
+  await on(guest, "play");
+  await guest.waitForFunction((id) => __hl.net.id === id && __hl.net.me, seat);
+  assert.equal(
+    await guest.evaluate(
+      () => __hl.scene.children.filter((o) => o.type === "Group").length,
+    ),
+    await host.evaluate(
+      () => __hl.scene.children.filter((o) => o.type === "Group").length,
+    ),
+    "scenery is built once",
+  );
+  for (const p of [host, guest, late]) await p.context().close();
+
+  // Refreshing in the lobby keeps the room.
+  const alone = await open("Alone", small);
+  await on(alone, "home");
+  await alone.click("#create");
+  await on(alone, "lobby");
+  const mine = await alone.textContent("#copy");
+  await alone.reload();
+  await on(alone, "lobby");
+  assert.equal(await alone.textContent("#copy"), mine);
+  await alone.context().close();
 
   const phone = await open("Phone", {
     viewport: { width: 390, height: 700 },

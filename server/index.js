@@ -99,7 +99,13 @@ io.on("connection", (socket) => {
   const on = (event, fn) =>
     socket.on(event, (data, ack) => {
       const reply = typeof ack === "function" ? ack : () => {};
-      fn(data, reply, socket.data.room, socket.data.m);
+      // One bad message must never take every room down with it.
+      try {
+        fn(data, reply, socket.data.room, socket.data.m);
+      } catch (e) {
+        console.error("message", event, e);
+        reply({ error: "The server could not do that." });
+      }
     });
   on("enter", (d, reply) => {
     if (!d || typeof d !== "object")
@@ -190,10 +196,11 @@ io.on("connection", (socket) => {
   });
   on("in", (d, _r, room, m) => room?.input(m, d));
   on("shove", (_d, _r, room, m) => room?.shove(m));
-  on(
-    "emote",
-    (_d, _r, room, m) => room && io.to(room.code).emit("emote", m.id),
-  );
+  on("emote", (_d, _r, room, m) => {
+    if (!room || now() - (m.emoteAt || -9) < 0.7) return;
+    m.emoteAt = now();
+    io.to(room.code).emit("emote", m.id);
+  });
   // Clock probe: the client estimates which tick its next input will land on.
   on("clock", (_d, reply, room) =>
     reply(room && room.phase === "play" ? room.tick : null),

@@ -17,7 +17,9 @@ const POINTS = [15, 12, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
 const INTRO = 5 * TICK,
   COUNT = 3 * TICK,
   RESULTS = 9,
-  GRACE = 20;
+  GRACE = 20,
+  // Long enough to switch apps and send a friend the room code.
+  LOBBY_GRACE = 120;
 const SHOVY = { easy: 0, normal: 0.12, hard: 0.3 };
 const DIFFICULTY = ["easy", "normal", "hard"];
 export const cleanName = (n) =>
@@ -55,11 +57,7 @@ export class Room {
   }
   join(name, avatar, socket) {
     if (this.humans().length >= MAX_PLAYERS) return null;
-    if (this.members.length >= MAX_PLAYERS) {
-      // A human always takes priority over a bot seat.
-      const bot = this.members.findLastIndex((m) => m.bot);
-      this.members.splice(bot, 1);
-    }
+    // Mid-round arrivals watch first; nextRound() frees a bot seat for them.
     const m = {
       id: this.nextId++,
       name: cleanName(name),
@@ -72,7 +70,7 @@ export class Room {
       last: { x: 0, z: 0 },
     };
     this.members.push(m);
-    if (this.host === null) this.host = m.id;
+    if (this.host === null) this.host = this.owner = m.id;
     this.emptySince = 0;
     this.sync();
     return m;
@@ -80,7 +78,7 @@ export class Room {
   leave(m, now, hard = false) {
     m.socket = null;
     m.goneAt = now;
-    if (hard || this.phase === "lobby") this.remove(m);
+    if (hard) this.remove(m);
     if (this.host === m.id) this.host = this.online()[0]?.id ?? this.host;
     if (!this.online().length) this.emptySince = now;
     this.sync();
@@ -100,7 +98,11 @@ export class Room {
     m.socket = socket;
     m.goneAt = 0;
     this.emptySince = 0;
-    if (!this.members.find((x) => x.id === this.host)?.socket) this.host = m.id;
+    if (
+      !this.members.find((x) => x.id === this.host)?.socket ||
+      (m.id === this.owner && this.phase === "lobby")
+    )
+      this.host = m.id;
     this.sync();
     return { m, old };
   }
@@ -183,6 +185,12 @@ export class Room {
     return null;
   }
   nextRound() {
+    while (this.members.length > MAX_PLAYERS) {
+      // A human always takes priority over a bot seat; the weakest bot goes.
+      const bots = this.members.filter((m) => m.bot);
+      const out = bots.reduce((a, b) => (b.score <= a.score ? b : a));
+      this.members = this.members.filter((m) => m !== out);
+    }
     const id = this.playlist[this.round++];
     this.seed = randomInt(1 << 30);
     this.course = buildCourse(id, this.seed);
@@ -372,7 +380,7 @@ export class Room {
   }
   toLobby() {
     this.phase = "lobby";
-    this.members = this.members.filter((m) => !m.bot && m.socket);
+    this.members = this.members.filter((m) => !m.bot);
     for (const m of this.members) m.p = null;
     if (!this.members.some((m) => m.id === this.host))
       this.host = this.members[0]?.id ?? null;
@@ -380,10 +388,11 @@ export class Room {
     this.emit(null, "tolobby", {});
   }
   housekeeping(now) {
-    for (const m of this.members)
-      if (!m.bot && !m.socket && m.goneAt && now - m.goneAt > GRACE)
+    const grace = this.phase === "lobby" ? LOBBY_GRACE : GRACE;
+    for (const m of [...this.members])
+      if (!m.bot && !m.socket && m.goneAt && now - m.goneAt > grace)
         (this.remove(m), this.sync());
-    return this.emptySince && now - this.emptySince > GRACE;
+    return this.emptySince && now - this.emptySince > grace;
   }
   // Compact public state; each human also gets their full physics state.
   snapshot() {

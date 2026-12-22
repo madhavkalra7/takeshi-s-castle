@@ -237,8 +237,9 @@ export class Person {
       this.act.t += dt;
       const end = !this.act.loop && this.act.t > c.d;
       w.act = ease(w.act, end || moving || s.air ? 0 : 1, 8, dt);
+      // A looping cheer waits for the finisher to stop running.
       if (w.act > 0.01) blend(c, this.act.t / c.d, w.act);
-      if ((end || moving) && w.act < 0.02) this.act = null;
+      if ((end || (moving && !this.act.loop)) && w.act < 0.02) this.act = null;
     }
     if (w.air > 0.01) {
       // Leap: a stretched mid-stride with the arms out for balance.
@@ -301,6 +302,7 @@ export class Person {
   dispose() {
     this.dead = true;
     this.scene.remove(this.root, this.blob);
+    this.body?.traverse((o) => o.skeleton?.dispose());
   }
 }
 function blend(clip, u, w) {

@@ -129,9 +129,10 @@ let lobby = null,
   people = new Map(),
   round = null,
   results = null,
-  spectate = 0,
-  countdown = -99,
-  feed = [];
+  watching = 0,
+  watchNext = 0,
+  places = [],
+  countdown = -99;
 let avatar = Math.max(
   0,
   Math.min(
@@ -169,20 +170,35 @@ async function setPeople(list) {
       people.set(m.id, p);
       p.ready = p.load(tier.chars, tier.shadow > 0, !tier.pbr).catch(() => {});
     }
-    p.tag.textContent = m.name;
+    p.tag.textContent = m.name + (m.online === false ? " · away" : "");
     p.tag.classList.toggle("me", m.id === net.id);
     jobs.push(p.ready);
   }
   await Promise.all(jobs);
 }
 
+// Scenery is built strictly one at a time; a build nobody wants is skipped.
+let queue = Promise.resolve();
+function construct(course, token) {
+  const job = queue.then(
+    () =>
+      token === building &&
+      Promise.all([env.build(course, tier), mesh.build(course, tier)]),
+  );
+  queue = job.catch(() => {});
+  return job;
+}
 // The menu is staged live on a real start deck.
-async function showStage() {
-  if (stage) return;
+let staged;
+const showStage = () => (stage ? staged : (staged = buildStage()));
+async function buildStage() {
   const token = ++building;
   const course = { ...buildCourse("splinter", 3), az: 2.45, sky: "lakeside" };
   stage = course;
-  await Promise.all([env.build(course, tier), mesh.build(course, tier)]);
+  await construct(course, token).catch((e) => {
+    console.error(e);
+    toast("Some assets failed to load. Check your connection.");
+  });
   if (token !== building) return;
   renderer.shadowMap.needsUpdate = true;
 }
@@ -198,7 +214,7 @@ async function startRound(info) {
   round = info;
   results = null;
   stage = null;
-  feed = [];
+  places = [];
   screen = "loading";
   closeModal();
   const first = info.round === 1;
@@ -206,11 +222,7 @@ async function startRound(info) {
   document.exitPointerLock?.();
   const course = net.begin(info);
   try {
-    await Promise.all([
-      env.build(course, tier),
-      mesh.build(course, tier),
-      setPeople(lobby.members),
-    ]);
+    await Promise.all([construct(course, token), setPeople(lobby.members)]);
   } catch (e) {
     console.error(e);
     toast("Some assets failed to load. Check your connection.");
@@ -218,11 +230,12 @@ async function startRound(info) {
   if (token !== building) return;
   fx.reset(course);
   renderer.compile(scene, camera);
-  for (const p of people.values()) (p.play(null), (p.visible = true));
+  for (const p of people.values()) p.play(null);
   input.yaw = Math.PI;
   input.pitch = 0.3;
   input.active = true;
-  spectate = 0;
+  input.jump = input.dive = false;
+  watching = watchNext = 0;
   countdown = -99;
   screen = "play";
   audio.music(
@@ -231,6 +244,7 @@ async function startRound(info) {
   audio.crowd(0.55);
   if (first) audio.play("horn", 0.5);
   hud(course);
+  if (results) (net.freeze(), (input.active = false), showResults(results));
   cover(false);
 }
 async function toMenu(kind) {
@@ -245,8 +259,9 @@ async function toMenu(kind) {
   else lobbyUI();
   await showStage();
   if (screen !== kind) return;
+  for (const p of people.values()) p.play(null);
   await stageCast();
-  cover(false);
+  if (screen === kind) cover(false);
 }
 async function stageCast() {
   if (screen === "home") await setPeople([{ id: -1, name: "", avatar }]);
@@ -313,8 +328,10 @@ const S = net.socket;
 S.on("connect", async () => {
   net.probe();
   document.body.classList.remove("offline");
-  const s = session();
-  if (s) {
+  // An invite link to a different room wins over an old seat in this tab.
+  const s = session(),
+    asked = new URLSearchParams(location.search).get("room");
+  if (s && (lobby || !asked || asked.toUpperCase() === s.code)) {
     const r = await net.request("enter", { mode: "resume", ...s });
     if (!r.error) return accept(r);
     session(null);
@@ -341,13 +358,13 @@ S.on(
 S.on("lobby", (l) => {
   lobby = l;
   if (screen === "lobby") (lobbyUI(), stageCast());
-  else if (screen === "play")
-    setPeople(l.members).then(() => people.forEach((p) => (p.visible = true)));
+  else if (screen === "play") setPeople(l.members);
 });
 S.on("round", (r) => startRound(r));
 S.on("s", (s) => net.snapshot(s));
 S.on("finish", (d) => {
   const m = member(d.id);
+  places[d.id] = d.place;
   say(
     `<b>${d.place}${["st", "nd", "rd"][d.place - 1] || "th"}</b> ${esc(m?.name)} <i>${clock(d.time)}</i>`,
   );
@@ -395,11 +412,12 @@ S.on("emote", (id) => people.get(id)?.play("wave"));
 S.on("results", (r) => {
   results = r;
   results.until = performance.now() + r.wait * 1000;
+  net.freeze();
   input.active = false;
   document.exitPointerLock?.();
   audio.crowd(0.9);
   audio.play("applause", 0.7);
-  setTimeout(() => results === r && showResults(r), 1100);
+  setTimeout(() => results === r && screen === "play" && showResults(r), 1100);
 });
 S.on("tolobby", () => toMenu("lobby"));
 
@@ -568,7 +586,7 @@ function closeModal() {
 addEventListener("keydown", (e) => e.key === "Escape" && closeModal());
 function help() {
   modal(
-    `<h2>How to play</h2><dl>${input.touch ? "<dt>Move</dt><dd>Left thumb stick. Drag anywhere else to turn the camera.</dd><dt>Jump, dive, shove</dt><dd>The buttons on the right. A dive stretches a jump and tackles anyone it hits. Shove works when a rival is right in front of you.</dd>" : `<dt>Move</dt><dd>WASD or arrow keys. The mouse turns the camera.</dd><dt>Jump</dt><dd>Space</dd><dt>Dive</dt><dd>Q or right click. A dive stretches a jump and tackles anyone it hits, but you slide on landing.</dd><dt>Shove</dt><dd>F or left click, when a rival is right in front of you.</dd><dt>Wave</dt><dd>T</dd><dt>Watch others</dt><dd>Tab, once you have finished or been knocked out.</dd>`}</dl><p>In races, fall in and you restart from your last checkpoint. In survival rounds, one splash and you are out. Gamepads and touch screens work too.</p>`,
+    `<h2>How to play</h2><dl>${input.touch ? "<dt>Move</dt><dd>Left thumb stick. Drag anywhere else to turn the camera.</dd><dt>Jump, dive, shove</dt><dd>The buttons on the right. A dive stretches a jump and tackles anyone it hits. Shove works when a rival is right in front of you.</dd>" : `<dt>Move</dt><dd>WASD or arrow keys. The mouse turns the camera.</dd><dt>Jump</dt><dd>Space</dd><dt>Dive</dt><dd>Q or right click. A dive stretches a jump and tackles anyone it hits, but you slide on landing.</dd><dt>Shove</dt><dd>F or left click, when a rival is right in front of you.</dd><dt>Wave</dt><dd>T</dd><dt>Watch others</dt><dd>Tab, once you have finished or been knocked out. On a phone, tap the name.</dd>`}</dl><p>In races, fall in and you restart from your last checkpoint. In survival rounds, one splash and you are out. Gamepads and touch screens work too.</p>`,
   );
 }
 function settings() {
@@ -617,6 +635,7 @@ function hud(course) {
   ui.innerHTML = `<div class="top"><div id="place"></div><div id="time"></div><button id="menu" aria-label="Settings">☰</button></div>
   ${course.survival ? "" : '<div id="track"><i></i></div>'}<div id="feed"></div><div id="banner"></div><div id="intro"><small>${round.rounds > 1 ? `Round ${round.round} of ${round.rounds}` : course.survival ? "Last one standing" : "Race"}</small><h2>${course.name}</h2><p>${course.blurb}</p></div><div id="watch"></div>
   ${input.touch ? '<div class="stick"><i></i></div><div class="pads"><button class="t-shove">Shove</button><button class="t-dive">Dive</button><button class="t-jump">Jump</button></div>' : '<div class="keys"><kbd>WASD</kbd> run <kbd>Space</kbd> jump <kbd>Q</kbd> dive <kbd>F</kbd> shove</div>'}`;
+  $("#watch").onclick = () => watchNext++;
   $("#menu").onclick = () => (document.exitPointerLock?.(), settings());
   input.bindTouch(ui);
 }
@@ -665,7 +684,11 @@ function updateHud(now) {
     $("#place").innerHTML = `<b>${all.filter((a) => !a.p.out).length}</b> left`;
   else {
     all.sort(
-      (a, b) => (b.p.done ? 1 : 0) - (a.p.done ? 1 : 0) || a.p.z - b.p.z,
+      (a, b) =>
+        (b.p.done ? 1 : 0) - (a.p.done ? 1 : 0) ||
+        // Finishers keep the place they earned while they jog to a stop.
+        (a.p.done ? (places[a.id] || 0) - (places[b.id] || 0) : 0) ||
+        a.p.z - b.p.z,
     );
     const i = all.findIndex((a) => a.id === net.id);
     $("#place").innerHTML =
@@ -832,6 +855,12 @@ function playFrame(dt, now) {
     if (ev & EV.CP)
       (audio.play("bell", 0.5, 1.25), banner("CHECKPOINT", "", 1000));
   }
+  // Spectators and anyone who arrived mid-round have no body on the course.
+  for (const [id, per] of people)
+    if (!net.ghosts.has(id) && !(me && id === net.id)) {
+      per.visible = false;
+      per.tag.style.display = "none";
+    }
   const watch = [];
   for (const [id, g] of net.ghosts) {
     const p = net.lerp(g.p, g.prev, g.err);
@@ -878,12 +907,20 @@ function playFrame(dt, now) {
   const meDone = !focus || (me?.done && net.tick > me.done + 150);
   if (meDone && watch.length) {
     watch.sort((a, b) => a[1].z - b[1].z);
-    const w = watch[((spectate % watch.length) + watch.length) % watch.length];
+    // Stay with one rival, even when others overtake, until asked to switch.
+    let at = watch.findIndex((w) => w[0] === watching);
+    if (watchNext) at = (at + watchNext) % watch.length;
+    watchNext = 0;
+    const w = watch[Math.max(0, at)];
+    watching = w[0];
     focus = w[1];
     const el = $("#watch");
     if (el)
-      el.textContent = `Watching ${member(w[0])?.name || ""}${input.touch ? "" : " · Tab for next"}`;
-  } else if ($("#watch")) $("#watch").textContent = "";
+      el.textContent = `Watching ${member(w[0])?.name || ""}${input.touch ? " · tap for next" : " · Tab for next"}`;
+  } else {
+    watchNext = 0;
+    if ($("#watch")) $("#watch").textContent = "";
+  }
   if (!focus)
     focus = me
       ? { x: me.x, y: Math.max(1, me.y), z: me.z }
@@ -1042,7 +1079,7 @@ input.onShove = () =>
   !results &&
   net.socket.emit("shove");
 input.onEmote = () => net.socket.emit("emote");
-input.onNext = () => spectate++;
+input.onNext = () => watchNext++;
 window.__hl = {
   net,
   input,
