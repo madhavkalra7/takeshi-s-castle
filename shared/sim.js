@@ -111,10 +111,23 @@ export function pose(part, t, touched) {
     }
     case "shot": {
       const k = mod(t + m.ph, m.per);
-      o.on = k < m.life && t > -0.5;
+      // Only shots fired after the start count, so none appear in mid-air.
+      o.on = k < m.life && t - k > -0.5;
       o.x += m.v[0] * k;
       o.y += m.v[1] * k - 4.9 * k * k * (m.g ?? 1);
       o.z += m.v[2] * k;
+      break;
+    }
+    case "ram": {
+      // Rest, twitch as a warning, punch out, hold, then draw back slowly.
+      const k = mod(t / m.per + m.ph, 1) * m.per;
+      let e = 0;
+      if (k < 0.45) e = 0.05 * Math.sin(k * 42);
+      else if (k < 0.6) e = (k - 0.45) / 0.15;
+      else if (k < 0.95) e = 1;
+      else if (k < 1.95) e = 1 - (k - 0.95);
+      o.x += m.a[0] * e;
+      o.z += m.a[2] * e;
       break;
     }
     case "tile": {
@@ -126,7 +139,9 @@ export function pose(part, t, touched) {
       } else if (touched !== undefined) {
         const k = t - touched / TICK - m.delay;
         if (k > 0 && (!m.back || k < m.back)) {
-          o.y -= Math.min(30, k * k * 8);
+          // Sinks away, then floats back up shortly before it is solid again.
+          const up = m.back ? Math.max(0, 1 - (m.back - k) / 0.6) : 0;
+          o.y -= Math.min(m.back ? 3 : 30, k * k * 8) * (1 - up * up);
           o.on = k < 0.12;
         }
       }
@@ -353,6 +368,11 @@ function contact(part, o, x, y, z) {
 const sv = [0, 0, 0];
 function surfaceVelocity(world, part, o, tick) {
   sv[0] = sv[1] = sv[2] = 0;
+  if (part.belt) {
+    sv[0] = part.belt[0];
+    sv[2] = part.belt[1];
+    return;
+  }
   if (!part.motion) return;
   const q = world.poseAt(part, tick - 1);
   if (!q.on) return;
@@ -410,7 +430,18 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
   }
   const slip = p.slip || 0,
     grounded = p.ground > 0;
-  const acc = !free ? (grounded ? 7 : 0.6) : grounded ? (slip ? 11 : 46) : 17;
+  // In the air momentum carries on unless the player steers against it.
+  const acc = !free
+    ? grounded
+      ? 7
+      : 0.6
+    : grounded
+      ? slip
+        ? 11
+        : 46
+      : il > 0.1
+        ? 17
+        : 4;
   const bx = p.gx || 0,
     bz = p.gz || 0;
   const tx = ix * RUN + bx,
@@ -570,6 +601,19 @@ function resolve(world, p, tick, dt, dry, probe) {
         p.z += n[2] * depth;
         const vn =
           (p.vx - sv[0]) * n[0] + (p.vy - sv[1]) * n[1] + (p.vz - sv[2]) * n[2];
+        if (part.solid && vn < -4.5 && p.safe <= 0) {
+          // Ran flat out into something that does not give.
+          p.vx = n[0] * 3.6;
+          p.vz = n[2] * 3.6;
+          p.vy = 2.2;
+          p.stun = 0.45;
+          p.safe = 0.9;
+          p.dive = 0;
+          p.ground = 0;
+          p.jumped = 1;
+          p.ev |= EV.HIT;
+          return;
+        }
         if (vn < 0) {
           p.vx -= vn * n[0];
           p.vy -= vn * n[1];
@@ -580,7 +624,9 @@ function resolve(world, p, tick, dt, dry, probe) {
   }
 }
 
-// Soft body contact between contestants (server only).
+// Contact between contestants (server only): bodies push apart, trade momentum,
+// and a dive tackles whoever is in the way.
+const BODY = 0.66;
 export function separate(players) {
   for (let i = 0; i < players.length; i++) {
     const a = players[i];
@@ -591,16 +637,40 @@ export function separate(players) {
       const dx = b.x - a.x,
         dz = b.z - a.z,
         d = Math.hypot(dx, dz);
-      if (d > 0.62) continue;
+      if (d > BODY) continue;
       const ux = d > 0.01 ? dx / d : 1,
         uz = d > 0.01 ? dz / d : 0,
-        k = (0.62 - d) * 0.18;
+        k = (BODY - d) * 0.3;
       a.x -= ux * k;
       a.z -= uz * k;
       b.x += ux * k;
       b.z += uz * k;
+      if (tackle(a, b, ux, uz) || tackle(b, a, -ux, -uz)) continue;
+      const closing = (b.vx - a.vx) * ux + (b.vz - a.vz) * uz;
+      if (closing < 0) {
+        const m = closing * 0.35;
+        a.vx += ux * m;
+        a.vz += uz * m;
+        b.vx -= ux * m;
+        b.vz -= uz * m;
+      }
     }
   }
+}
+function tackle(a, b, ux, uz) {
+  if (a.dive < 0.1 || b.safe > 0 || b.done || a.vx * ux + a.vz * uz < 4)
+    return false;
+  b.vx = a.vx * 0.75;
+  b.vz = a.vz * 0.75;
+  b.vy = 3;
+  b.stun = 0.75;
+  b.safe = 1.3;
+  b.dive = 0;
+  b.ground = 0;
+  b.jumped = 1;
+  a.vx *= 0.45;
+  a.vz *= 0.45;
+  return true;
 }
 export function shove(players, a) {
   if (a.stun > 0 || a.down > 0 || a.out) return null;

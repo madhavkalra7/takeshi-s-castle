@@ -18,6 +18,7 @@ const INTRO = 5 * TICK,
   COUNT = 3 * TICK,
   RESULTS = 9,
   GRACE = 20;
+const SHOVY = { easy: 0, normal: 0.12, hard: 0.3 };
 const DIFFICULTY = ["easy", "normal", "hard"];
 export const cleanName = (n) =>
   (typeof n === "string" &&
@@ -238,7 +239,7 @@ export class Room {
       });
     }
   }
-  shove(m) {
+  shove(m, quiet = false) {
     if (
       this.phase !== "play" ||
       this.tick < 0 ||
@@ -249,6 +250,7 @@ export class Room {
     m.shoveAt = this.tick + 1.4 * TICK;
     const hit = shove(this.players, m.p);
     const target = hit && this.members.find((q) => q.p === hit);
+    if (quiet && !target) return;
     this.emit(null, "shove", { from: m.id, to: target ? target.id : 0 });
   }
   advance() {
@@ -283,6 +285,14 @@ export class Room {
               : { x: 0, z: 0 };
         }
       }
+      // Rivals shove back when someone is right in front of them.
+      if (
+        m.bot &&
+        (t + p.slot * 7) % 40 === 0 &&
+        !p.done &&
+        Math.random() < SHOVY[this.settings.difficulty]
+      )
+        this.shove(m, true);
       const done = p.done;
       if (done && t > done + 40) inp = { x: 0, z: 0 };
       step(this.world, p, inp, t);
@@ -319,7 +329,11 @@ export class Room {
     const rank = this.members.filter((m) => m.p);
     rank.sort((a, b) => {
       if (c.survival) return (b.p.out || 1e9) - (a.p.out || 1e9);
-      return (a.p.done || 1e9) - (b.p.done || 1e9) || a.p.z - b.p.z;
+      return (
+        (a.p.done || 1e9) - (b.p.done || 1e9) ||
+        b.p.cp - a.p.cp ||
+        a.p.z - b.p.z
+      );
     });
     const table = rank.map((m, i) => {
       const finished = c.survival || m.p.done;

@@ -43,7 +43,20 @@ try {
     "<b>HEADLONG</b><p>This browser could not start WebGL 2. Turn on hardware acceleration, then reload.</p>";
   throw e;
 }
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
+// Filmic curve plus a light grade (saturation and contrast) in the same step,
+// so the look costs nothing extra on weak graphics chips.
+THREE.ShaderChunk.tonemapping_pars_fragment =
+  THREE.ShaderChunk.tonemapping_pars_fragment.replace(
+    "vec3 CustomToneMapping( vec3 color ) { return color; }",
+    `vec3 CustomToneMapping( vec3 color ) {
+      vec3 c = ACESFilmicToneMapping( color );
+      float l = dot( c, vec3( .2126, .7152, .0722 ) );
+      c = max( mix( vec3( l ), c, 1.16 ), 0. );
+      c = mix( c, c * c * ( 3. - 2. * c ), .28 );
+      return c * mix( vec3( .97, 1., 1.05 ), vec3( 1.03, 1.005, .96 ), smoothstep( 0., .6, l ) );
+    }`,
+  );
+renderer.toneMapping = THREE.CustomToneMapping;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene(),
   camera = new THREE.PerspectiveCamera(62, 1, 0.1, 1500);
@@ -340,14 +353,30 @@ S.on("finish", (d) => {
   );
   people.get(d.id)?.play(d.place < 4 ? "cheer" : "clap", true);
   uHype.value = 1.4;
+  if (d.place < 4 || d.id === net.id)
+    fx.confetti(
+      0,
+      net.course.topY + 3,
+      net.course.finishZ - 1,
+      d.id === net.id ? 140 : 60,
+    );
   audio.play("applause", d.id === net.id ? 0.8 : 0.35);
   if (d.id === net.id) {
     audio.play(d.place < 4 ? "fanfare" : "win", 0.6);
+    const key = "best-" + net.course.id,
+      best = +store(key) || Infinity,
+      record = d.time < best;
+    if (record) store(key, d.time);
     banner(
       d.place === 1
         ? "FIRST!"
         : `${d.place}${["st", "nd", "rd"][d.place - 1] || "th"} PLACE`,
-      clock(d.time),
+      clock(d.time) +
+        (record
+          ? best < 1e9
+            ? " · NEW PERSONAL BEST"
+            : " · FIRST FINISH"
+          : ""),
     );
   }
 });
@@ -384,7 +413,7 @@ const label = (id) =>
 function home() {
   const code = new URLSearchParams(location.search).get("room") || "";
   ui.className = "home";
-  ui.innerHTML = `<section class="hero"><h1>HEADLONG</h1><p>Twelve contestants. Twelve obstacle courses. One very cold lake.</p>
+  ui.innerHTML = `<section class="hero"><h1>HEADLONG</h1><p>Twelve contestants. Fourteen obstacle courses. One very cold lake.</p>
   <label for="name">Your name</label><input id="name" maxlength="16" autocomplete="nickname" value="${esc(store("name") || "")}" placeholder="Player">
   <div class="row"><button class="go" id="solo">Play vs bots</button><button id="quick">Quick match</button></div>
   <div class="row"><button id="create">Create room</button><form id="join"><input id="code" maxlength="5" placeholder="CODE" aria-label="Room code" value="${esc(code)}"><button>Join</button></form></div></section>
@@ -415,7 +444,7 @@ function home() {
   $("#next").onclick = () => turn(1);
 }
 const card = (c, on, tag = "div") =>
-  `<${tag} class="card ${on ? "on" : ""}" data-map="${c.id}">${c.id === "show" || c.id === "random" ? "" : `<img src="/game/shots/${c.id}.webp" alt="" loading="lazy">`}<b>${c.name}</b><small>${c.type === "race" ? "Race" : c.type === "survival" ? "Last one standing" : c.type}</small><p>${c.blurb}</p></${tag}>`;
+  `<${tag} class="card ${on ? "on" : ""}" data-map="${c.id}">${c.id === "show" || c.id === "random" ? "" : `<img src="/game/shots/${c.id}.webp" alt="" loading="lazy">`}<b>${c.name}</b><small>${c.type === "race" ? "Race" : c.type === "survival" ? "Last one standing" : c.type}${+store("best-" + c.id) ? ` · best ${clock(+store("best-" + c.id))}` : ""}</small><p>${c.blurb}</p></${tag}>`;
 const EXTRA = [
   {
     id: "show",
@@ -539,7 +568,7 @@ function closeModal() {
 addEventListener("keydown", (e) => e.key === "Escape" && closeModal());
 function help() {
   modal(
-    `<h2>How to play</h2><dl>${input.touch ? "<dt>Move</dt><dd>Left thumb stick. Drag anywhere else to turn the camera.</dd><dt>Jump, dive, shove</dt><dd>The buttons on the right. A dive stretches a jump, but you slide on landing. Shove works when a rival is right in front of you.</dd>" : `<dt>Move</dt><dd>WASD or arrow keys. The mouse turns the camera.</dd><dt>Jump</dt><dd>Space</dd><dt>Dive</dt><dd>Q or right click. A dive stretches a jump, but you slide on landing.</dd><dt>Shove</dt><dd>F or left click, when a rival is right in front of you.</dd><dt>Wave</dt><dd>T</dd><dt>Watch others</dt><dd>Tab, once you have finished or been knocked out.</dd>`}</dl><p>In races, fall in and you restart from your last checkpoint. In survival rounds, one splash and you are out. Gamepads and touch screens work too.</p>`,
+    `<h2>How to play</h2><dl>${input.touch ? "<dt>Move</dt><dd>Left thumb stick. Drag anywhere else to turn the camera.</dd><dt>Jump, dive, shove</dt><dd>The buttons on the right. A dive stretches a jump and tackles anyone it hits. Shove works when a rival is right in front of you.</dd>" : `<dt>Move</dt><dd>WASD or arrow keys. The mouse turns the camera.</dd><dt>Jump</dt><dd>Space</dd><dt>Dive</dt><dd>Q or right click. A dive stretches a jump and tackles anyone it hits, but you slide on landing.</dd><dt>Shove</dt><dd>F or left click, when a rival is right in front of you.</dd><dt>Wave</dt><dd>T</dd><dt>Watch others</dt><dd>Tab, once you have finished or been knocked out.</dd>`}</dl><p>In races, fall in and you restart from your last checkpoint. In survival rounds, one splash and you are out. Gamepads and touch screens work too.</p>`,
   );
 }
 function settings() {
@@ -769,21 +798,28 @@ function ghostEvents(g, per) {
   if (e & 2)
     (audio.any(["slam01", "slam02", "hit01"], 1, 1, at), fx.dust(at, 6));
 }
+let wasStun = 0;
 function playFrame(dt, now) {
   const ev = net.update(dt, () => input.sample()),
     me = net.me,
     tick = net.tick + net.acc;
   mesh.update(net.world, tick, dt);
-  fx.hazards(net.world, net.tick, audio);
+  fx.hazards(net.world, net.tick, audio, camera.position);
   let focus = null;
   if (me) {
     const p = net.lerp(me, net.prev, net.err);
     drawPerson(people.get(net.id), me, p, dt, net.id);
     if (!me.out) focus = p;
-    if (ev & EV.JUMP) audio.any(["woosh1", "woosh2"], 0.35);
+    if (ev & EV.JUMP)
+      me.vy > 9
+        ? (audio.play("spring", 0.9), fx.dust(p, 5, 0xffffff))
+        : audio.any(["woosh1", "woosh2"], 0.35);
     if (ev & EV.DIVE) audio.play("woosh1", 0.8, 0.8);
     if (ev & EV.LAND) (audio.play("thud", 0.4), fx.dust(p, 5));
-    if (ev & EV.HIT)
+    // Shoves and tackles arrive from the server, hazards from prediction.
+    const struck = me.stun > 0.2 && !(wasStun > 0);
+    wasStun = me.stun;
+    if (ev & EV.HIT || struck)
       (audio.any(["slam01", "slam02", "slam03"], 1),
         audio.play("crowd_ooh", 0.6),
         (cam.shake = 0.5),

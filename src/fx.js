@@ -11,7 +11,7 @@ const soft = (hard) => {
   x.fillRect(0, 0, 64, 64);
   return new THREE.CanvasTexture(c);
 };
-const MAX = 420;
+const MAX = 640;
 // One pooled point cloud covers spray, dust and cannon smoke.
 export class Fx {
   constructor(scene) {
@@ -66,6 +66,12 @@ export class Fx {
     this.shots = course.parts
       .filter((p) => p.motion?.k === "shot")
       .map((p) => ({ p, on: true }));
+    this.rollers = course.parts
+      .filter((p) => p.motion?.k === "path")
+      .map((p) => ({ p, y: 0, on: false }));
+    this.rams = course.parts
+      .filter((p) => p.motion?.k === "ram")
+      .map((p) => ({ p, out: false }));
     for (const q of this.p) q.l = 0;
   }
   emit(x, y, z, vx, vy, vz, size, life, color, grow = 0, grav = 0, a = 0.5) {
@@ -130,9 +136,45 @@ export class Fx {
         n > 3 ? 0.24 : 0.1,
       );
   }
-  hazards(world, tick, audio) {
+  confetti(x, y, z, n = 90) {
+    const C = [0xe8462f, 0xf2b632, 0x22a39a, 0xf4efe2, 0x3b7bd4];
+    for (let i = 0; i < n; i++)
+      this.emit(
+        x + (Math.random() - 0.5) * 9,
+        y + Math.random() * 1.5,
+        z + (Math.random() - 0.5) * 2,
+        (Math.random() - 0.5) * 5,
+        2 + Math.random() * 5,
+        (Math.random() - 0.5) * 5,
+        0.09 + Math.random() * 0.08,
+        2.2 + Math.random() * 1.6,
+        C[i % 5],
+        0,
+        3.4,
+        1,
+      );
+  }
+  burst(o, n, color, speed = 4) {
+    for (let i = 0; i < n; i++)
+      this.emit(
+        o.x,
+        o.y,
+        o.z,
+        (Math.random() - 0.5) * speed,
+        Math.random() * speed * 0.8,
+        (Math.random() - 0.5) * speed,
+        0.08 + Math.random() * 0.12,
+        0.5 + Math.random() * 0.5,
+        color,
+        0,
+        9,
+        0.9,
+      );
+  }
+  hazards(world, tick, audio, eye) {
     if (tick === this.lastTick) return;
     this.lastTick = tick;
+    this.rolling(world, tick, audio, eye);
     for (const s of this.shots || []) {
       const o = world.poseAt(s.p, tick);
       if (o.on && !s.on) {
@@ -155,7 +197,48 @@ export class Fx {
           );
         audio.play("cannon", 2.4, 0.85, { x: o.x, y: o.y, z: o.z });
       }
+      if (!o.on && s.on && s.last) {
+        if (s.p.motion.stop) {
+          this.burst(s.last, 14, 0xb98a55, 6);
+          this.dust(s.last, 6);
+          audio.play("slam02", 0.9, 1.2, s.last);
+        } else if (s.last.y < 2) this.splash(s.last.x, s.last.z);
+      }
       s.on = o.on;
+      if (o.on) s.last = { x: o.x, y: o.y, z: o.z };
+    }
+  }
+  // Dust under rolling rocks, spray where they drop into the lake, ram thumps.
+  rolling(world, tick, audio, eye) {
+    for (const s of this.rollers || []) {
+      const o = world.poseAt(s.p, tick);
+      if (Math.abs(o.z - eye.z) > 45) {
+        s.on = o.on;
+        s.y = o.y;
+        continue;
+      }
+      if (o.on && s.on && s.y > 0 && o.y <= 0) {
+        this.splash(o.x, o.z);
+        audio.any(["splash1", "splash2", "splash3"], 1, 0.75, o);
+      } else if (
+        o.on &&
+        o.y > 2 &&
+        s.p.mat === "boulder" &&
+        (tick + s.p.id * 3) % 7 === 0
+      )
+        this.dust({ x: o.x, y: o.y - s.p.r, z: o.z }, 2, 0xb59a78);
+      s.y = o.y;
+      s.on = o.on;
+    }
+    for (const s of this.rams || []) {
+      const m = s.p.motion,
+        k = ((((tick / 60 / m.per + m.ph) % 1) + 1) % 1) * m.per,
+        out = k > 0.45 && k < 0.95;
+      if (out && !s.out && Math.abs(s.p.p[2] - eye.z) < 28) {
+        audio.play("thud", 1, 0.8, { x: s.p.p[0], y: s.p.p[1], z: s.p.p[2] });
+        this.dust({ x: s.p.p[0], y: s.p.p[1], z: s.p.p[2] }, 5, 0xe8eef0);
+      }
+      s.out = out;
     }
   }
   update(dt, camera) {

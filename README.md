@@ -1,6 +1,6 @@
 # HEADLONG
 
-A 3D obstacle game show for the browser. Up to 12 contestants race, dive and shove their way across twelve courses above a very cold lake. Play online with friends, against bots, or a mix of both.
+A 3D obstacle game show for the browser. Up to 12 contestants race, dive and shove their way across fourteen courses above a very cold lake. Play online with friends, against bots, or a mix of both.
 
 ![Boulder Gully](docs/gully.jpg)
 
@@ -39,20 +39,24 @@ Touch controls appear on phones. Gamepads work too.
 
 ## Courses
 
-| Course        | Type     | What happens                                    |
-| ------------- | -------- | ----------------------------------------------- |
-| Splinter Run  | Race     | Walls of doors: some burst open, some are solid |
-| Log Drive     | Race     | Spinning logs over water                        |
-| Boulder Gully | Race     | Uphill while boulders come down                 |
-| Barrel Bay    | Race     | Floating barrels, some of which sink            |
-| Broadside     | Race     | Narrow jetties under cannon fire                |
-| Wrecking Yard | Race     | Swinging steel balls                            |
-| Turntables    | Race     | Rotating discs and sweeping arms                |
-| Slick Rise    | Race     | A slippery inflatable run                       |
-| The Sweep     | Survival | Jump the bar as it speeds up                    |
-| Fallthrough   | Survival | Tiles drop once touched, over four floors       |
-| Crossfire     | Survival | Cannons on every side of a shrinking deck       |
-| The Long Haul | Race     | The finale: a bit of everything                 |
+| Course        | Type     | What happens                                     |
+| ------------- | -------- | ------------------------------------------------ |
+| Splinter Run  | Race     | Walls of doors: some burst open, some are solid  |
+| Log Drive     | Race     | Spinning logs over water                         |
+| Boulder Gully | Race     | Uphill while boulders come down                  |
+| Barrel Bay    | Race     | Floating barrels, some of which sink             |
+| Broadside     | Race     | Narrow jetties under cannon fire                 |
+| Wrecking Yard | Race     | Swinging steel balls                             |
+| Turntables    | Race     | Rotating discs and sweeping arms                 |
+| Slick Rise    | Race     | A slippery inflatable run                        |
+| Springboard   | Race     | Trampolines over open water                      |
+| Punch Line    | Race     | Conveyor belts and rams that punch from the side |
+| The Sweep     | Survival | Jump the bar as it speeds up                     |
+| Fallthrough   | Survival | Tiles drop once touched, over four floors        |
+| Crossfire     | Survival | Cannons on every side of a shrinking deck        |
+| The Long Haul | Race     | The finale: a bit of everything                  |
+
+A dive tackles any rival it hits, solid doors knock you back, and crates and rocks give real cover. Your best time on each race is kept in the browser.
 
 Layouts are generated from a seed, so they vary between rounds.
 

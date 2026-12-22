@@ -66,12 +66,28 @@ export const COURSES = [
     blurb: "Greased ramps and runaway tyres.",
   },
   {
+    id: "springs",
+    name: "Springboard",
+    type: "race",
+    sky: "lakeside",
+    time: 120,
+    blurb: "Trampolines over open water. Bounce, steer, don't miss.",
+  },
+  {
+    id: "punch",
+    name: "Punch Line",
+    type: "race",
+    sky: "shudu_lake",
+    time: 120,
+    blurb: "Conveyor belts that fight back, and walls that throw punches.",
+  },
+  {
     id: "sweep",
     name: "The Sweep",
     type: "survival",
     sky: "lakeside_sunrise",
     time: 100,
-    blurb: "Two arms, one platform, always faster. Last one dry wins.",
+    blurb: "Three arms, one platform, always faster. Last one dry wins.",
   },
   {
     id: "fallthrough",
@@ -221,6 +237,7 @@ class Builder {
       this.box(x, this.y + 1.35, z, gate - 0.36, 2.7, 0.16, "door", {
         pass: ok,
         door: true,
+        solid: !ok,
         tint: this.pick([0xb5402f, 0x2f6f8f, 0xc79a3a, 0x4d7a4a]),
       });
       xs.push(x);
@@ -264,6 +281,9 @@ class Builder {
     this.z -= len + 0.4;
   }
   gully(len, rise, rows, w = 12) {
+    // Boulders leave the slope into this ditch instead of the deck behind it.
+    this.hint(this.z + 3, this.z - 3, [-1.85, 1.85]);
+    this.gap(3);
     const y0 = this.y,
       z0 = this.z,
       a = Math.atan2(rise, len),
@@ -289,38 +309,82 @@ class Builder {
         "bank",
         { rot: [a, 0, 0] },
       );
+    // Three winding boulder lanes; the rocks between them are the cover.
+    const turn = this.r() * 6,
+      sway = (k) => 0.7 * Math.sin(k * 5 + turn) * Math.min(1, k * 4);
     for (let i = 0; i < rows; i++) {
-      const k = (i + 0.7) / (rows + 0.3),
-        zz = z0 - len * k,
-        yy = y0 + rise * k;
-      for (const x of i % 2 ? [-3.4, 3.4] : [0, w / 2 - 1.2, -w / 2 + 1.2])
-        this.cyl(x, yy + 0.7, zz, 0.85, 2.4, "rock");
+      const k = (i + 0.7) / (rows + 0.3);
+      for (const s of [-1, 1]) {
+        this.cyl(
+          s * 1.85 + sway(k),
+          y0 + rise * k + 0.7,
+          z0 - len * k,
+          0.62,
+          2.4,
+          "rock",
+        );
+        this.hint(z0 - len * k + 1, z0 - len * k - 1, [-1.85, 0, 1.85]);
+      }
     }
-    const lanes = [-4.4, -2.1, 0, 2.1, 4.4];
-    lanes.forEach((x, i) => {
-      const r = 0.95 + this.r() * 0.35,
-        v = 7 + this.r() * 2.5,
-        per = L / v + 1.2 + this.r() * 1.6;
-      const drift = (this.r() - 0.5) * 1.6;
-      const off = r / Math.cos(a);
-      const pts = [
-        [x, y0 + rise + off, z0 - len],
-        [x + drift, y0 + off, z0],
-        [x + drift, -3, z0 + 5],
-      ];
-      this.ball(x, pts[0][1], pts[0][2], r, "boulder", {
-        hit: 9,
-        motion: {
-          k: "path",
-          pts,
-          seg: segs(pts),
-          v,
-          per,
-          ph: this.r() * per + i,
-          r,
+    for (const s of [-1, 1])
+      this.box(
+        s * 6.3,
+        y0 + rise + 3.2,
+        z0 - len + 0.7,
+        0.4,
+        8.4,
+        0.4,
+        "post",
+        {
+          deco: true,
         },
-      });
+      );
+    this.box(0, y0 + rise + 7.2, z0 - len + 0.7, 13, 0.4, 0.5, "beam", {
+      deco: true,
     });
+    for (const lane of [-3.7, 0, 3.7]) {
+      const v = 7 + this.r() * 2,
+        per = L / v + 1.8 + this.r() * 1.2,
+        ph = this.r() * per;
+      this.box(
+        lane,
+        y0 + rise + 5.9,
+        z0 - len + 0.7,
+        2.9,
+        2.6,
+        2.7,
+        "housing",
+        {
+          deco: true,
+        },
+      );
+      for (const half of [0, 0.5]) {
+        const r = 0.92 + this.r() * 0.22,
+          off = r / Math.cos(a),
+          pts = [[lane + sway(1), y0 + rise + 5.6, z0 - len + 0.7]];
+        for (let i = 14; i >= 0; i--) {
+          const k = (i / 14) * 0.955;
+          pts.push([lane + sway(k), y0 + rise * k + off, z0 - len * k]);
+        }
+        pts.push(
+          [lane, y0 + off, z0 + 0.3],
+          [lane, y0 + off - 0.5, z0 + 1.15],
+          [lane, -1.8, z0 + 1.8],
+        );
+        this.ball(lane, pts[0][1], pts[0][2], r, "boulder", {
+          hit: 9,
+          motion: {
+            k: "path",
+            pts,
+            seg: segs(pts),
+            v,
+            per,
+            ph: ph + half * per,
+            r,
+          },
+        });
+      }
+    }
     this.y += rise;
     this.z -= len;
   }
@@ -386,17 +450,10 @@ class Builder {
         1,
         side > 0 ? -Math.PI / 2 : Math.PI / 2,
       );
+      // A crate in the line of fire really stops the ball: walk behind it.
+      if (i % 3 === 1)
+        this.box(side * 0.95, this.y + 0.65, z, 1.1, 1.3, 1.1, "crate");
     }
-    for (let i = 1; i < 3; i++)
-      this.box(
-        i % 2 ? -0.95 : 0.95,
-        this.y + 0.55,
-        z0 - (len * i) / 3,
-        1.1,
-        1.1,
-        1.1,
-        "crate",
-      );
   }
   wrecking(len, balls, w = 3.4) {
     const z0 = this.z;
@@ -462,6 +519,7 @@ class Builder {
     });
   }
   slick(len, rise, tyres, w = 9) {
+    this.gap(2.3);
     const a = Math.atan2(rise, len),
       L = Math.hypot(rise, len),
       y0 = this.y,
@@ -506,11 +564,24 @@ class Builder {
         v = 6.5 + this.r() * 2,
         per = L / v + 1.4 + this.r() * 1.4,
         off = r / Math.cos(a);
-      const pts = [
-        [x, y0 + rise + off, z0 - len],
+      // Tyres bounce over the pads they would otherwise roll through.
+      const lift = (d) => {
+        let h = 0;
+        for (let q = 0; q < 3; q++) {
+          const e = d - (len * (q + 0.8)) / 3.6;
+          if (Math.abs(x - (q % 2 ? 2 : -2)) < 2.05 && Math.abs(e) < 2.6)
+            h = 1.15 * (1 - (e / 2.6) ** 2);
+        }
+        return h;
+      };
+      const pts = [[x, y0 + rise + off + 2.6, z0 - len + 0.5]];
+      for (let d = len - 0.9; d > 0; d -= 0.65)
+        pts.push([x, y0 + (rise * d) / len + off + lift(d), z0 - d]);
+      pts.push(
         [x, y0 + off, z0],
-        [x, -3, z0 + 4],
-      ];
+        [x, y0 + off - 0.5, z0 + 0.8],
+        [x, -1.2, z0 + 1.3],
+      );
       this.ball(x, pts[0][1], pts[0][2], r, "tyre", {
         hit: 6.5,
         motion: {
@@ -526,6 +597,74 @@ class Builder {
     }
     this.y += rise;
     this.z -= len;
+  }
+  // Trampolines over open water. Hold forward and steer the landing.
+  springs(rows, spread = 2.1) {
+    this.hint(this.z + 3, this.z - 1, [0]);
+    this.z -= 1.2;
+    let x = 0;
+    for (let i = 0; i < rows; i++) {
+      const R = 1.75;
+      this.cyl(x, this.y - 0.2, this.z - R, R, 0.4, "tramp", { bounce: 10.4 });
+      if (i % 2 === 1)
+        this.cyl(-x || 3.9, this.y - 0.2, this.z - R, R, 0.4, "tramp", {
+          bounce: 10.4,
+        });
+      this.hint(this.z + 1.4, this.z - R * 2 - 0.6, [x]);
+      this.z -= R * 2 + 1.5;
+      x = Math.max(-3, Math.min(3, x + this.pick([-1, 1]) * spread));
+    }
+    this.hint(this.z + 1, this.z - 1, [0]);
+  }
+  // A raised ledge that only a trampoline reaches.
+  ledge(up) {
+    this.z -= 0.6;
+    this.hint(this.z + 2, this.z - 4, [0]);
+    this.deck(9, 3.2);
+    for (const x of [-2.6, 0, 2.6])
+      this.cyl(x, this.y + 0.16, this.z + 1.35, 1.15, 0.32, "tramp", {
+        bounce: 11.2,
+      });
+    this.y += up;
+    this.box(0, this.y - up / 2 - 0.15, this.z - 3, 9, up + 0.3, 6, "stack");
+    this.hint(this.z + 3.2, this.z - 6, [0]);
+    this.z -= 6;
+  }
+  // Conveyor belts: the arrows show which way each one runs.
+  belts(len, speeds, w = 3) {
+    const xs = [];
+    speeds.forEach((v, i) => {
+      const x = (i - (speeds.length - 1) / 2) * w;
+      this.box(x, this.y - 0.25, this.z - len / 2, w - 0.06, 0.5, len, "belt", {
+        belt: [0, -v],
+      });
+      if (v > -2) xs.push(x);
+    });
+    this.hint(this.z + 1, this.z - len, xs);
+    this.z -= len;
+  }
+  // A walkway between walls of rams that twitch before they punch.
+  rams(len, count) {
+    const z0 = this.z,
+      w = 5;
+    this.deck(w, len, "steel");
+    this.hint(z0, z0 - len, [0]);
+    for (let i = 0; i < count; i++) {
+      const s = i % 2 ? 1 : -1,
+        z = z0 - ((i + 0.6) / count) * len;
+      this.box(s * 7.6, this.y + 0.75, z, 3, 2.3, 2.3, "housing", {
+        deco: true,
+      });
+      this.box(s * 4.2, this.y + 0.95, z, 2.6, 1.3, 1.5, "ram", {
+        hit: 10,
+        motion: {
+          k: "ram",
+          a: [-s * 3.7, 0, 0],
+          per: 2.7 + this.r() * 0.8,
+          ph: this.r(),
+        },
+      });
+    }
   }
   drop(len, down) {
     const a = Math.atan2(-down, len),
@@ -632,6 +771,27 @@ const LAYOUT = {
     b.checkpoint();
     b.turntables(1);
   },
+  springs(b) {
+    b.springs(4, 1.4);
+    b.checkpoint();
+    b.ledge(2.1);
+    b.springs(5);
+    b.checkpoint();
+    b.ledge(2.1);
+    b.springs(6, 2.4);
+  },
+  punch(b) {
+    b.belts(14, [2.4, -1.6, 2.4]);
+    b.checkpoint();
+    b.rams(20, 7);
+    b.checkpoint();
+    b.belts(16, [-3.2, 1.5, -3.2]);
+    b.gap(1.6);
+    b.rams(12, 5);
+    b.checkpoint();
+    b.belts(12, [-1.8, -1.8, -1.8]);
+    b.wrecking(10, 2);
+  },
   longhaul(b) {
     b.doors(2);
     b.checkpoint();
@@ -639,8 +799,10 @@ const LAYOUT = {
     b.checkpoint();
     b.wrecking(18, 4);
     b.checkpoint();
-    b.barrels(6);
+    b.springs(3, 1.4);
     b.checkpoint();
+    b.rams(12, 4);
+    b.gap(1.4);
     b.turntables(2);
     b.checkpoint();
     b.broadside(20, 6);
@@ -651,9 +813,9 @@ const LAYOUT = {
     const c = [0, 0];
     b.cyl(0, b.y - 0.35, 0, 8.6, 0.7, "disc");
     b.cyl(0, b.y + 0.7, 0, 0.7, 1.4, "hub");
-    b.arm(c, 8.4, b.y + 0.42, 0.95, 0.5, { acc: 0.022, until: 80 });
-    b.arm(c, 8.4, b.y + 0.42, 0.95, 0.5 + Math.PI, { acc: 0.022, until: 80 });
-    b.arm(c, 8.4, b.y + 0.42, -0.6, 2, { acc: 0.016, until: 80 });
+    b.arm(c, 8.4, b.y + 0.32, 0.12, 0.262, { acc: 0.036, until: 80 });
+    b.arm(c, 8.4, b.y + 0.32, 0.12, 0.262 + Math.PI, { acc: 0.036, until: 80 });
+    b.arm(c, 8.4, b.y + 0.76, -0.1, 1.309, { acc: 0.024, until: 80 });
     b.ring = 6;
   },
   fallthrough(b) {
@@ -717,6 +879,32 @@ const LAYOUT = {
     b.ring = 5;
   },
 };
+// Cannonballs end where they meet something solid, so cover is real cover.
+function coverShots(parts) {
+  const walls = parts.filter(
+    (p) => p.shape === "box" && !p.motion && !p.deco && !p.pass,
+  );
+  for (const { p, r, motion: m } of parts) {
+    if (m?.k !== "shot") continue;
+    for (let k = 0; k < m.life; k += 0.01) {
+      const x = p[0] + m.v[0] * k,
+        y = p[1] + m.v[1] * k - 4.9 * k * k * m.g,
+        z = p[2] + m.v[2] * k;
+      if (
+        walls.some(
+          (q) =>
+            !q.rot[0] &&
+            Math.abs(x - q.p[0]) < q.s[0] + r &&
+            Math.abs(y - q.p[1]) < q.s[1] + r &&
+            Math.abs(z - q.p[2]) < q.s[2] + r,
+        )
+      ) {
+        m.life = k;
+        m.stop = true;
+      }
+    }
+  }
+}
 export function buildCourse(id, seed = 1) {
   const info = courseInfo(id);
   if (!info) throw new Error("Unknown course " + id);
@@ -730,6 +918,7 @@ export function buildCourse(id, seed = 1) {
     LAYOUT[id](b);
     b.finish();
   }
+  coverShots(b.parts);
   return {
     ...info,
     seed,

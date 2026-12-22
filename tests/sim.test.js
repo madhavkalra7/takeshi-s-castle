@@ -148,8 +148,8 @@ test("the same seed and inputs replay to the same state", () => {
   };
   assert.deepEqual(go(), go());
 });
-test("there are twelve courses and every seed builds a sound layout", () => {
-  assert.equal(COURSES.length, 12);
+test("there are fourteen courses and every seed builds a sound layout", () => {
+  assert.equal(COURSES.length, 14);
   for (const { id } of COURSES)
     for (let seed = 1; seed < 25; seed++) {
       const c = buildCourse(id, seed),

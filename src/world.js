@@ -18,8 +18,8 @@ const SKY = {
     fog: 0xe0c39a,
     sun: 0xffc98a,
     power: 4.6,
-    env: 1.35,
-    exposure: 1.2,
+    env: 1.6,
+    exposure: 1.55,
     az: 2.5,
   },
   shudu_lake: {
@@ -142,6 +142,9 @@ export function waterMaterial(color) {
   m.onBeforeCompile = (s) => {
     s.uniforms.uTime = uTime;
     s.uniforms.uRip = { value: rippleNormals() };
+    s.uniforms.uBank = {
+      value: new THREE.Color(color).lerp(new THREE.Color(0x35502f), 0.45),
+    };
     s.vertexShader = s.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vW;")
       .replace(
@@ -151,7 +154,7 @@ export function waterMaterial(color) {
     s.fragmentShader = s.fragmentShader
       .replace(
         "#include <common>",
-        "#include <common>\nvarying vec3 vW;uniform float uTime;uniform sampler2D uRip;",
+        "#include <common>\nvarying vec3 vW;uniform float uTime;uniform sampler2D uRip;uniform vec3 uBank;",
       )
       .replace(
         "#include <normal_fragment_maps>",
@@ -162,7 +165,18 @@ export function waterMaterial(color) {
         vec2 nn=(a*.4+b*.42+c*.22)*mix(.34,.1,smoothstep(8.,150.,dist));
         normal=normalize((viewMatrix*vec4(normalize(vec3(nn.x,1.,nn.y)),0.)).xyz);
         float crest=smoothstep(.55,1.1,length(a+b));
-        diffuseColor.rgb+=vec3(.02,.05,.05)*crest;`,
+        diffuseColor.rgb+=vec3(.02,.05,.05)*crest;
+        vec3 toCam=normalize(cameraPosition-vW);
+        vec3 wN=normalize(vec3(nn.x,1.,nn.y));
+        float up=reflect(-toCam,wN).y;
+        // The lake sits in a valley: low rays meet forest, not bright sky.
+        float bank=1.-smoothstep(.1,.34,up+(texture2D(uRip,vW.xz*.004).x-.5)*.16);
+        float fres=.04+.96*pow(1.-clamp(dot(toCam,wN),0.,1.),5.);`,
+      )
+      .replace(
+        "#include <opaque_fragment>",
+        `outgoingLight=mix(outgoingLight,uBank*(.55+.9*a.x*a.x)+totalEmissiveRadiance+reflectedLight.directSpecular,bank*clamp(fres*1.5+.35,0.,.93));
+        #include <opaque_fragment>`,
       );
   };
   return m;
@@ -396,6 +410,7 @@ export class Environment {
         tRock: { value: rock },
         tSand: { value: sand },
         tN: { value: grassN },
+        uTime,
       });
       s.vertexShader = s.vertexShader
         .replace(
@@ -409,7 +424,7 @@ export class Environment {
       s.fragmentShader = s.fragmentShader
         .replace(
           "#include <common>",
-          "#include <common>\nvarying vec3 vW;varying vec3 vWN;uniform sampler2D tRock,tSand,tN;",
+          "#include <common>\nvarying vec3 vW;varying vec3 vWN;uniform sampler2D tRock,tSand,tN;uniform float uTime;",
         )
         .replace(
           "#include <map_fragment>",
@@ -421,6 +436,11 @@ export class Environment {
         float shore=smoothstep(2.4,.7,vW.y+(gr.r-.2)*3.);
         vec3 c=mix(mix(gr,sd,shore),rk,steep);
         c*=mix(.45,1.,smoothstep(-.1,.55,vW.y));
+        float macro=texture2D(map,vW.xz*.0045+.3).g/.2;
+        c*=mix(vec3(.82,.98,.72),vec3(1.18,1.06,.84),clamp(macro*.6,0.,1.));
+        vec2 cw=vW.xz*.009+vec2(uTime*.012,uTime*.005);
+        float cloud=sin(cw.x*1.7+sin(cw.y*2.3))*sin(cw.y*1.9+sin(cw.x*1.3+1.));
+        c*=1.-.42*smoothstep(-.05,.55,cloud);
         diffuseColor.rgb=c;`,
         );
     };

@@ -323,7 +323,7 @@ function rockShape(r, seed) {
     }
   }
   f.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-  return tint(f, 0xc9d6e4, 0.25);
+  return tint(f, 0xffffff, 0.2);
 }
 function normalised(gltf, size) {
   const gs = [];
@@ -356,6 +356,34 @@ function normalised(gltf, size) {
     size[2] / s.z,
   );
   return [g, mat];
+}
+let belt;
+function beltTexture() {
+  if (belt) return belt;
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const x = c.getContext("2d");
+  x.fillStyle = "#23282c";
+  x.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 2600; i++) {
+    x.fillStyle = `rgba(${Math.random() < 0.5 ? "255,255,255" : "0,0,0"},.05)`;
+    x.fillRect(Math.random() * 256, Math.random() * 256, 3, 2);
+  }
+  x.fillStyle = "rgba(0,0,0,.45)";
+  for (let y = 0; y < 256; y += 32) x.fillRect(0, y, 256, 5);
+  x.strokeStyle = "#e8b02a";
+  x.lineWidth = 26;
+  x.lineJoin = "round";
+  x.beginPath();
+  x.moveTo(62, 176);
+  x.lineTo(128, 96);
+  x.lineTo(194, 176);
+  x.stroke();
+  belt = new THREE.CanvasTexture(c);
+  belt.colorSpace = THREE.SRGBColorSpace;
+  belt.wrapS = belt.wrapT = THREE.RepeatWrapping;
+  belt.anisotropy = 8;
+  return belt;
 }
 const PAD = [0x1f8a8c, 0xe8dfca, 0xd9712b, 0xb8342c];
 
@@ -392,6 +420,7 @@ export class CourseMesh {
             .scale(V.set(sx, sy, sz)),
         );
     this.owned = [];
+    this.belts = [];
     const put = (mat, g, m) =>
       (bins[mat] ||= []).push(m ? g.applyMatrix4(m) : g);
     const mover = (key, part, make) => {
@@ -616,6 +645,200 @@ export class CourseMesh {
             }
           break;
         }
+        case "housing": {
+          put(
+            "metal",
+            planar(
+              tint(new RoundedBoxGeometry(...s, 2, 0.08), 0xd6e2ea),
+              0.4,
+              r(),
+              r(),
+            ),
+            m,
+          );
+          for (const x of [-1, 1])
+            for (const z of [-1, 1])
+              put(
+                "paint",
+                tint(
+                  new THREE.BoxGeometry(0.14, s[1] + 0.06, 0.14),
+                  0xe0a81c,
+                ).translate(x * (s[0] / 2 - 0.04), 0, z * (s[2] / 2 - 0.04)),
+                m,
+              );
+          // Low housings stand on their own piles; hoppers hang from a frame.
+          if (Math.abs(p.p[0]) > 6)
+            for (const x of [-1, 1])
+              for (const z of [-1, 1])
+                pile(
+                  p.p[0] + x * (s[0] / 2 - 0.3),
+                  p.p[1] - s[1] / 2,
+                  p.p[2] + z * (s[2] / 2 - 0.3),
+                  0.16,
+                );
+          break;
+        }
+        case "tramp": {
+          const legs = p.p[1] + 3;
+          put(
+            "pad",
+            tint(
+              new THREE.TorusGeometry(p.r - 0.14, 0.17, 12, 40).rotateX(
+                Math.PI / 2,
+              ),
+              0xd9712b,
+            ).translate(0, p.h / 2 - 0.12, 0),
+            m,
+          );
+          put(
+            "rubber",
+            planar(
+              tint(
+                new THREE.CylinderGeometry(p.r - 0.42, p.r - 0.42, 0.04, 36),
+                0x4a5560,
+              ),
+              0.5,
+            ).translate(0, p.h / 2 - 0.04, 0),
+            m,
+          );
+          for (let i = 0; i < 26; i++)
+            put(
+              "iron",
+              tint(new THREE.CylinderGeometry(0.018, 0.018, 0.3, 5), 0xd5dadd)
+                .rotateZ(Math.PI / 2)
+                .translate(p.r - 0.36, p.h / 2 - 0.05, 0)
+                .rotateY((i / 26) * 6.2832),
+              m,
+            );
+          for (const q of [0.4, 1.4])
+            put(
+              "pad",
+              tint(
+                new THREE.RingGeometry(
+                  p.r * 0.22 * q,
+                  p.r * 0.22 * q + 0.07,
+                  32,
+                ).rotateX(-Math.PI / 2),
+                0xf0ebe0,
+              ).translate(0, p.h / 2 - 0.012, 0),
+              m,
+            );
+          if (
+            p.p[1] < course.topY + 9 &&
+            !course.parts.some(
+              (q) =>
+                q.mat === "deck" &&
+                Math.abs(q.p[2] - p.p[2]) < q.s?.[2] &&
+                q.p[1] < p.p[1] &&
+                p.p[1] - q.p[1] < 1,
+            )
+          )
+            for (let i = 0; i < 4; i++)
+              put(
+                "paint",
+                tint(new THREE.CylinderGeometry(0.06, 0.06, legs, 8), 0x59636b)
+                  .translate(p.r - 0.25, -legs / 2, 0)
+                  .rotateY((i / 4) * 6.2832 + 0.6),
+                m,
+              );
+          break;
+        }
+        case "belt": {
+          const g = new THREE.PlaneGeometry(s[0] - 0.36, s[2]).rotateX(
+              -Math.PI / 2,
+            ),
+            map = beltTexture().clone();
+          const dir = Math.sign(p.belt[1]);
+          map.repeat.set(1, (s[2] / 1.6) * -dir);
+          map.needsUpdate = true;
+          const o = new THREE.Mesh(
+            g,
+            tier.pbr
+              ? new THREE.MeshStandardMaterial({ map, roughness: 0.75 })
+              : new THREE.MeshLambertMaterial({ map }),
+          );
+          o.position.set(p.p[0], p.p[1] + s[1] / 2 + 0.006, p.p[2]);
+          o.receiveShadow = true;
+          group.add(o);
+          this.owned.push(g, o.material, map);
+          this.belts.push({ map, v: Math.abs(p.belt[1]) / 1.6 });
+          put(
+            "iron",
+            tint(new THREE.BoxGeometry(s[0], s[1], s[2]), 0x3a4148),
+            m,
+          );
+          for (const x of [-1, 1])
+            put(
+              "paint",
+              tint(new THREE.BoxGeometry(0.17, 0.05, s[2]), 0xe0a81c).translate(
+                x * (s[0] / 2 - 0.09),
+                s[1] / 2 + 0.012,
+                0,
+              ),
+              m,
+            );
+          for (const e of [-1, 1])
+            put(
+              "iron",
+              tint(
+                new THREE.CylinderGeometry(
+                  s[1] / 2 + 0.02,
+                  s[1] / 2 + 0.02,
+                  s[0] - 0.2,
+                  20,
+                ).rotateZ(Math.PI / 2),
+                0x6a7279,
+              ).translate(0, 0, (e * s[2]) / 2),
+              m,
+            );
+          for (let z = -s[2] / 2 + 1; z <= s[2] / 2; z += 4)
+            for (const x of [-1, 1])
+              pile(p.p[0] + x * (s[0] / 2 - 0.3), p.p[1], p.p[2] + z, 0.13);
+          break;
+        }
+        case "stack": {
+          const nx = Math.round(s[0] / 1.5),
+            nz = Math.round(s[2] / 1.5),
+            ny = Math.max(1, Math.round(s[1] / 1.25));
+          for (let i = 0; i < nx; i++)
+            for (let j = 0; j < nz; j++)
+              for (let k = 0; k < ny; k++) {
+                if (i && j && i < nx - 1 && j < nz - 1 && k < ny - 1) continue;
+                put(
+                  "board",
+                  planar(
+                    tint(
+                      new RoundedBoxGeometry(
+                        s[0] / nx - 0.02,
+                        s[1] / ny - 0.02,
+                        s[2] / nz - 0.02,
+                        1,
+                        0.04,
+                      ),
+                      0xe2d2ba,
+                      0.6,
+                    ),
+                    0.5,
+                    r(),
+                    r(),
+                  ).translate(
+                    -s[0] / 2 + (i + 0.5) * (s[0] / nx),
+                    -s[1] / 2 + (k + 0.5) * (s[1] / ny),
+                    -s[2] / 2 + (j + 0.5) * (s[2] / nz),
+                  ),
+                  m,
+                );
+              }
+          for (const x of [-1, 0, 1])
+            for (const z of [-1, 1])
+              pile(
+                p.p[0] + x * (s[0] / 2 - 0.4),
+                p.p[1] - s[1] / 2,
+                p.p[2] + z * (s[2] / 2 - 0.4),
+                0.2,
+              );
+          break;
+        }
         case "crate": {
           const [g, mt] = normalised(crate, s);
           const o = new THREE.Mesh(g, mt);
@@ -797,6 +1020,44 @@ export class CourseMesh {
           { mat: "bark", g: flat([tint(g, 0xffffff)]) },
           { mat: "wood", g: flat(ends) },
           { mat: "pad", g: flat(bands) },
+        ];
+      }
+      case "ram": {
+        // The glove leads; the rod trails back into its housing.
+        const side = Math.sign(p.motion.a[0]);
+        return [
+          {
+            mat: "pad",
+            g: flat([
+              tint(
+                new RoundedBoxGeometry(0.55, s[1], s[2], 4, 0.2),
+                0xc22f28,
+              ).translate(side * (s[0] / 2 - 0.275), 0, 0),
+              ...[-0.36, 0, 0.36].map((y) =>
+                tint(
+                  new RoundedBoxGeometry(0.05, 0.16, s[2] * 0.72, 2, 0.02),
+                  0xf0ebe0,
+                ).translate(side * (s[0] / 2 + 0.005), y, 0),
+              ),
+            ]),
+          },
+          {
+            mat: "iron",
+            g: flat([
+              tint(
+                new THREE.CylinderGeometry(0.2, 0.2, s[0] + 3, 16).rotateZ(
+                  Math.PI / 2,
+                ),
+                0xb9c0c5,
+              ).translate(-side * 1.8, 0, 0),
+              tint(
+                new THREE.CylinderGeometry(0.42, 0.42, 0.22, 20).rotateZ(
+                  Math.PI / 2,
+                ),
+                0x59636b,
+              ).translate(side * (s[0] / 2 - 0.62), 0, 0),
+            ]),
+          },
         ];
       }
       case "boulder":
@@ -1046,6 +1307,7 @@ export class CourseMesh {
   update(world, tick, dt) {
     const f = Math.floor(tick),
       k = tick - f;
+    for (const b of this.belts || []) b.map.offset.y = -((tick / 60) * b.v) % 1;
     for (const { list, meshes } of this.movers) {
       for (let i = 0; i < list.length; i++) {
         const p = list[i];
