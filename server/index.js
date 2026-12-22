@@ -30,7 +30,8 @@ if (
     express.static(dist, {
       maxAge: "1h",
       setHeaders: (res, p) =>
-        p.endsWith(".html") && res.setHeader("Cache-Control", "no-cache"),
+        /(\.html|sw\.js|\.webmanifest)$/.test(p) &&
+        res.setHeader("Cache-Control", "no-cache"),
     }),
   );
 } else {

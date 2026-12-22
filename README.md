@@ -37,6 +37,11 @@ npm start
 
 Touch controls appear on phones. Gamepads work too.
 
+On a phone the game can be installed from its Install button (on iPhone: Share,
+then Add to Home Screen). The Full screen button hides the browser bars and
+turns the game sideways. `public/sw.js` keeps files on the device so the game
+opens fast; playing still needs the server.
+
 ## Courses
 
 | Course        | Type     | What happens                                     |

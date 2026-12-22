@@ -15,8 +15,8 @@ import { Fx } from "./fx.js";
 import { Audio } from "./audio.js";
 import { Input } from "./input.js";
 import { Net } from "./net.js";
+import { pwa } from "./pwa.js";
 
-const screen_ = window.screen;
 const $ = (s, r = document) => r.querySelector(s),
   esc = (s) =>
     String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -70,12 +70,14 @@ const env = new Environment(renderer, scene),
 let composer = null,
   scale = 1;
 function resize() {
-  const w = innerWidth,
-    h = innerHeight;
+  // The canvas box is right even while a phone is still rotating or hiding
+  // its bars; the window's own numbers can lag behind.
+  const w = canvas.clientWidth || innerWidth,
+    h = canvas.clientHeight || innerHeight;
   renderer.setPixelRatio(
     Math.min(
       devicePixelRatio,
-      innerWidth * innerHeight < 5e5 ? Math.max(1.4, tier.dpr) : tier.dpr,
+      w * h < 5e5 ? Math.max(1.4, tier.dpr) : tier.dpr,
     ) * scale,
   );
   renderer.setSize(w, h, false);
@@ -85,6 +87,7 @@ function resize() {
   camera.fov = w < h ? 78 : 62;
   camera.updateProjectionMatrix();
 }
+new ResizeObserver(resize).observe(canvas);
 addEventListener("resize", resize);
 async function applyTier() {
   renderer.shadowMap.enabled = tier.shadow > 0;
@@ -235,6 +238,7 @@ async function startRound(info) {
   input.yaw = Math.PI;
   input.pitch = 0.3;
   input.active = true;
+  pwa.awake(true);
   input.jump = input.dive = false;
   watching = watchNext = 0;
   countdown = -99;
@@ -249,6 +253,7 @@ async function startRound(info) {
   cover(false);
 }
 async function toMenu(kind) {
+  pwa.awake(false);
   input.active = false;
   document.exitPointerLock?.();
   net.reset();
@@ -342,7 +347,8 @@ S.on("connect", async () => {
         toMenu("home"));
   }
 });
-S.on("disconnect", () => document.body.classList.add("offline"));
+for (const e of ["disconnect", "connect_error"])
+  S.on(e, () => document.body.classList.add("offline"));
 S.on(
   "replaced",
   () => (
@@ -423,16 +429,32 @@ S.on("results", (r) => {
 S.on("tolobby", () => toMenu("lobby"));
 
 // Menus -------------------------------------------------------------------
-// Phones lose a third of a landscape screen to browser bars; this frees it.
-// iPhone Safari has no such mode, so the button is left out there.
-const canFill = input.touch && document.fullscreenEnabled;
-async function fill() {
-  try {
-    if (document.fullscreenElement) return await document.exitFullscreen();
-    await document.documentElement.requestFullscreen({ navigationUI: "hide" });
-    await screen_.orientation?.lock?.("landscape");
-  } catch {}
+// Buttons that depend on the phone: shown only where they really work.
+const phoneButtons = () =>
+  (pwa.canInstall ? '<button class="install">Install</button>' : "") +
+  (pwa.canFill
+    ? `<button class="fill">${pwa.full ? "Exit full screen" : "Full screen"}</button>`
+    : "");
+function bindPhone(root = document) {
+  root
+    .querySelectorAll(".fill")
+    .forEach((b) => (b.onclick = () => pwa.toggleFull()));
+  root.querySelectorAll(".install").forEach(
+    (b) =>
+      (b.onclick = async () => {
+        if (await pwa.install()) return;
+        modal(
+          "<h2>Install HEADLONG</h2><p>On iPhone and iPad this puts the game on your home screen, where it opens without the browser bars.</p><dl><dt>1</dt><dd>Tap the Share button in Safari.</dd><dt>2</dt><dd>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</dd><dt>3</dt><dd>Open HEADLONG from the home screen and turn the phone sideways.</dd></dl>",
+        );
+      }),
+  );
 }
+pwa.onChange(() => {
+  document
+    .querySelectorAll(".phone")
+    .forEach((e) => (e.innerHTML = phoneButtons()));
+  bindPhone();
+});
 const label = (id) =>
   id === "random"
     ? "Random course"
@@ -447,8 +469,8 @@ function home() {
   <div class="row"><button class="go" id="solo">Play vs bots</button><button id="quick">Quick match</button></div>
   <div class="row"><button id="create">Create room</button><form id="join"><input id="code" maxlength="5" placeholder="CODE" aria-label="Room code" value="${esc(code)}"><button>Join</button></form></div></section>
   <section class="wardrobe"><button id="prev" aria-label="Previous contestant">‹</button><span>Contestant ${avatar + 1} of ${AVATARS.length}</span><button id="next" aria-label="Next contestant">›</button></section>
-  <nav><button id="courses">Courses</button><button id="help">How to play</button><button id="settings">Settings</button>${canFill ? '<button id="fill">Full screen</button>' : ""}</nav>`;
-  if (canFill) $("#fill").onclick = fill;
+  <nav><button id="courses">Courses</button><button id="help">How to play</button><button id="settings">Settings</button><span class="phone">${phoneButtons()}</span></nav>`;
+  bindPhone(ui);
   $("#solo").onclick = soloDialog;
   $("#quick").onclick = () => enter("quick");
   $("#create").onclick = () => enter("create");
@@ -613,7 +635,7 @@ function settings() {
         `<label for="r-${k}">${n}</label><input type="range" id="r-${k}" min="${k === "sens" ? 0.2 : 0}" max="${m}" step=".05" value="${v}">`,
     )
     .join("")}
-  ${canFill ? '<button id="fill2">Full screen on or off</button>' : ""}<label class="check"><input type="checkbox" id="fps" ${store("fps") === "1" ? "checked" : ""}> Show frame rate</label>${lobby ? '<button id="quit">Leave match</button>' : ""}`);
+  <div class="phone">${phoneButtons()}</div><label class="check"><input type="checkbox" id="fps" ${store("fps") === "1" ? "checked" : ""}> Show frame rate</label>${lobby ? '<button id="quit">Leave match</button>' : ""}`);
   document
     .querySelectorAll("[data-q]")
     .forEach(
@@ -630,7 +652,7 @@ function settings() {
     store("fps", e.target.checked ? "1" : "0"),
     document.body.classList.toggle("fps", e.target.checked)
   );
-  if (canFill) $("#fill2").onclick = fill;
+  bindPhone($("#modal"));
   if (lobby) $("#quit").onclick = leave;
 }
 document.body.classList.toggle("fps", store("fps") === "1");
