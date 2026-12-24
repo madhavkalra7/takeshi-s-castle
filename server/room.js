@@ -37,6 +37,8 @@ const INTRO = 5 * TICK,
   LOOK = Number(process.env.VOTE_SECONDS) || 5,
   // ...and at the latest, for a slow device that is still showing the replay.
   RESULTS = Math.max(20, LOOK),
+  // What is left for the others once three are in.
+  LAST_CALL = Number(process.env.LAST_CALL_SECONDS) || 30,
   GRACE = 20,
   // Long enough to switch apps and send a friend the room code.
   LOBBY_GRACE = 120;
@@ -664,7 +666,7 @@ export class Room {
     }
     // The clock tightens once the podium is filled.
     if (this.finishOrder.length === Math.min(3, this.players.length))
-      this.endAt = Math.min(this.endAt, t + 30 * TICK);
+      this.endAt = Math.min(this.endAt, t + LAST_CALL * TICK);
   }
   over(t) {
     const { tug, match } = this;

@@ -5,6 +5,9 @@ import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 import { startServer } from "./helpers.js";
 
+// Three browsers on one busy processor: the race must not be over before all of
+// them have seen it.
+process.env.LAST_CALL_SECONDS = 100;
 const server = await startServer(3417),
   url = server.url + "/";
 let browser;
@@ -54,6 +57,8 @@ try {
   await guest.fill("#code", code);
   await guest.click("#join button");
   await on(guest, "lobby");
+  // A course with time to spare.
+  await host.evaluate(() => __hl.net.request("settings", { map: "longhaul" }));
   await host.click("#start");
   await Promise.all([on(host, "play"), on(guest, "play")]);
   await host.waitForFunction(() => __hl.net.serverTick > 30);
