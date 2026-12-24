@@ -2098,6 +2098,16 @@ input[type="range"] {
     column-gap: 12px;
   }
 }
+@media (max-width: 560px) and (max-height: 480px) and (orientation: landscape) {
+  .hero .two {
+    min-width: 0;
+    padding: 12px 4px;
+    font-size: 12.5px;
+  }
+  .hero .two small {
+    display: none;
+  }
+}
 @media (max-height: 340px) and (orientation: landscape) {
   .hero h1 {
     font-size: 34px;

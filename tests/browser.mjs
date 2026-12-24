@@ -116,10 +116,11 @@ try {
   assert.ok(await phone.isVisible(".t-jump"), "touch buttons are shown");
   // The opening film: plays once per tab, with a button when the browser holds
   // the sound back, ends on the title, and any key or tap cuts it short.
-  const opening = async () => {
+  const opening = async (script) => {
     const page = await (await browser.newContext(small)).newPage();
     page.on("pageerror", (e) => problems.push("film: " + e.message));
     await page.addInitScript(() => localStorage.setItem("hl-quality", "low"));
+    if (script) await page.addInitScript(script);
     await page.goto(url, { waitUntil: "commit" });
     return page;
   };
@@ -152,19 +153,21 @@ try {
     await on(film, "home");
     await film.waitForSelector("#cover video", { state: "detached" });
 
-    const hasty = await opening();
-    await act(hasty, "film");
-    // Straight away: with two games on one processor a careful click may take
-    // longer than the film.
-    assert.ok(
-      await hasty.evaluate(() => {
-        const b = document.querySelector("#skip"),
-          seen = b.offsetWidth > 0;
-        b.click();
-        return seen;
+    // The page itself presses the button the moment it is there: with two games
+    // on one processor a click from outside may take longer than the film.
+    const hasty = await opening(() =>
+      addEventListener("DOMContentLoaded", () => {
+        const cover = document.querySelector("#cover"),
+          skip = document.querySelector("#skip");
+        new MutationObserver((_m, eye) => {
+          if (cover.dataset.act !== "film" || skip.hidden) return;
+          eye.disconnect();
+          window.__skipped = skip.offsetWidth > 0;
+          skip.click();
+        }).observe(cover, { attributes: true, subtree: true });
       }),
-      "there is a button to skip the film",
     );
+    await hasty.waitForFunction(() => window.__skipped);
     assert.equal(await hasty.getAttribute("#cover", "data-act"), "title");
     await lifted(hasty);
     await hasty.context().close();
