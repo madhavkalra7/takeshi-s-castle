@@ -120,7 +120,8 @@ test("rematch: the same match again, for one player among bots", () => {
   assert.ok(room.restart());
   assert.deepEqual([room.round, room.playlist], [1, playlist]);
   assert.equal(a.score, 0);
-  assert.equal(room.members.length, 5);
+  // Football needs three on each side.
+  assert.equal(room.members.length, playlist.includes("football") ? 6 : 5);
   assert.equal(last("round").course, playlist[0]);
   room.clear();
   room.configure({ mode: "single", map: "random", weather: "storm" });
