@@ -82,15 +82,18 @@ try {
   await guest.reload();
   await on(guest, "play");
   await guest.waitForFunction((id) => __hl.net.id === id && __hl.net.me, seat);
-  assert.equal(
-    await guest.evaluate(
+  // One of them may still be loading a contestant when the other is done.
+  const groups = (page) =>
+    page.evaluate(
       () => __hl.scene.children.filter((o) => o.type === "Group").length,
-    ),
-    await host.evaluate(
-      () => __hl.scene.children.filter((o) => o.type === "Group").length,
-    ),
-    "scenery is built once",
-  );
+    );
+  let built;
+  for (let i = 0; i < 40; i++) {
+    built = [await groups(guest), await groups(host)];
+    if (built[0] === built[1]) break;
+    await new Promise((ok) => setTimeout(ok, 500));
+  }
+  assert.equal(built[0], built[1], "scenery is built once");
   for (const p of [host, guest, late]) await p.context().close();
 
   // Refreshing in the lobby keeps the room.
