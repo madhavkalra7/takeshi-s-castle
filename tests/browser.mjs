@@ -175,7 +175,14 @@ try {
         }).observe(cover, { attributes: true, subtree: true });
       }),
     );
-    await hasty.waitForFunction(() => window.__skipped);
+    // A film that is not running after six seconds gives way to the title by
+    // itself, and then there is nothing to skip.
+    await hasty.waitForFunction(
+      () =>
+        window.__skipped ||
+        document.querySelector("#cover").dataset.act === "title",
+    );
+    assert.notEqual(await hasty.evaluate(() => window.__skipped), false);
     assert.equal(await hasty.getAttribute("#cover", "data-act"), "title");
     await lifted(hasty);
     await hasty.context().close();
