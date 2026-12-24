@@ -57,8 +57,6 @@ try {
   await guest.fill("#code", code);
   await guest.click("#join button");
   await on(guest, "lobby");
-  // A course with time to spare.
-  await host.evaluate(() => __hl.net.request("settings", { map: "longhaul" }));
   await host.click("#start");
   await Promise.all([on(host, "play"), on(guest, "play")]);
   await host.waitForFunction(() => __hl.net.serverTick > 30);
