@@ -34,9 +34,9 @@ const SIDE = MAX_PLAYERS / 2,
 const INTRO = 5 * TICK,
   COUNT = 3 * TICK,
   // Until the next round, once everyone sees the table and may vote...
-  LOOK = 5,
+  LOOK = Number(process.env.VOTE_SECONDS) || 5,
   // ...and at the latest, for a slow device that is still showing the replay.
-  RESULTS = 20,
+  RESULTS = Math.max(20, LOOK),
   GRACE = 20,
   // Long enough to switch apps and send a friend the room code.
   LOBBY_GRACE = 120;
