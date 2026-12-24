@@ -40,6 +40,10 @@ const FIELDS = [
   "wind",
   "tired",
   "pace",
+  // Power-ups, and who holds a bomb.
+  "boon",
+  "boonFor",
+  "bomb",
 ];
 export class Net {
   constructor() {
@@ -95,10 +99,10 @@ export class Net {
   }
   begin(info) {
     this.reset();
-    this.course = buildCourse(info.course, info.seed, info.weather);
+    this.course = buildCourse(info.course, info.seed, info.weather, info.plain);
     this.world = new World(this.course);
     this.world.onTouch = (part) =>
-      part.pass && this.world.touch(part, this.tick);
+      (part.pass || part.boon) && this.world.touch(part, this.tick);
     for (const [id, t] of info.touched || []) this.world.setTouched(id, t);
     this.offsets = [info.tick - (performance.now() / 1000) * TICK];
     this.tick = info.tick;
@@ -154,6 +158,7 @@ export class Net {
       old = { x: p.x, y: p.y, z: p.z };
     const was = g.flags || 0;
     g.flags = f;
+    g.boon = (f >> 9) & 3;
     g.event = f & ~was;
     if (g.event) g.events = (g.events || 0) | g.event;
     Object.assign(p, {
@@ -176,7 +181,11 @@ export class Net {
       jumped: f & 1 ? 0 : 1,
       safe: 1,
       // Someone who runs faster than running is sprinting.
-      pace: this.course.type === "football" ? Math.max(1, sp / 6.3) : 1,
+      pace:
+        this.course.type === "football" || f & 2048 || ((f >> 9) & 3) === 1
+          ? Math.max(1, sp / 6.3)
+          : 1,
+      bomb: f & 2048 ? 1 : 0,
     });
     g.input =
       sp > 0.5
@@ -216,7 +225,9 @@ export class Net {
       h.lost > 0 === srv.lost > 0 &&
       h.rope === srv.rope &&
       h.cp === srv.cp &&
-      !h.ball === !srv.ball
+      !h.ball === !srv.ball &&
+      (h.boon || 0) === (srv.boon || 0) &&
+      !h.bomb === !srv.bomb
     )
       return;
     if (!h && tick > this.tick) return;
@@ -249,6 +260,8 @@ export class Net {
       rope: p.rope,
       ball: p.ball,
       cp: p.cp,
+      boon: p.boon,
+      bomb: p.bomb,
     });
   }
   // One tick of the local player, the way the server does it.

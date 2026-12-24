@@ -28,4 +28,6 @@ export const app = {
 };
 export const member = (id) => app.lobby?.members.find((m) => m.id === id);
 export const isHost = () => app.lobby?.host === app.net.id;
+// Modes for one: no rivals, no lobby.
+export const SOLO = ["practice", "daily", "trial"];
 export const touch = () => app.input.touch;

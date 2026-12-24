@@ -1,4 +1,5 @@
-import { app, isHost, member } from "../app.js";
+import { SOLO, app, isHost, member } from "../app.js";
+import { MEDALS, NAMES, medal } from "../trial.js";
 import { account } from "../account.js";
 import { $, $$, clock, esc, nth } from "./kit.js";
 import { ICON, WEATHER, course, picture } from "./labels.js";
@@ -24,7 +25,15 @@ export function winners(r) {
   return best < 0 ? rows : rows.filter((m) => m.team === best);
 }
 function headline(r) {
-  const show = r.rounds > 1 && r.final ? " the show" : "";
+  // Knockout, before the last round: what matters is whether you are in.
+  if (r.keep > 1) {
+    const me = r.table.find((m) => m.id === app.net.id);
+    if (me?.through) return "You are through!";
+    if (r.final) return `Out in round ${r.round}`;
+    return me && !me.past ? "Knocked out" : `${r.keep} go through`;
+  }
+  const show =
+    r.rounds > 1 && r.final ? (r.keep ? " the knockout" : " the show") : "";
   if (r.teams || r.side !== null) {
     const best = r.teams
       ? side(r.rounds > 1 ? r.teams.total : r.teams.round)
@@ -41,6 +50,7 @@ function headline(r) {
   return `${esc(top[0].name)} wins${show}`;
 }
 function result(r, m) {
+  if (m.past) return "out earlier";
   if (r.type === "tug") return m.gained > 5 ? "stayed dry" : "went swimming";
   if (r.type === "football") {
     const some = (n, word) => (n ? [`${n} ${word}${n > 1 ? "s" : ""}`] : []);
@@ -55,7 +65,7 @@ function result(r, m) {
   return r.type === "climb" ? "still climbing" : "survived";
 }
 const row = (r, m) =>
-  `<tr class="${m.id === app.net.id ? "me" : ""}"><td${m.team != null ? ` style="box-shadow:inset 5px 0 ${TEAMS[m.team].css}"` : ""}>${placeOf(r, m)}</td><td><img src="/game/thumbs/${AVATARS[m.avatar]}.webp" alt=""></td><td>${esc(m.name)}</td><td>${result(r, m)}</td><td>+${m.gained}</td>${r.rounds > 1 ? `<td><b>${m.score}</b></td>` : ""}</tr>`;
+  `<tr class="${m.id === app.net.id ? "me" : ""}${r.keep && !m.through ? " gone" : ""}"><td${m.team != null ? ` style="box-shadow:inset 5px 0 ${TEAMS[m.team].css}"` : ""}>${placeOf(r, m)}</td><td><img src="/game/thumbs/${AVATARS[m.avatar]}.webp" alt=""></td><td>${esc(m.name)}</td><td>${result(r, m)}</td>${r.keep ? `<td>${m.through ? (r.keep > 1 ? "In" : "1st") : "Out"}</td>` : `<td>+${m.gained}</td>`}${r.rounds > 1 && !r.keep ? `<td><b>${m.score}</b></td>` : ""}</tr>`;
 
 let gain = null,
   filed = null;
@@ -73,7 +83,8 @@ export const clearGain = () => (gain = filed = null);
 const owed = () => gain && onGain(gain);
 
 export function showResults(r, actions) {
-  if (r.mode === "practice" || r.mode === "daily") return showSolo(r, actions);
+  if (r.mode === "trial") return showTrial(r, actions);
+  if (SOLO.includes(r.mode)) return showSolo(r, actions);
   const ui = $("#ui"),
     where = `${course(r.course).name}${r.weather === "clear" ? "" : ` · ${WEATHER[r.weather]}`}`,
     totals = r.teams && (r.rounds > 1 ? r.teams.total : r.teams.round);
@@ -124,6 +135,36 @@ export function onVotes({ list, voters }) {
   });
 }
 
+// A run against the clock: the medal, and what the next one takes.
+function showTrial(r, actions) {
+  const ui = $("#ui"),
+    me = r.table[0],
+    run = app.trial.last || {},
+    won = me?.done ? medal(r.course, me.time) : -1,
+    goals = MEDALS[r.course] || [],
+    next = won < 0 ? goals.length - 1 : won - 1;
+  ui.className = "results solo";
+  ui.innerHTML = `<section><small>Time trial · ${course(r.course).name}</small>
+  <h2>${won >= 0 ? `<i class="medal m${won}"></i>` : ""}${me?.done ? clock(me.time) : "Out of time"}</h2>
+  <p>${
+    !me?.done
+      ? "Shorter falls, faster next time."
+      : [
+          run.record
+            ? run.before
+              ? `New best, ${(run.before - me.time).toFixed(2)} s faster.`
+              : "Your first time here. Next time your ghost runs along."
+            : `Your best is still ${clock(run.before)}.`,
+          next >= 0
+            ? `${NAMES[next]} takes ${clock(goals[next])}.`
+            : "There is nothing left to win here but time.",
+        ].join(" ")
+  }</p>
+  <footer><button class="go" id="once">Try again</button><button id="other">Other course</button><button id="home">Home</button></footer></section>`;
+  $("#once").onclick = actions.again;
+  $("#other").onclick = actions.trials;
+  $("#home").onclick = actions.home;
+}
 // Rooms for one: the player decides what happens next, without a clock.
 function showSolo(r, actions) {
   const ui = $("#ui"),

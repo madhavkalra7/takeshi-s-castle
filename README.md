@@ -1,6 +1,6 @@
 # HEADLONG
 
-A 3D obstacle game show for the browser. Up to 12 contestants race, dive and shove their way across eighteen courses above a very cold lake. Play online with friends, against bots, or a mix of both.
+A 3D obstacle game show for the browser. Up to 12 contestants race, dive and shove their way across nineteen courses above a very cold lake. Play online with friends, against bots, or a mix of both.
 
 ![Boulder Gully](docs/gully.jpg)
 
@@ -27,9 +27,15 @@ npm start
 - **Create room:** share the code or invite link. The host picks the course and the match options. Empty places fill with bots, up to 12 contestants.
 - **Quick match:** joins an open public room, or starts one.
 - **Daily challenge:** one race a day, the same for everyone, alone against the clock. The fastest times are on the day's leaderboard. A new one starts at midnight UTC.
+- **Knockout:** twelve start, eight go on, then five, then three. The last round leaves one champion. Whoever is out watches.
+- **Time trial:** alone on a course that never changes, against the ghost of your best run, for bronze, silver and gold.
 - **Full show:** five rounds with points: two races, a survival round, one special game (Egg Run, High Tide, Tug of War or Lake Football) and the finale.
 - **Teams:** Orange against Teal, 6 against 6. The points of a team are added up.
 - **Weather:** clear, rain, night or storm. Wet boards are slippery.
+
+Races against others have power-ups on the landings: orange for faster legs, green for higher jumps, blue for a shield that takes one hit. The host can turn them off.
+
+There are three missions a day, the same for everybody. They count in any match against others and pay coins.
 
 After a match there is a podium and a slow-motion replay of the best fall, then everyone votes for the next course.
 
@@ -63,6 +69,7 @@ opens fast; playing still needs the server.
 | Slick Rise    | Race       | A slippery inflatable run                                 |
 | Springboard   | Race       | Trampolines over open water                               |
 | Punch Line    | Race       | Conveyor belts and rams that punch from the side          |
+| Bomb Tag      | Survival   | Touch somebody to hand the bomb over before the fuse ends |
 | Egg Run       | Race       | Carry an egg: hard knocks, dives and long drops break it  |
 | The Sweep     | Survival   | Jump the bar as it speeds up                              |
 | Fallthrough   | Survival   | Tiles drop once touched, over four floors                 |
@@ -118,7 +125,7 @@ Run a single instance: rooms live in memory, and a restart ends running matches.
 ## How it works
 
 - `shared/sim.js` is the 60 Hz physics used by server, client and bots. Hazards are functions of the round clock, so every machine agrees on where they are.
-- `shared/courses.js` builds the courses, `shared/tug.js` holds the rules of the rope, `shared/football.js` those of the ball (`server/footbots.js` plays it) and `shared/catalog.js` the shop and what a round pays.
+- `shared/courses.js` builds the courses, `shared/tug.js` holds the rules of the rope, `shared/football.js` those of the ball (`server/footbots.js` plays it), `shared/bomb.js` those of the bombs (`server/bombbots.js`), `shared/missions.js` the missions of the day and `shared/catalog.js` the shop and what a round pays.
 - `server/` owns the rooms, the authoritative simulation, the bots (`bots.js`) and the accounts (`profiles.js`, `store.js`, `google.js`).
 - `src/` predicts your own contestant, rolls rivals forward to the same moment and draws everything with Three.js.
 

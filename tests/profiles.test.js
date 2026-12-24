@@ -115,6 +115,7 @@ test("a first visit starts with nothing, and is not worth storing", async () => 
     owned: { colour: [], hat: [], dance: [] },
     look: PLAIN,
     practiced: false,
+    quests: { date: null, done: {} },
     daily: { last: null, streak: 0, best: null },
     stats: { rounds: 0, wins: 0, shows: 0 },
   });
@@ -604,6 +605,7 @@ test("a server that forgot believes the device, within limits", async () => {
       owned: { colour: ["royal"], hat: ["cap", "tophat"], dance: ["groove"] },
       look: { colour: "royal", hat: "tophat", dance: "groove" },
       practiced: true,
+      quests: { date: null, done: {} },
       daily: { last: TODAY, streak: 4, best: 50 },
       stats: { rounds: 30, wins: 4, shows: 1 },
     },

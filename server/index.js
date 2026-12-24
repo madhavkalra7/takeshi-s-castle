@@ -324,7 +324,7 @@ io.on("connection", (socket) => {
       attach(socket, room, r.m);
       return reply(welcome(room, r.m));
     }
-    const alone = d.mode === "practice" || d.mode === "daily";
+    const alone = ["practice", "daily", "trial"].includes(d.mode);
     if (d.mode === "join") {
       room = rooms.get(code);
       if (!room || room.solo)
@@ -338,7 +338,7 @@ io.on("connection", (socket) => {
               (a.phase === "lobby" ? 0 : 1) - (b.phase === "lobby" ? 0 : 1) ||
               b.humans().length - a.humans().length,
           )[0] || createRoom({ isPublic: true });
-    } else if (alone) room = createRoom({ mode: d.mode });
+    } else if (alone) room = createRoom({ mode: d.mode, map: d.map });
     else if (d.mode === "create" || d.mode === "solo")
       room = createRoom({
         isPublic: d.isPublic === true && d.mode === "create",
@@ -365,7 +365,7 @@ io.on("connection", (socket) => {
           code: r.code,
           players: r.humans().length,
           phase: r.phase,
-          map: r.settings.mode === "show" ? "show" : r.settings.map,
+          map: r.settings.mode === "single" ? r.settings.map : r.settings.mode,
           host: r.members.find((m) => m.id === r.host)?.name,
         })),
     ),

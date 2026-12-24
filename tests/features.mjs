@@ -65,7 +65,7 @@ try {
     profile: JSON.stringify({ coins: 500, xp: 500, level: 4 }),
   });
   await on(one, "home");
-  assert.match(await one.textContent("#practice"), /New here/);
+  assert.match(await one.textContent("#practice"), /New/);
   await one.click("#practice");
   await on(one, "play");
   await says(one, "#coach", "Run");

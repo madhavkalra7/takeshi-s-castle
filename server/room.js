@@ -5,6 +5,7 @@ import {
   step,
   separate,
   shove,
+  EV,
   TICK,
 } from "../shared/sim.js";
 import {
@@ -19,6 +20,8 @@ import { Tug, botPress } from "../shared/tug.js";
 import { Football, footwork } from "../shared/football.js";
 import { newBrain, botInput, BOT_NAMES } from "./bots.js";
 import { footInput } from "./footbots.js";
+import { bombInput } from "./bombbots.js";
+import { Bomb } from "../shared/bomb.js";
 import { cleanName, publicName } from "./names.js";
 
 export const MAX_PLAYERS = 12,
@@ -39,7 +42,13 @@ const INTRO = 5 * TICK,
 const SHOVY = { easy: 0, normal: 0.12, hard: 0.3 };
 const DIFFICULTY = ["easy", "normal", "hard"];
 // Rooms for one: started, restarted and left as the player likes.
-const SOLO = ["practice", "daily"];
+const SOLO = ["practice", "daily", "trial"];
+// Modes of several rounds.
+const LONG = ["show", "knockout"];
+// Knockout: the share of the field that is left after each round but the last.
+const LEFT = [0.67, 0.42, 0.25];
+// Time trials are run on one layout for ever, so that times can be compared.
+const TRIAL_SEED = 4242;
 const any = (list) => list[randomInt(list.length)];
 const shuffled = (list) =>
   list
@@ -52,6 +61,9 @@ const forecast = (last) => {
   const w = any(["clear", "clear", "clear", "clear", "rain", "night", "storm"]);
   return w === last && w !== "clear" ? "clear" : w;
 };
+// Courses that can be run against the clock.
+const timed = (id) =>
+  COURSES.some((c) => c.id === id && ["race", "climb"].includes(c.type));
 const costume = () => ({
   ...PLAIN,
   colour: Math.random() < 0.55 ? any(CATALOG.colour).id : "own",
@@ -64,7 +76,7 @@ export class Room {
   // hooks.round, .practice and .daily pay out coins.
   constructor(
     code,
-    { isPublic = false, mode = "single" } = {},
+    { isPublic = false, mode = "single", map = "splinter" } = {},
     emit = () => {},
     hooks = {},
   ) {
@@ -76,10 +88,11 @@ export class Room {
     this.host = this.owner = null;
     this.settings = {
       mode,
-      map: "splinter",
+      map: timed(map) ? map : "splinter",
       bots: 11,
       difficulty: "normal",
       teams: false,
+      gifts: true,
       weather: "mixed",
     };
     this.solo = SOLO.includes(mode);
@@ -115,6 +128,8 @@ export class Room {
       score: 0,
       inputs: new Map(),
       last: { x: 0, z: 0 },
+      // A knockout that is under way takes nobody in.
+      gone: this.phase !== "lobby" && this.settings.mode === "knockout",
     };
     this.members.push(m);
     this.owner ??= m.id;
@@ -175,12 +190,15 @@ export class Room {
     if (this.phase !== "lobby" || this.solo || !s || typeof s !== "object")
       return false;
     const t = this.settings;
-    if (s.mode === "single" || s.mode === "show") t.mode = s.mode;
+    if (s.mode === "single" || LONG.includes(s.mode)) t.mode = s.mode;
     if (s.map === "random" || COURSES.some((c) => c.id === s.map))
       t.map = s.map;
     if (Number.isInteger(s.bots)) t.bots = Math.max(0, Math.min(11, s.bots));
     if (DIFFICULTY.includes(s.difficulty)) t.difficulty = s.difficulty;
     if (typeof s.teams === "boolean") t.teams = s.teams;
+    if (typeof s.gifts === "boolean") t.gifts = s.gifts;
+    // Everyone for themselves.
+    if (t.mode === "knockout") t.teams = false;
     if (s.weather === "mixed" || WEATHERS.includes(s.weather))
       t.weather = s.weather;
     if (typeof s.isPublic === "boolean") this.isPublic = s.isPublic;
@@ -216,6 +234,7 @@ export class Room {
         side: m.side,
         team: m.team,
         slot: m.p ? m.p.slot : -1,
+        gone: !!m.gone,
       })),
     };
   }
@@ -229,7 +248,8 @@ export class Room {
     this.fill();
     this.seats = this.members.length;
     for (const m of this.members) {
-      m.score = 0;
+      m.score = m.fell = 0;
+      m.gone = false;
       m.late = !m.bot && !m.socket;
     }
     this.teamScore = [0, 0];
@@ -246,6 +266,7 @@ export class Room {
       this.challenge = dailyChallenge(dayOf(Date.now()));
       return [this.challenge.course];
     }
+    if (s.mode === "trial") return [s.map];
     if (s.mode === "single")
       return [s.map === "random" ? any(COURSES).id : s.map];
     const races = shuffled(
@@ -253,6 +274,13 @@ export class Room {
         (c) => c.type === "race" && !special(c) && c.id !== "longhaul",
       ),
     );
+    if (s.mode === "knockout")
+      return [
+        races[0].id,
+        any(COURSES.filter((c) => c.egg || c.type === "climb")).id,
+        races[1].id,
+        any(COURSES.filter((c) => c.type === "survival")).id,
+      ];
     return [
       races[0].id,
       any(COURSES.filter(special)).id,
@@ -333,7 +361,12 @@ export class Room {
   nextRound() {
     // With sides, a newcomer always replaces a bot so that they stay even.
     const seats = this.settings.teams ? this.seats : MAX_PLAYERS;
-    while (this.members.length > seats && this.members.some((m) => m.bot)) {
+    const cut = this.settings.mode === "knockout";
+    while (
+      !cut &&
+      this.members.length > seats &&
+      this.members.some((m) => m.bot)
+    ) {
       // A human always takes priority over a bot seat; the weakest bot goes.
       const bots = this.members.filter((m) => m.bot);
       const out = bots.reduce((a, b) => (b.score <= a.score ? b : a));
@@ -345,13 +378,15 @@ export class Room {
       rope = courseInfo(id).type === "tug",
       kick = courseInfo(id).type === "football",
       set = this.settings.weather;
-    this.seed = this.challenge?.seed ?? randomInt(1 << 30);
+    this.seed =
+      this.challenge?.seed ??
+      (this.settings.mode === "trial" ? TRIAL_SEED : randomInt(1 << 30));
     this.weather =
       this.challenge?.weather ??
       this.outlook ??
       (this.solo ? "clear" : set === "mixed" ? forecast(this.weather) : set);
     this.outlook = null;
-    this.course = buildCourse(id, this.seed, this.weather);
+    this.course = buildCourse(id, this.seed, this.weather, !this.gifts());
     this.world = new World(this.course);
     this.world.onTouch = (part) => {
       if (this.world.touch(part, this.tick))
@@ -368,11 +403,15 @@ export class Room {
     if (this.settings.teams) this.split(true);
     else if (rope || kick) this.split(false);
     else for (const m of this.members) m.team = null;
+    // Who was knocked out watches from here on.
+    const field = this.members.filter((m) => !m.gone);
+    for (const m of this.members) if (m.gone) m.p = null;
     const sides = rope || kick,
-      slots = sides ? null : shuffled(this.members.map((_, i) => i)).values();
+      slots = sides ? null : shuffled(field.map((_, i) => i)).values();
+    this.keep = this.quota(field.length);
     const line = [0, SIDE];
     // On the rope and on the pitch, slots 0-5 are the left side and 6-11 the right.
-    for (const m of sides ? shuffled(this.members) : this.members) {
+    for (const m of sides ? shuffled(field) : field) {
       const slot = this.solo
         ? +!!m.bot
         : sides
@@ -386,9 +425,12 @@ export class Room {
       m.gained = 0;
       m.moved = m.outSent = m.settled = false;
       m.tapped = 0;
+      // For the missions of the day.
+      m.tale = { falls: 0, gifts: 0, shoves: 0 };
       if (m.bot) m.brain = newBrain(this.settings.difficulty);
     }
-    this.players = this.members.map((m) => m.p);
+    this.players = field.map((m) => m.p);
+    this.bomb = this.course.bomb ? new Bomb(this.players) : null;
     this.tug = rope ? new Tug(this.course, this.players) : null;
     this.match = kick
       ? new Football(this.course, this.players, {
@@ -398,8 +440,21 @@ export class Room {
     this.sync();
     this.emit(null, "round", this.roundInfo());
   }
+  // Power-ups are for races against others.
+  gifts() {
+    return !this.solo && this.settings.gifts;
+  }
+  // How many go on to the next round of a knockout; 0 in any other match.
+  quota(n) {
+    if (this.settings.mode !== "knockout") return 0;
+    const share = LEFT[this.round - 1];
+    if (!share) return 1;
+    return Math.min(n, Math.max(2, Math.round(this.seats * share)));
+  }
   roundInfo() {
     return {
+      plain: !this.gifts(),
+      keep: this.keep,
       course: this.course.id,
       seed: this.seed,
       weather: this.weather,
@@ -459,6 +514,7 @@ export class Room {
     m.shoveAt = this.tick + 1.4 * TICK;
     const hit = shove(this.players, m.p);
     const target = hit && this.members.find((q) => q.p === hit);
+    if (target && m.tale) m.tale.shoves++;
     if (quiet && !target) return;
     this.emit(null, "shove", { from: m.id, to: target ? target.id : 0 });
   }
@@ -486,7 +542,17 @@ export class Room {
           ? { jump: botPress(p, t, this.settings.difficulty, Math.random) }
           : match
             ? footInput(match, p, m.brain, t, this.settings.difficulty)
-            : botInput(this.world, p, m.brain, t);
+            : this.bomb
+              ? bombInput(
+                  this.bomb,
+                  this.world,
+                  p,
+                  m.brain,
+                  t,
+                  this.settings.difficulty,
+                  Math.random,
+                )
+              : botInput(this.world, p, m.brain, t);
       else {
         inp = m.inputs.get(t);
         m.inputs.delete(t);
@@ -533,6 +599,8 @@ export class Room {
       const done = p.done;
       if (done && t > done + 40) inp = { x: 0, z: 0 };
       step(this.world, p, inp, t);
+      if (p.ev & EV.SPLASH) m.tale.falls++;
+      if (p.ev & EV.GIFT) m.tale.gifts++;
       if (p.done && !done) this.crossed(m, t);
       if (p.out && !m.outSent) {
         m.outSent = true;
@@ -550,6 +618,17 @@ export class Room {
       if (t >= this.endAt && tug.winner === null) tug.timeUp();
     }
     separate(this.players);
+    if (this.bomb) {
+      const news = this.bomb.step(t);
+      if (news) {
+        const id = (slot) => this.members.find((m) => m.p?.slot === slot)?.id;
+        this.emit(null, "bomb", {
+          lit: !!news.lit,
+          pass: news.pass.map((p) => p.map(id)),
+          boom: news.boom.map(id),
+        });
+      }
+    }
     if (match) {
       match.step(t, asked);
       // The clock only runs while the ball does.
@@ -566,6 +645,12 @@ export class Room {
       place: this.finishOrder.length,
       time: +(m.p.done / TICK).toFixed(2),
     });
+    // Knockout: the last place is taken, and that is that.
+    if (this.keep > 0) {
+      if (this.finishOrder.length >= this.keep)
+        this.endAt = Math.min(this.endAt, t + 1.5 * TICK);
+      return;
+    }
     // The clock tightens once the podium is filled.
     if (this.finishOrder.length === Math.min(3, this.players.length))
       this.endAt = Math.min(this.endAt, t + 30 * TICK);
@@ -641,6 +726,16 @@ export class Room {
       m.score += m.gained;
       if (teams) round[m.team] += m.gained;
     });
+    // Knockout: the first `keep` stay in. A score that only says how far someone
+    // got puts everybody in the right order, also those who left rounds ago.
+    if (this.keep) {
+      rank.forEach((m, i) => {
+        m.through = i < this.keep;
+        m.gone = !m.through;
+        m.fell = m.place;
+        m.score = 1000 - m.place;
+      });
+    }
     this.teamScore = this.teamScore.map((v, i) => v + round[i]);
     const seconds = (ticks) => +(ticks / TICK).toFixed(c.survival ? 1 : 2);
     const table = rank.map((m) => ({
@@ -659,11 +754,30 @@ export class Room {
       out: !!m.p.out,
       gained: m.gained,
       score: m.score,
+      ...(this.keep && { through: m.through }),
       ...(match && feats(m)),
     }));
+    if (this.keep)
+      for (const m of this.members.filter((x) => x.gone && !x.p && x.fell))
+        table.push({
+          id: m.id,
+          name: m.name,
+          avatar: m.avatar,
+          bot: !!m.bot,
+          team: null,
+          place: m.fell,
+          time: null,
+          past: true,
+          gained: 0,
+          score: m.score,
+          through: false,
+        });
     this.phase = "results";
     for (const m of this.members) m.seen = false;
-    const final = this.round >= this.playlist.length,
+    // Nobody wants to watch bots play out a knockout.
+    const final =
+        this.round >= this.playlist.length ||
+        (this.keep > 0 && !this.online().some((m) => !m.gone)),
       ahead = (v) => (v[0] === v[1] ? -1 : +(v[1] > v[0])),
       best = ahead(round),
       top = Math.max(...rank.map((m) => m.score));
@@ -677,6 +791,7 @@ export class Room {
       date: this.challenge?.date,
       round: this.round,
       rounds: this.playlist.length,
+      keep: this.keep,
       course: c.id,
       weather: this.weather,
       wait: solo ? null : this.wait / TICK,
@@ -707,6 +822,13 @@ export class Room {
           // Only bots are easy or hard, and nobody is their own rival.
           difficulty: others.some((x) => x.bot) ? difficulty : "normal",
           rivals: others.length,
+          tale: {
+            ...m.tale,
+            type: c.type,
+            place: m.place,
+            done: !!m.p.done,
+            through: this.keep > 0 && m.through,
+          },
           show:
             final &&
             this.playlist.length > 1 &&
@@ -742,16 +864,17 @@ export class Room {
   // What everyone can vote for after the last round.
   ballot() {
     const { mode, weather } = this.settings,
-      now = mode === "show" ? "show" : this.course.id,
+      long = LONG.includes(mode),
+      now = long ? mode : this.course.id,
       sky = () => (weather === "mixed" ? forecast() : weather),
       more = shuffled(COURSES.filter((c) => c.id !== now)).map((c) => ({
         id: c.id,
         weather: sky(),
       }));
     return [
-      { id: now, again: true, weather: mode === "show" ? null : sky() },
-      ...more.slice(0, mode === "show" ? 3 : 2),
-      ...(mode === "show" ? [] : [{ id: "show", weather: null }]),
+      { id: now, again: true, weather: long ? null : sky() },
+      ...more.slice(0, 2),
+      { id: mode === "knockout" ? "show" : "knockout", weather: null },
     ];
   }
   vote(m, i) {
@@ -781,7 +904,7 @@ export class Room {
       this.wait = Math.min(this.wait, 1.2 * TICK);
   }
   proceed() {
-    if (this.round < this.playlist.length) return this.nextRound();
+    if (!this.last.final) return this.nextRound();
     const count = this.count(),
       most = Math.max(...count);
     // Nobody chose: on to another course, or another show. But a room where
@@ -789,12 +912,12 @@ export class Room {
     if (!this.online().some((m) => most || m.moved)) return this.toLobby();
     const list = most
         ? count.flatMap((n, i) => (n === most ? [i] : []))
-        : this.settings.mode === "show"
+        : LONG.includes(this.settings.mode)
           ? [0]
           : [1, 2],
       pick = this.last.vote[any(list)];
     this.clear();
-    if (pick.id === "show") this.settings.mode = "show";
+    if (LONG.includes(pick.id)) this.configure({ mode: pick.id });
     else Object.assign(this.settings, { mode: "single", map: pick.id });
     this.outlook = pick.weather;
     this.start();
@@ -818,7 +941,10 @@ export class Room {
   clear() {
     this.phase = "lobby";
     this.members = this.members.filter((m) => !m.bot);
-    for (const m of this.members) m.p = m.team = null;
+    for (const m of this.members) {
+      m.p = m.team = null;
+      m.gone = false;
+    }
     this.votes.clear();
     this.appoint();
   }
@@ -862,11 +988,14 @@ export class Room {
           (p.done ? 32 : 0) |
           (p.egg ? 64 : 0) |
           (p.lost > 0 ? 128 : 0) |
-          (p.rope ? 256 : 0),
+          (p.rope ? 256 : 0) |
+          ((p.boon || 0) << 9) |
+          (p.bomb ? 2048 : 0),
       ]);
     }
     const s = { t: this.tick, p: list, e: this.endAt };
     if (this.match) s.g = this.match.state();
+    if (this.bomb) s.g = this.bomb.state();
     if (this.tug) s.g = this.tug.state().map((v) => Math.round(v * 1e3) / 1e3);
     if (this.touches.length) {
       s.x = this.touches;

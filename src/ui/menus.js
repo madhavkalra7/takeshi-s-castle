@@ -1,7 +1,9 @@
-import { app, isHost, member, touch } from "../app.js";
+import { SOLO, app, isHost, member, touch } from "../app.js";
 import { account } from "../account.js";
-import { $, $$, closeModal, esc, modal, store, toast } from "./kit.js";
-import { ICON, WEATHER, course, grid, levels, skies } from "./labels.js";
+import { $, $$, clock, closeModal, esc, modal, store, toast } from "./kit.js";
+import { ICON, WEATHER, card, course, grid, levels, skies } from "./labels.js";
+import { openMissions, tally } from "./missions.js";
+import { MEDALS, NAMES, bestTrial, medal } from "../trial.js";
 import { bindTalk, talkButton } from "./talk.js";
 import { copy, invite } from "./share.js";
 import { GOOGLE } from "./icons.js";
@@ -51,7 +53,9 @@ const pick = (root, name, done) =>
       }),
   );
 const chosen = (id) =>
-  id === "show" ? { mode: "show" } : { mode: "single", map: id };
+  ["show", "knockout"].includes(id)
+    ? { mode: id }
+    : { mode: "single", map: id };
 
 const who = () => `<u>Contestant </u>${app.avatar + 1} of ${AVATARS.length}`;
 export function home() {
@@ -64,9 +68,9 @@ export function home() {
   <label for="name">Your name</label><input id="name" maxlength="16" autocomplete="nickname" value="${esc(store("name") || "")}" placeholder="Player">
   <div class="row"><button class="${code ? "" : "go"}" id="solo">Play vs bots</button><button id="quick">Quick match</button></div>
   <div class="row"><button id="create">Create room</button><form id="join"><input id="code" maxlength="5" placeholder="CODE" aria-label="Room code" value="${esc(code)}"><button class="${code ? "go" : ""}">Join</button></form></div>
-  <div class="row"><button id="daily" class="two">Daily challenge<small>${course(day.course).name}</small></button><button id="practice" class="two${rookie ? " new" : ""}">Warm-up<small>${rookie ? "New here? Start with this" : "Learn the moves"}</small></button></div></section>
+  <div class="row"><button id="daily" class="two">Daily race<small>${course(day.course).name}</small></button><button id="trial" class="two">Time trial<small>Beat your ghost</small></button><button id="practice" class="two${rookie ? " new" : ""}">Warm-up<small>${rookie ? "New? Start here" : "Learn the moves"}</small></button></div></section>
   <section class="wardrobe"><button id="prev" aria-label="Previous contestant">‹</button><span>${who()}</span><button id="next" aria-label="Next contestant">›</button><button id="outfit">Outfit</button></section>
-  <nav><button id="account" aria-label="Your account">${chip(app.panel)}</button><button id="signin" aria-label="Sign in with Google" hidden>${GOOGLE}<span>Sign in</span></button><button id="help">How to play</button><button id="settings">Settings</button><span class="phone">${phoneButtons()}</span></nav>`;
+  <nav><button id="missions">Missions <b>${tally(account.profile)}</b></button><button id="account" aria-label="Your account">${chip(app.panel)}</button><button id="signin" aria-label="Sign in with Google" hidden>${GOOGLE}<span>Sign in</span></button><button id="help">How to play</button><button id="settings">Settings</button><span class="phone">${phoneButtons()}</span></nav>`;
   bindPhone(ui);
   $("#solo").onclick = soloDialog;
   $("#quick").onclick = () => app.enter("quick");
@@ -76,6 +80,8 @@ export function home() {
     app.enter("join", { code: $("#code").value })
   );
   $("#daily").onclick = () => openDaily(app.panel);
+  $("#trial").onclick = trialDialog;
+  $("#missions").onclick = () => openMissions(account.profile, soloDialog);
   $("#practice").onclick = () => app.enter("practice");
   $("#outfit").onclick = () => openWardrobe(app.panel);
   $("#account").onclick = () => openAccount(app.panel);
@@ -97,18 +103,38 @@ export function refreshChip() {
   const el = $("#account");
   if (!el) return;
   el.innerHTML = chip(app.panel);
+  if ($("#missions b")) $("#missions b").textContent = tally(account.profile);
   if ($("#signin")) $("#signin").hidden = !account.google || !!account.signedIn;
 }
 
+// Every race, with the medal won and the next one to go for.
+export function trialDialog() {
+  const list = COURSES.filter((c) => MEDALS[c.id]).map((c) => {
+    const time = bestTrial(c.id),
+      won = medal(c.id, time);
+    return card(
+      c,
+      false,
+      `${won >= 0 ? `<i class="medal m${won}"></i>${NAMES[won]} · ` : ""}${time ? clock(time) : `Gold ${clock(MEDALS[c.id][0])}`}`,
+    );
+  });
+  const sheet = modal(
+    `<h2>Time trial</h2><p>Alone on the course, always the same layout. Your best run comes along as a ghost.</p><div class="grid">${list.join("")}</div>`,
+  );
+  $$("[data-map]", sheet).forEach(
+    (b) => (b.onclick = () => app.enter("trial", { map: b.dataset.map })),
+  );
+}
 export function soloDialog() {
   let difficulty = store("level") || "normal",
     weather = store("weather") || "mixed";
   const sheet = modal(
-    `<h2>Play vs bots</h2><div class="options">${levels(difficulty)}${skies(weather)}<label class="check"><input type="checkbox" id="teams" ${store("teams") === "1" ? "checked" : ""}> Teams, 6 against 6</label></div>${grid()}`,
+    `<h2>Play vs bots</h2><div class="options">${levels(difficulty)}${skies(weather)}<label class="check"><input type="checkbox" id="teams" ${store("teams") === "1" ? "checked" : ""}> Teams, 6 against 6</label><label class="check"><input type="checkbox" id="gifts" ${store("gifts") === "0" ? "" : "checked"}> Power-ups</label></div>${grid()}`,
   );
   pick(sheet, "level", (v) => store("level", (difficulty = v)));
   pick(sheet, "sky", (v) => store("weather", (weather = v)));
   $("#teams").onchange = (e) => store("teams", e.target.checked ? "1" : "0");
+  $("#gifts").onchange = (e) => store("gifts", e.target.checked ? "1" : "0");
   $$("[data-map]", sheet).forEach(
     (b) =>
       (b.onclick = () =>
@@ -119,6 +145,7 @@ export function soloDialog() {
             difficulty,
             weather,
             teams: $("#teams").checked,
+            gifts: $("#gifts").checked,
           },
         })),
   );
@@ -127,7 +154,7 @@ export function soloDialog() {
 const send = (d) =>
   app.net.request("settings", d).then((r) => r.error && toast(r.error));
 const room = () => app.lobby.settings;
-const now = () => (room().mode === "show" ? "show" : room().map);
+const now = () => (room().mode === "single" ? room().map : room().mode);
 const bots = () => Math.min(room().bots, 12 - app.lobby.members.length);
 
 export function lobbyUI() {
@@ -189,6 +216,7 @@ function matchOptions() {
       modal(`<h2>Match options</h2><div class="line"><span>Bots</span><button data-b="-1" aria-label="Fewer bots">−</button><b id="bots">${bots()}</b><button data-b="1" aria-label="More bots">+</button></div>
   ${levels(s.difficulty)}<label>Weather</label>${skies(s.weather)}
   <label class="check"><input type="checkbox" id="teams" ${s.teams ? "checked" : ""}> Two teams, points added up</label>
+  <label class="check"><input type="checkbox" id="gifts" ${s.gifts ? "checked" : ""}> Power-ups in races</label>
   <label class="check"><input type="checkbox" id="pub" ${app.lobby.isPublic ? "checked" : ""}> Let anyone join through Quick match</label>
   <button class="go" id="done">Done</button>`);
   let n = bots();
@@ -206,6 +234,7 @@ function matchOptions() {
   pick(sheet, "level", (difficulty) => send({ difficulty }));
   pick(sheet, "sky", (weather) => send({ weather }));
   $("#teams").onchange = (e) => send({ teams: e.target.checked });
+  $("#gifts").onchange = (e) => send({ gifts: e.target.checked });
   $("#pub").onchange = (e) => send({ isPublic: e.target.checked });
   $("#done").onclick = closeModal;
 }
@@ -234,6 +263,18 @@ export function help() {
     games = [
       ["Races", "Fall in and you restart from your last checkpoint."],
       ["Survival", "One splash and you are out."],
+      [
+        "Knockout",
+        "Only the first few go through to the next round. The last round leaves one champion.",
+      ],
+      [
+        "Bomb Tag",
+        "Touch somebody to hand the bomb over. Whoever holds it when the fuse runs out is gone.",
+      ],
+      [
+        "Power-ups",
+        "Orange makes you faster, green jumps higher, blue takes one hit for you.",
+      ],
       [
         "Egg Run",
         "Hard knocks, dives and long drops break the egg. Then it is back to the last nest.",
@@ -267,7 +308,7 @@ export function settings() {
     rematch =
       app.screen === "play" &&
       lobby &&
-      !["practice", "daily"].includes(lobby.settings.mode) &&
+      !SOLO.includes(lobby.settings.mode) &&
       lobby.members.filter((m) => !m.bot).length === 1;
   modal(`<h2>Settings</h2><label>Graphics</label><div class="seg">${ORDER.map((q) => `<button data-q="${q}" class="${q === app.quality ? "on" : ""}">${q}</button>`).join("")}</div><p>Resolution adapts on its own to hold 60 fps.</p>
   ${[

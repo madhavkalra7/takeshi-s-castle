@@ -56,6 +56,7 @@ const MOOD = {
   crossfire: { sun: 0xffd9a8, fog: 0xcdbfac, power: 3.4, near: 22, far: 300 },
   eggrun: { sun: 0xffedc0, fog: 0xd6e2c2, water: 0x1a5a58 },
   hightide: { water: 0x0f5663, fog: 0xb4d6e2, power: 4.2, exposure: 1.1 },
+  bombtag: { sun: 0xfff0d0, fog: 0xc6dbe2, power: 4.5 },
   tug: { sun: 0xffe4c4, fog: 0xc8ccd0, power: 3.2 },
   longhaul: { sun: 0xffd49c, fog: 0xe4cda8, power: 4.4, exposure: 1.1 },
 };
@@ -883,7 +884,7 @@ export class Environment {
           0.62,
         );
     }
-    const flags = bunting(course);
+    const flags = (this.flags = bunting(course));
     if (flags) g.add(flags);
     // The weather puts its masts beside the stands and umbrellas into them.
     this.stands = stands;

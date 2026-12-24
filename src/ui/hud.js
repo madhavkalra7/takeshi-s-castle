@@ -1,4 +1,5 @@
-import { app, member } from "../app.js";
+import { SOLO, app, member } from "../app.js";
+import { MEDALS, NAMES, bestTrial } from "../trial.js";
 import { account } from "../account.js";
 import { $, clock, nth } from "./kit.js";
 import { ICON, KIND, WEATHER } from "./labels.js";
@@ -7,7 +8,7 @@ import { TICK } from "../../shared/sim.js";
 import { TEAMS } from "../../shared/catalog.js";
 // Everything on screen while a round is running.
 export const mode = () => app.round?.mode;
-const alone = () => ["practice", "daily"].includes(mode());
+const alone = () => SOLO.includes(mode());
 
 // actions: {menu, again, watch}
 export function hud(course, actions) {
@@ -16,9 +17,11 @@ export function hud(course, actions) {
     kind =
       mode() === "daily"
         ? "Daily challenge"
-        : round.rounds > 1
-          ? `Round ${round.round} of ${round.rounds}`
-          : KIND[course.type],
+        : mode() === "trial"
+          ? "Time trial"
+          : round.rounds > 1
+            ? `Round ${round.round} of ${round.rounds}`
+            : KIND[course.type],
     sky = course.weather === "clear" ? "" : ` · ${WEATHER[course.weather]}`,
     rope = course.type === "tug",
     kick = course.type === "football";
@@ -26,7 +29,7 @@ export function hud(course, actions) {
   countdown = -99;
   ui.className = `hud ${course.type}`;
   ui.innerHTML = `<div class="top"><div id="place"></div><div class="mid"><div id="time"></div><div id="sub"></div></div><div class="corner">${alone() ? `<button id="again" aria-label="Start over">${ICON.again}</button>` : talkButton()}<button id="menu" aria-label="Settings">${ICON.menu}</button></div></div>
-  ${course.arena || mode() === "practice" ? "" : '<div id="track"><i></i></div>'}<div id="feed"></div><div id="coach" aria-live="polite"></div><div id="banner"></div><div id="intro"><small>${kind}${sky}</small><h2>${course.name}</h2><p>${course.blurb}</p></div><div id="watch"></div>
+  ${course.arena || mode() === "practice" ? "" : '<div id="track"><i></i></div>'}<div id="feed"></div><div id="boon"></div><div id="coach" aria-live="polite"></div><div id="banner"></div><div id="intro"><small>${kind}${sky}</small><h2>${course.name}</h2><p>${course.blurb}</p></div><div id="watch"></div>
   ${rope ? '<div id="rope"></div>' : ""}${kick ? '<div id="pitch"></div>' : ""}
   ${input.touch ? `<div class="reach"></div><div class="stick"><i></i></div><div class="pads">${kick ? '<button class="t-burst">Sprint</button>' : ""}<button class="t-shove">Shove</button><button class="t-dive">Dive</button><button class="t-jump">${rope ? "Pull" : "Jump"}</button></div>` : rope ? "" : '<div class="keys"><kbd>WASD</kbd> run <kbd>Space</kbd> jump <kbd>Q</kbd> dive <kbd>F</kbd> shove' + (alone() ? "" : " <kbd>C</kbd> chat") + "</div>"}`;
   $("#watch").onclick = actions.watch;
@@ -116,7 +119,18 @@ export function updateHud(now, places, onCount) {
     me = net.me,
     teams = app.round.teams,
     left = Math.max(0, (net.endAt - Math.max(0, t)) / TICK);
-  if (mode() === "daily") {
+  if (mode() === "trial") {
+    const best = bestTrial(c.id),
+      ran = me?.done ? me.done / TICK : Math.max(0, t / TICK),
+      goal = (MEDALS[c.id] || []).findLastIndex((s) => !best || s < best);
+    el.textContent = t < 0 ? "" : clock(ran);
+    $("#sub").textContent = [
+      best && `Your best ${clock(best)}`,
+      goal >= 0 && `${NAMES[goal]} ${clock(MEDALS[c.id][goal])}`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+  } else if (mode() === "daily") {
     const best = account.profile?.daily,
       ran = me?.done ? me.done / TICK : Math.max(0, t / TICK);
     el.textContent = t < 0 ? "" : clock(ran);
@@ -156,6 +170,14 @@ export function updateHud(now, places, onCount) {
     );
     const i = all.findIndex((a) => a.id === net.id);
     place.innerHTML = i < 0 ? "Watching" : `<b>${i + 1}</b>/${all.length}`;
+    // Knockout: is this good enough?
+    const { keep } = app.round,
+      inn = all.filter((a) => a.p.done).length;
+    place.classList.toggle("bad", keep > 0 && i >= keep);
+    if (keep > 0 && t > 0 && !c.tide)
+      $("#sub").textContent = me?.done
+        ? "You are through"
+        : `First ${keep} go through${inn ? ` · ${keep - inn} left` : ""}`;
   }
   const track = $("#track");
   if (track) {

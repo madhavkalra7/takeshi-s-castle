@@ -16,6 +16,14 @@ export const RUN = 6.3,
   LUNGE = 7,
   // Landing faster than this breaks an egg: about a metre's drop from a jump.
   EGG_DROP = -9.8;
+// Power-ups, by the number a contestant carries: faster legs, a higher jump, and
+// a shield that takes one hit. Seconds they last, and until the next one appears.
+export const BOONS = [null, "rush", "spring", "shield"],
+  BOON_TIME = [0, 4, 7, 14],
+  BOON_BACK = 3;
+const RUSH = 1,
+  SPRING = 2,
+  SHIELD = 3;
 const SPHERES = [RADIUS, 0.9, HEIGHT - RADIUS];
 const mod = (a, b) => ((a % b) + b) % b;
 
@@ -244,6 +252,7 @@ export class World {
     this.cells = new Map();
     this.grid = new Map();
     this.colliders = course.parts.filter((p) => !p.deco);
+    this.gifts = course.gifts || NONE;
     // Door posts, wall by wall, for `usher`.
     this.walls = new Map();
     for (const p of this.colliders)
@@ -383,6 +392,8 @@ export function newPlayer(course, slot, cp = 0) {
     gz: 0,
     slip: 0,
     jumped: 0,
+    boon: 0,
+    boonFor: 0,
   };
 }
 function respawn(course, p) {
@@ -396,6 +407,7 @@ function respawn(course, p) {
   p.gx = p.gy = p.gz = p.slip = p.air = p.jumped = 0;
   p.safe = 1.5;
   p.ground = 1;
+  p.boon = p.boonFor = 0;
   p.egg = course.egg ? 1 : 0;
 }
 // Egg Run: the egg breaks, and after a moment of regret its carrier starts
@@ -433,6 +445,8 @@ export const EV = {
   DIVE: 16,
   CP: 32,
   EGG: 64,
+  GIFT: 128,
+  SAVED: 256,
 };
 
 // Math.hypot is many times slower than this.
@@ -584,6 +598,10 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
   p.safe = Math.max(0, p.safe - dt);
   p.diveCd = Math.max(0, p.diveCd - dt);
   p.dive = Math.max(0, p.dive - dt);
+  if (p.boon) {
+    p.boonFor -= dt;
+    if (p.boonFor <= 0) p.boon = p.boonFor = 0;
+  }
   p.jumpBuf = input.jump ? 0.12 : Math.max(0, p.jumpBuf - dt);
   const free = p.stun <= 0 && p.dive <= 0 && !(p.lost > 0);
   let ix = free ? input.x : 0,
@@ -614,7 +632,7 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
   const bx = p.gx || 0,
     bz = p.gz || 0;
   // Footballers sprint, and run a little slower with the ball.
-  const run = RUN * (p.pace || 1),
+  const run = RUN * (p.pace || 1) * (p.boon === RUSH ? 1.3 : 1),
     tx = ix * run + bx,
     tz = iz * run + bz;
   let ax = tx - p.vx,
@@ -634,7 +652,7 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
     p.yaw += Math.max(-14 * dt, Math.min(14 * dt, dy));
   }
   if (free && p.jumpBuf > 0 && (grounded || p.air < 0.1) && !p.jumped) {
-    p.vy = JUMP + Math.max(0, p.gy || 0);
+    p.vy = JUMP * (p.boon === SPRING ? 1.24 : 1) + Math.max(0, p.gy || 0);
     p.ground = 0;
     p.jumped = 1;
     p.jumpBuf = 0;
@@ -689,6 +707,7 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
       p.gz = (p.gz || 0) * k;
     }
   }
+  if (world.gifts.length && !p.done) gather(world, p, tick, dry);
   if (course.tide) contain(p, course.tide);
   if (p.y < world.water(tick) + course.killY) {
     p.down = 1.3;
@@ -704,6 +723,31 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
     }
     if (p.z < course.finishZ) p.done = tick;
   }
+}
+// Runs through a power-up. Like a door it is shared: the first one there takes
+// it, and a replay of the same tick (`dry`) takes it again.
+function gather(world, p, tick, dry) {
+  for (const g of world.gifts) {
+    const dx = p.x - g.p[0],
+      dz = p.z - g.p[2];
+    if (dx * dx + dz * dz > 0.9 || Math.abs(p.y + 0.9 - g.p[1]) > 1.3) continue;
+    if (world.touched.get(g.id) !== tick) {
+      if (dry) continue;
+      world.onTouch?.(g, p);
+      if (world.touched.get(g.id) !== tick) continue;
+    }
+    p.boon = g.boon;
+    p.boonFor = BOON_TIME[g.boon];
+    p.ev |= EV.GIFT;
+  }
+}
+// The shield takes a blow, and is gone.
+function saved(p) {
+  if (p.boon !== SHIELD) return false;
+  p.boon = p.boonFor = 0;
+  p.safe = Math.max(p.safe, 1.1);
+  p.ev |= EV.SAVED;
+  return true;
 }
 // Shoulders past a door post: whoever is about to run into one drifts into the
 // doorway on their side during the last strides, instead of being stopped by it
@@ -792,7 +836,7 @@ function resolve(world, p, tick, dt, dry, probe) {
       }
       surfaceVelocity(world, part, o, tick);
       const sp = len(sv[0], sv[2]);
-      if (part.hit && p.safe <= 0 && (sp > 1.2 || part.always)) {
+      if (part.hit && p.safe <= 0 && (sp > 1.2 || part.always) && !saved(p)) {
         const nh = len(n[0], n[2]) || 1;
         let hx = n[0] / nh,
           hz = n[2] / nh;
@@ -924,6 +968,7 @@ function tackle(a, b, ux, uz) {
   if (mates(a, b)) return false;
   if (a.dive < 0.1 || b.safe > 0 || b.done || a.vx * ux + a.vz * uz < 4)
     return false;
+  if (saved(b)) return false;
   b.vx = a.vx * 0.75;
   b.vz = a.vz * 0.75;
   b.vy = 3;
@@ -955,7 +1000,7 @@ export function shove(players, a) {
       }
     }
   }
-  if (!best) return null;
+  if (!best || saved(best)) return null;
   best.vx += Math.sin(a.yaw) * 6.5;
   best.vz += Math.cos(a.yaw) * 6.5;
   best.vy = Math.max(best.vy, 2.6);

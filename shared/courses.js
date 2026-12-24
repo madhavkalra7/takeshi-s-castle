@@ -1,4 +1,5 @@
 import { euler } from "./sim.js";
+import { BOONS } from "./sim.js";
 import { CUT, GOAL, LONG, SIDE, WIDE, lineUp } from "./football.js";
 // Every course runs towards -Z above a lake (water level y = 0).
 export const COURSES = [
@@ -105,6 +106,15 @@ export const COURSES = [
     sky: "shudu_lake",
     time: 100,
     blurb: "Cannons on every side and a deck that keeps shrinking.",
+  },
+  {
+    id: "bombtag",
+    name: "Bomb Tag",
+    type: "survival",
+    bomb: true,
+    sky: "lakeside",
+    time: 170,
+    blurb: "Got the bomb? Touch somebody. Then run.",
   },
   {
     id: "eggrun",
@@ -1513,6 +1523,51 @@ const LAYOUT = {
     b.y += 12;
     b.ring = 6.6;
   },
+  // A yard with a wall around it: crates to run round, one big trampoline and two
+  // small ones up to it.
+  bombtag(b) {
+    const R = 11;
+    b.box(0, b.y - 0.25, 0, R * 2, 0.5, R * 2, "deck");
+    for (const s of [-1, 1])
+      for (let i = 0; i < 4; i++) {
+        const at = ((i + 0.5) / 4 - 0.5) * 2 * R;
+        b.box(s * R, b.y + 0.6, at, 0.3, 1.2, R / 2, "rail");
+        b.box(at, b.y + 0.6, s * R, R / 2, 1.2, 0.3, "rail");
+      }
+    b.cyl(0, b.y + 0.55, 0, 2.3, 1.1, "tramp", { bounce: 10.4 });
+    for (const s of [-1, 1])
+      b.cyl(s * 3.7, b.y + 0.12, 0, 0.95, 0.24, "tramp", { bounce: 9.4 });
+    // One of two layouts, the same from both sides.
+    const spots = b.pick([
+      [
+        [6.2, 5.6, 2.8, 1],
+        [2, 6.8, 1, 2.4],
+        [7, -1.6, 1, 2.6],
+      ],
+      [
+        [5, 4.4, 1, 3.4],
+        [7.4, 7, 2.4, 1],
+        [1.6, 7.2, 2.6, 1],
+      ],
+    ]);
+    // Built from single crates, side by side.
+    for (const [x, z, w, d] of spots) {
+      const [n, k] = [w, d].map((v) => Math.max(1, Math.round(v / 1.25)));
+      for (const s of [-1, 1])
+        for (let i = 0; i < n * k; i++)
+          b.box(
+            s * (x + ((i % n) - (n - 1) / 2) * 1.25),
+            b.y + 0.62,
+            s * (z + (Math.floor(i / n) - (k - 1) / 2) * 1.25),
+            1.25,
+            1.25,
+            1.25,
+            "crate",
+          );
+    }
+    b.reach = R;
+    b.ring = 8.6;
+  },
   crossfire(b) {
     const S = 3.2;
     for (let i = -2; i <= 2; i++)
@@ -1585,7 +1640,27 @@ function coverShots(parts) {
     }
   }
 }
-export function buildCourse(id, seed = 1, weather = "clear") {
+// Rows of three power-ups on the landings after the first stretch, where nobody
+// has to stop for them. Their numbers follow those of the parts.
+function lay(b, seed) {
+  const r = rng(seed ^ 0x51f7),
+    gifts = [];
+  b.checkpoints.slice(1).forEach((c) => {
+    const z = c.at + 1 - 1.6;
+    for (const x of [-2.4, 0, 2.4])
+      gifts.push({
+        id: b.parts.length + gifts.length,
+        p: [x, c.p[1] + 0.95, z],
+        boon: 1 + Math.floor(r() * (BOONS.length - 1)),
+        // For World.touch: it comes back.
+        motion: { k: "gift", delay: 0, back: 3 },
+      });
+  });
+  return gifts;
+}
+// Races have power-ups, except where everyone has to run the same race (`plain`)
+// or carries an egg.
+export function buildCourse(id, seed = 1, weather = "clear", plain = false) {
   const info = courseInfo(id);
   if (!info) throw new Error("Unknown course " + id);
   const b = new Builder(seed);
@@ -1617,6 +1692,8 @@ export function buildCourse(id, seed = 1, weather = "clear") {
     checkpoints: b.checkpoints,
     hints: b.hints,
     steps: b.steps,
+    gifts: info.type === "race" && !info.egg && !plain ? lay(b, seed) : [],
+    reach: b.reach,
     stooge: b.stooge,
     finishZ: b.finishZ,
     endZ: b.z,

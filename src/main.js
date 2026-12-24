@@ -5,7 +5,7 @@ import "@fontsource/dm-sans/latin-400.css";
 import "@fontsource/dm-sans/latin-700.css";
 import "./style.css";
 import { buildCourse, courseInfo } from "../shared/courses.js";
-import { EV, TICK } from "../shared/sim.js";
+import { BOONS, BOON_TIME, EV, TICK } from "../shared/sim.js";
 import { readState } from "../shared/tug.js";
 import { TEAMS } from "../shared/catalog.js";
 import { TIERS, ORDER, detect } from "./quality.js";
@@ -20,9 +20,12 @@ import { FootballView } from "./footballview.js";
 import { Recorder, Replay } from "./replay.js";
 import { Podium, podiumSpot } from "./podium.js";
 import { Fx } from "./fx.js";
+import { BOON, GiftView } from "./gifts.js";
+import { BombView } from "./bombview.js";
+import { NAMES, Trial, medal } from "./trial.js";
 import { pwa } from "./pwa.js";
 import { createRenderer, applyShadows } from "./renderer.js";
-import { app, member } from "./app.js";
+import { SOLO, app, member } from "./app.js";
 import { account } from "./account.js";
 import { $, clock, closeModal, esc, store, toast } from "./ui/kit.js";
 import { banner, hud, placeBanner, say, updateHud } from "./ui/hud.js";
@@ -33,6 +36,7 @@ import {
   refreshChip,
   settings,
   soloDialog,
+  trialDialog,
 } from "./ui/menus.js";
 import {
   clearGain,
@@ -72,6 +76,8 @@ const env = new Environment(renderer, scene),
   mesh = new CourseMesh(scene),
   weather = new Weather(scene),
   fx = new Fx(scene),
+  gifts = new GiftView(scene),
+  bombs = new BombView(scene),
   rope = new TugView(scene),
   foot = new FootballView(scene),
   podium = new Podium(scene),
@@ -146,7 +152,9 @@ let building = 0,
   raised = null,
   // Height of the water around the players; only High Tide moves it.
   sea = 0;
-const alone = () => ["practice", "daily"].includes(app.lobby?.settings.mode);
+const alone = () => SOLO.includes(app.lobby?.settings.mode);
+const trial = (app.trial = new Trial()),
+  GHOST = -7;
 
 // The team colour someone wears right now, or null for their own clothes.
 const colours = (m) =>
@@ -155,6 +163,31 @@ const colours = (m) =>
       ? (m.side ?? null)
       : null
     : (m.team ?? null);
+// In a time trial the best run so far comes along.
+const roster = (list) =>
+  app.round?.mode === "trial" && trial.ghost
+    ? [
+        ...list,
+        {
+          id: GHOST,
+          name: "Your best",
+          avatar: member(net.id)?.avatar ?? app.avatar,
+          look: { colour: "ice", hat: "none", dance: "cheer" },
+        },
+      ]
+    : list;
+function fade(p) {
+  p.root.traverse((o) => {
+    if (!o.isMesh || o.material.ghostly) return;
+    o.material = o.material.clone();
+    Object.assign(o.material, {
+      ghostly: true,
+      transparent: true,
+      opacity: 0.38,
+    });
+    o.castShadow = false;
+  });
+}
 async function setPeople(list) {
   const keep = new Set(list.map((m) => m.id));
   for (const [id, p] of people)
@@ -255,6 +288,9 @@ function tidyUp() {
   rope.dispose();
   foot.dispose();
   podium.dispose();
+  gifts.clear();
+  bombs.clear();
+  danger(false);
   lens();
   clearGain();
   closeTalk();
@@ -289,12 +325,13 @@ async function startRound(info) {
   if (!same) raise(info);
   document.exitPointerLock?.();
   const course = net.begin(info);
+  if (info.mode === "trial") trial.begin(course.id);
   // Before the first snapshot, which may well arrive while assets load.
   recorder.reset(course, net.world, { boost: favourites() });
   try {
     await Promise.all([
       !same && insist(course, token),
-      setPeople(app.lobby.members),
+      setPeople(roster(app.lobby.members)),
     ]);
   } catch {
     if (token !== building) return;
@@ -302,7 +339,11 @@ async function startRound(info) {
     return toast("The course could not be loaded. Check your connection.");
   }
   if (token !== building) return;
+  if (env.flags) env.flags.visible = true;
   fx.reset(course);
+  gifts.build(course);
+  bombs.clear();
+  if (people.has(GHOST)) fade(people.get(GHOST));
   giveEggs(course.egg);
   if (course.type === "tug") rope.build(course, tier);
   input.football = course.type === "football";
@@ -350,7 +391,8 @@ function wrapUp(r) {
   // Everyone on the rope has just seen the only fall there was.
   // And every goal was shown when it fell.
   const clip = alone() || pulling() || kicking() ? null : recorder.best();
-  if (r.final && !alone())
+  // Somebody who went out early has no podium to look at yet.
+  if (r.final && !alone() && !(r.keep > 1))
     raised = podium
       .build(net.course, tier, {
         water: sea,
@@ -401,6 +443,7 @@ function celebrate(r) {
       if (app.results !== r) return;
       net.socket.emit("seen");
       if (!ok || app.act !== "table") return;
+      if (env.flags) env.flags.visible = false;
       podium.show(rows, { fx, audio });
       app.act = "podium";
     });
@@ -413,6 +456,7 @@ function celebrate(r) {
     again: retry,
     home: leave,
     race: () => (leave(), soloDialog()),
+    trials: () => (leave(), trialDialog()),
     board: () => openDaily(app.panel),
   });
 }
@@ -498,7 +542,7 @@ const session = (v) =>
       ? sessionStorage.setItem("hl-seat", JSON.stringify(v))
       : sessionStorage.removeItem("hl-seat");
 // These start by themselves: there is no lobby to look at.
-const DIRECT = ["solo", "practice", "daily"];
+const DIRECT = ["solo", ...SOLO];
 let entering = false;
 async function enter(mode, extra) {
   // One door at a time, however often it is clicked.
@@ -596,7 +640,7 @@ S.on("lobby", (l) => {
   if (app.screen === "lobby" && !app.results) (lobbyUI(), cast());
   // When a new match is starting, startRound() brings its own cast.
   else if (app.screen === "play" && !(app.results && l.phase === "play"))
-    setPeople(l.members);
+    setPeople(roster(l.members));
 });
 S.on("round", (r) => app.lobby && startRound(r));
 S.on("s", (s) => net.snapshot(s));
@@ -626,6 +670,17 @@ S.on("finish", (d) => {
     store("practiced", "1");
     return banner("DONE!", "That is all there is to it.");
   }
+  if (app.round.mode === "trial") {
+    const won = medal(net.course.id, d.time);
+    trial.last = trial.finish(d.time);
+    if (won >= 0) audio.play("level", 0.7);
+    return banner(
+      clock(d.time),
+      [won >= 0 && NAMES[won].toUpperCase(), trial.last.record && "NEW BEST"]
+        .filter(Boolean)
+        .join(" · "),
+    );
+  }
   const key = "best-" + net.course.id,
     best = +store(key) || Infinity,
     record = d.time < best;
@@ -636,16 +691,49 @@ S.on("finish", (d) => {
       : "FIRST FINISH"
     : "";
   if (alone()) banner(clock(d.time), small);
+  else if (app.round.keep > 1 && d.place <= app.round.keep)
+    banner("QUALIFIED!", `${d.place} of ${app.round.keep} · ${clock(d.time)}`);
   else placeBanner(d, clock(d.time) + (small && ` · ${small}`));
 });
 S.on("out", (d) => {
-  const wet = net.course?.type === "climb";
+  const wet = net.course?.type === "climb",
+    blown = net.course?.bomb;
   say(
-    `${nameOf(d.id)} ${wet ? "was caught by the water" : "is out"} · <b>${d.left}</b> left`,
+    `${nameOf(d.id)} ${wet ? "was caught by the water" : blown ? "went up in smoke" : "is out"} · <b>${d.left}</b> left`,
   );
   if (d.id === net.id)
-    banner(wet ? "TOO SLOW" : "SPLASHED OUT", `${d.left} still in`);
+    banner(
+      wet ? "TOO SLOW" : blown ? "BOOM!" : "SPLASHED OUT",
+      `${d.left} still in`,
+    );
   audio.play("crowd_ooh", 0.5);
+});
+S.on("bomb", ({ lit, pass, boom }) => {
+  if (!net.world || app.results) return;
+  const where = (id) =>
+    id === net.id ? net.me : net.ghosts.get(id)?.p || null;
+  if (lit) {
+    audio.play("gong", 0.45, 1.3);
+    say("New bombs are out. Run!");
+  }
+  for (const [a, b] of pass) {
+    const p = where(b);
+    if (p) audio.any(["hit01", "hit02"], 0.8, 1.2, b === net.id ? null : p);
+    if (a === net.id) {
+      banner("GONE!", `${member(b)?.name || "Somebody"} has it now`, 1300);
+      audio.play("bell", 0.5, 1.4);
+    }
+  }
+  for (const id of boom) {
+    const p = where(id);
+    if (!p) continue;
+    bombs.bang(p, fx, audio, id === net.id);
+    cam.shake = Math.max(
+      cam.shake,
+      Math.min(1, 9 / (4 + camera.position.distanceTo(v.set(p.x, p.y, p.z)))),
+    );
+  }
+  if (boom.length) (input.rumble(0.7, 300), (uHype.value = 1.4));
 });
 S.on("shove", (d) => {
   const p = people.get(d.from);
@@ -886,6 +974,56 @@ function strike(events, at) {
     (audio.any(["slam01", "slam02", "hit01"], 1, 1, at), fx.dust(at, 6));
 }
 let wasStun = 0;
+// The edges of the screen glow for whoever holds a bomb.
+let hot = false;
+function danger(on) {
+  if (hot === on) return;
+  hot = on;
+  document.body.classList.toggle("hot", on);
+}
+function parcels(dt, tick) {
+  const bodies = [],
+    holders = [];
+  const add = (st, p, id, boon) => {
+    if (st.out || st.down > 0) return;
+    const b = { x: p.x, y: p.y, z: p.z, boon, me: id === net.id };
+    b.fast = Math.hypot(st.vx, st.vz) > 3 || !st.ground;
+    bodies.push(b);
+    if (st.bomb) holders.push(b);
+  };
+  if (net.me)
+    add(net.me, net.lerp(net.me, net.prev, net.err), net.id, net.me.boon);
+  for (const [id, g] of net.ghosts)
+    add(g.p, net.lerp(g.p, g.prev, g.err), id, g.boon);
+  gifts.update(performance.now() / 1000, net.world, tick, bodies, fx);
+  if (!net.course.bomb) return;
+  const left = bombs.update(dt, tick, net.game, holders, fx, audio),
+    mine = !!net.me?.bomb && !net.me.out && !app.results,
+    sub = $("#sub");
+  if (mine && !hot) {
+    banner("BOMB!", "Touch somebody to get rid of it", 1500);
+    audio.play("horn", 0.35, 1.5);
+    input.rumble(0.6, 220);
+  }
+  danger(mine);
+  if (sub && !app.results) {
+    label(sub, left ? `Fuse ${Math.ceil(left)}` : "");
+    sub.classList.toggle("low", mine || (left > 0 && left < 4));
+  }
+}
+// What this player carries, and for how long.
+function carrying(me) {
+  const el = $("#boon"),
+    kind = BOONS[me?.boon || 0];
+  if (!el) return;
+  if (el.dataset.kind !== (kind || "")) {
+    el.dataset.kind = kind || "";
+    el.innerHTML = kind ? `<b>${BOON[kind].name}</b><i></i>` : "";
+    if (kind) el.style.setProperty("--b", BOON[kind].css);
+  }
+  if (kind)
+    el.lastChild.style.transform = `scaleX(${clamp01(me.boonFor / BOON_TIME[me.boon])})`;
+}
 function myEvents(ev, me, p) {
   if (ev & EV.JUMP)
     me.vy > 9
@@ -926,9 +1064,27 @@ function myEvents(ev, me, p) {
             : "That was a hard knock",
         1600,
       ));
-  if (ev & EV.CP)
-    (audio.play("bell", 0.5, 1.25),
-      banner(net.course.egg ? "NEW NEST" : "CHECKPOINT", "", 1000));
+  if (ev & EV.GIFT) {
+    const kind = BOON[BOONS[me.boon]];
+    audio.play("coin", 0.6, 1.1);
+    fx.burst({ x: p.x, y: p.y + 1, z: p.z }, 22, kind.hex, 5);
+    banner(kind.name, kind.text, 1100);
+  }
+  if (ev & EV.SAVED) {
+    audio.play("bell", 0.7, 0.7);
+    fx.burst({ x: p.x, y: p.y + 1, z: p.z }, 40, 0x7ab4ff, 8);
+    banner("SAVED", "The shield took it", 1100);
+  }
+  if (ev & EV.CP) {
+    const gap =
+      app.round?.mode === "trial" ? trial.split(me.cp, net.tick) : null;
+    audio.play("bell", 0.5, 1.25);
+    banner(
+      net.course.egg ? "NEW NEST" : "CHECKPOINT",
+      gap === null ? "" : `${gap < 0 ? "−" : "+"}${Math.abs(gap).toFixed(2)} s`,
+      1100,
+    );
+  }
 }
 const pulling = () => net.course?.type === "tug",
   kicking = () => net.course?.type === "football";
@@ -1030,8 +1186,19 @@ function playFrame(dt) {
     myEvents(ev, me, p);
   }
   // Spectators and anyone who arrived mid-round have no body on the course.
+  carrying(app.results ? null : me);
+  if (app.round?.mode === "trial" && me) {
+    trial.note(me, net.tick);
+    const g = trial.pose(tick),
+      per = people.get(GHOST);
+    if (per)
+      g
+        ? drawPerson(per, { ...g.st, egg: 1 }, g, dt, GHOST, net.tick)
+        : hide(per);
+  }
   for (const [id, per] of people)
-    if (!net.ghosts.has(id) && !(me && id === net.id)) hide(per);
+    if (id !== GHOST && !net.ghosts.has(id) && !(me && id === net.id))
+      hide(per);
   const watch = [];
   for (const [id, g] of net.ghosts) {
     const p = net.lerp(g.p, g.prev, g.err),
@@ -1053,12 +1220,13 @@ function playFrame(dt) {
     if (!fx.seen.has(id)) {
       fx.seen.add(id);
       const q = net.course.parts[id];
-      if (q.door)
+      if (q?.door)
         (audio.play("slam03", 1, 1.1, { x: q.p[0], y: q.p[1], z: q.p[2] }),
           fx.dust({ x: q.p[0], y: q.p[1] - 0.8, z: q.p[2] }, 12, 0xb79a72),
           // Splinters fly.
           fx.burst({ x: q.p[0], y: q.p[1], z: q.p[2] }, 18, 0xa67c4e, 6.5));
     }
+  parcels(dt, tick);
   // The last twenty seconds.
   const rest = (net.endAt - net.serverTick) / TICK;
   audio.hurry(!alone() && !pulling() && net.tick > 0 && rest < 20 && rest > 0);

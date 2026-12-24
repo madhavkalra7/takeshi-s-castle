@@ -203,9 +203,11 @@ export function raise(info) {
     const line = [
       info.mode === "daily"
         ? "Daily challenge"
-        : info.rounds > 1
-          ? `Round ${info.round} of ${info.rounds}`
-          : "",
+        : info.mode === "trial"
+          ? "Time trial"
+          : info.rounds > 1
+            ? `Round ${info.round} of ${info.rounds}`
+            : "",
       c.egg ? "Egg race" : KIND[c.type],
       info.weather && info.weather !== "clear" ? WEATHER[info.weather] : "",
     ];

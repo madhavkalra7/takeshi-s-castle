@@ -21,4 +21,5 @@ export const LOOPS = {
   practice: 97.959184,
   menu: 94.117642,
   podium: 82.758617,
+  bombtag: 71.641791,
 };

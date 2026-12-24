@@ -14,6 +14,7 @@ import {
   xpFor,
 } from "../shared/catalog.js";
 import { dayOf } from "../shared/daily.js";
+import { advance, missionsOf } from "../shared/missions.js";
 import { cleanName, publicName } from "./names.js";
 
 // Coins, levels, outfits and the daily challenge of everyone who plays. A player
@@ -57,6 +58,19 @@ function idOf(key) {
     : null;
 }
 
+// What was done of a day's missions.
+function questsOf(raw) {
+  const date = isDay(raw?.date) ? raw.date : null;
+  if (!date) return { date: null, done: {} };
+  return {
+    date,
+    done: Object.fromEntries(
+      missionsOf(date)
+        .map((m) => [m.id, whole(raw.done?.[m.id], m.need)])
+        .filter(([, n]) => n),
+    ),
+  };
+}
 // A complete profile, from whatever was stored or sent.
 function tidy(raw) {
   const r = Object(raw),
@@ -79,6 +93,7 @@ function tidy(raw) {
     ),
     look: cleanLook(r.look),
     practiced: r.practiced === true,
+    quests: questsOf(r.quests),
     daily: {
       last,
       streak: last ? whole(daily.streak) : 0,
@@ -429,7 +444,20 @@ export class Profiles {
       lines = [{ text: rivals ? "Taking part" : "Solo run", coins: part }];
     if (rest)
       lines.push({ text: won ? "Round won" : "Your result", coins: rest });
-    if (show) lines.push({ text: "Full show won", coins: BONUS.show });
+    if (show) lines.push({ text: "Champion", coins: BONUS.show });
+    // The room tells what happened in the round: that is what missions are about.
+    if (r.tale && rivals) {
+      const { quests, won: earned } = advance(p.data.quests, this.today, {
+        ...r.tale,
+        rivals,
+        won,
+        show,
+        difficulty,
+      });
+      p.data.quests = quests;
+      for (const m of earned)
+        lines.push({ text: `Mission: ${m.text}`, coins: m.coins });
+    }
     p.data.stats.rounds++;
     p.data.stats.wins += won;
     p.data.stats.shows += show;
