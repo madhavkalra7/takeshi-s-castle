@@ -164,7 +164,15 @@ try {
   await one.waitForFunction(() => __hl.app.act === "podium");
   await says(one, "#gain", "coin");
   const next = await one.evaluate(() => __hl.app.results.vote[1].id);
-  for (const p of [one, two]) await p.click(".votes [data-vote='1']");
+  // The vote is open for five seconds: too short for a careful click on a busy
+  // machine.
+  await Promise.all(
+    [one, two].map((p) =>
+      p.evaluate(() =>
+        document.querySelector(".votes [data-vote='1']").click(),
+      ),
+    ),
+  );
   for (const p of [one, two])
     await p.waitForFunction(
       (id) => __hl.app.screen === "play" && __hl.net.course.id === id,
