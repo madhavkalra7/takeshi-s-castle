@@ -1,4 +1,4 @@
-import test, { describe, it } from "node:test";
+import test, { after, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { Profiles } from "../server/profiles.js";
@@ -16,6 +16,11 @@ import {
   xpFor,
 } from "../shared/catalog.js";
 import { dayOf } from "../shared/daily.js";
+
+// The store saves on a timer that does not keep a process alive. A server has
+// its port for that; these tests have only this.
+const awake = setInterval(() => {}, 1000);
+after(() => clearInterval(awake));
 
 const DAY = 864e5,
   MINUTE = 60e3,
