@@ -164,11 +164,33 @@ test("Knockout: fewer every round, and one champion", () => {
       assert.equal(new Set(room.players.map((p) => p.slot)).size, inn.length);
       assert.ok(room.players.every((p) => p.slot < inn.length));
     }
-    assert.deepEqual(left, [12, 8, 5, 3, 1].slice(0, left.length));
+    // Two who go down together in the last round are champions together.
+    if (left.length === 5) assert.ok(left.pop() >= 1);
+    assert.deepEqual(left, [12, 8, 5, 3].slice(0, left.length));
     // The next match starts with everyone in again.
     room.toLobby();
     assert.ok(room.members.every((m) => !m.gone));
   }
+});
+test("Knockout: a shared last place standing is a shared title", () => {
+  const { room, me } = make({}, { mode: "knockout" });
+  room.playlist = ["sweep"];
+  room.round = 0;
+  room.seats = 12;
+  room.nextRound();
+  room.keep = 1;
+  while (room.tick < 1) room.advance();
+  const two = room.members.filter((m) => m !== me).slice(0, 2);
+  for (const m of room.members) if (!two.includes(m)) m.p.out = 1;
+  room.endAt = room.tick + 1;
+  const { table } = finish(room);
+  assert.deepEqual(
+    table
+      .filter((m) => m.through)
+      .map((m) => m.id)
+      .sort(),
+    two.map((m) => m.id).sort(),
+  );
 });
 test("Knockout: people who are out watch, newcomers too", () => {
   const { room, me } = make({}, { mode: "knockout" }),

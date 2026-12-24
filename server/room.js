@@ -744,7 +744,8 @@ export class Room {
     // got puts everybody in the right order, also those who left rounds ago.
     if (this.keep) {
       rank.forEach((m, i) => {
-        m.through = i < this.keep;
+        // Whoever shares the first place of the last round shares the title.
+        m.through = this.keep > 1 ? i < this.keep : m.place === 1;
         m.gone = !m.through;
         m.fell = m.place;
         m.score = 1000 - m.place;

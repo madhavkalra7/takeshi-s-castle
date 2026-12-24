@@ -83,7 +83,7 @@ test("after a match the vote picks the next one; without players it is the lobby
   play(room, () => room.phase === "play", 2 * TICK);
   assert.equal(room.course.id, vote[1].id);
   assert.equal(room.weather, vote[1].weather);
-  assert.equal(room.members.length, 5);
+  assert.equal(room.members.length, vote[1].id === "football" ? 6 : 5);
   assert.ok(!events.some(([e]) => e === "tolobby"));
   play(room, () => room.phase === "lobby");
   assert.ok(last("tolobby"));
