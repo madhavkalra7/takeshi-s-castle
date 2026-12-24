@@ -272,6 +272,10 @@ export function help() {
         "Touch somebody to hand the bomb over. Whoever holds it when the fuse runs out is gone.",
       ],
       [
+        "Crown Chase",
+        "Touch whoever wears the crown to take it. Longest reign wins.",
+      ],
+      [
         "Power-ups",
         "Orange makes you faster, green jumps higher, blue takes one hit for you.",
       ],

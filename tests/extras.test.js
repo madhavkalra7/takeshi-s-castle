@@ -14,6 +14,7 @@ import {
 } from "../shared/sim.js";
 import { COURSES, buildCourse } from "../shared/courses.js";
 import { Bomb } from "../shared/bomb.js";
+import { Crown, GOAL_TIME } from "../shared/crown.js";
 import { advance, missionsOf } from "../shared/missions.js";
 import { Room } from "../server/room.js";
 import { newBrain } from "../server/bots.js";
@@ -174,7 +175,7 @@ test("Knockout: people who are out watch, newcomers too", () => {
     ben = room.members.find((m) => m.bot);
   // A second person takes over a bot, who then wins everything.
   Object.assign(ben, { bot: false, socket: "s1", token: "t" });
-  for (let i = 0; i < 9 * TICK; i++) room.advance();
+  for (let i = 0; i < 14 * TICK; i++) room.advance();
   ben.p.done = 1;
   room.crossed(ben, 1);
   const late = room.join("Cy", 3, "s2");
@@ -263,4 +264,65 @@ test("the room tells accounts what happened in a round", () => {
   assert.equal(seen[0].tale.shoves, 1);
   assert.equal(seen[0].tale.type, "race");
   separate(room.players);
+});
+
+test("Crown Chase: a touch takes it, the lake returns it, time wins", () => {
+  const c = buildCourse("crown", 1),
+    ps = [0, 1, 2].map((i) => newPlayer(c, i)),
+    game = new Crown(c, ps),
+    [a, b] = ps;
+  let t = 1;
+  assert.equal(game.step(t), null);
+  Object.assign(a, { x: 0.5, y: game.home[1], z: 0 });
+  assert.deepEqual(game.step(++t), { from: null, to: a.slot });
+  assert.ok(a.crown && a.pace < 1);
+  Object.assign(b, { x: 1, y: a.y, z: 0 });
+  assert.equal(game.step(++t), null, "a moment to run");
+  t += 3 * TICK;
+  assert.deepEqual(game.step(t), { from: a.slot, to: b.slot });
+  assert.ok(!a.crown && a.pace === 1);
+  b.down = 1;
+  a.x = 5;
+  assert.deepEqual(game.step(++t), { from: b.slot, to: null });
+  assert.equal(game.state()[0], -1);
+  a.x = 0;
+  game.step(++t);
+  b.x = 9;
+  for (let i = 0; i < GOAL_TIME * TICK; i++) game.step(++t);
+  assert.equal(game.won, a.slot);
+});
+test("a round of Crown Chase ranks by time, and nobody is out for a splash", () => {
+  const { room, me } = make({}, { map: "crown" });
+  lend(me);
+  const { table } = finish(room);
+  assert.ok(table[0].held > 5 && table.every((m) => !m.out));
+  for (let i = 1; i < 12; i++) assert.ok(table[i].held <= table[i - 1].held);
+});
+test("wind pushes, an updraft carries, and shelter is shelter", () => {
+  const c = buildCourse("bigblow", 1),
+    side = c.winds.find((w) => w.v[0]),
+    up = c.winds.find((w) => w.v[1]);
+  const drift = (tick0) => {
+    const w = new World(c),
+      p = Object.assign(newPlayer(c, 0), {
+        x: 0,
+        y: side.p[1] - 1.5,
+        z: side.p[2],
+      });
+    for (let t = tick0; t < tick0 + 20; t++) step(w, p, none, t);
+    return Math.abs(p.x);
+  };
+  // Somewhere in its cycle it blows, and somewhere it does not.
+  const all = Array.from({ length: 12 }, (_, i) => drift(1 + i * 20));
+  assert.ok(Math.max(...all) > 0.8 && Math.min(...all) < 0.02);
+  const w = new World(c),
+    p = Object.assign(newPlayer(c, 0), {
+      x: 0,
+      y: up.p[1] - 0.4,
+      z: up.p[2],
+    });
+  for (let t = 1; t < 240; t++) {
+    step(w, p, none, t);
+    assert.ok(!p.down, "it holds whoever hovers over it");
+  }
 });

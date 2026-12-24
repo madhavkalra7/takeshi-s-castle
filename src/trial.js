@@ -18,6 +18,7 @@ export const MEDALS = {
   eggrun: [36, 45, 62],
   hightide: [26, 32, 44],
   longhaul: [39, 48, 66],
+  bigblow: [20.5, 25.5, 35],
 };
 export const NAMES = ["Gold", "Silver", "Bronze"];
 export const medal = (id, time) =>

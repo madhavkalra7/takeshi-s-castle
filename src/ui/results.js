@@ -51,6 +51,7 @@ function headline(r) {
 }
 function result(r, m) {
   if (m.past) return "out earlier";
+  if (r.type === "crown") return `${m.held} s with the crown`;
   if (r.type === "tug") return m.gained > 5 ? "stayed dry" : "went swimming";
   if (r.type === "football") {
     const some = (n, word) => (n ? [`${n} ${word}${n > 1 ? "s" : ""}`] : []);

@@ -56,6 +56,8 @@ const MOOD = {
   crossfire: { sun: 0xffd9a8, fog: 0xcdbfac, power: 3.4, near: 22, far: 300 },
   eggrun: { sun: 0xffedc0, fog: 0xd6e2c2, water: 0x1a5a58 },
   hightide: { water: 0x0f5663, fog: 0xb4d6e2, power: 4.2, exposure: 1.1 },
+  bigblow: { fog: 0xc3d3dc, power: 4.2, exposure: 1.08 },
+  crown: { sun: 0xffd9a0, fog: 0xe2cfb2, power: 4.2, exposure: 1.1 },
   bombtag: { sun: 0xfff0d0, fog: 0xc6dbe2, power: 4.5 },
   tug: { sun: 0xffe4c4, fog: 0xc8ccd0, power: 3.2 },
   longhaul: { sun: 0xffd49c, fog: 0xe4cda8, power: 4.4, exposure: 1.1 },

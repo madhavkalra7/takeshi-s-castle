@@ -40,7 +40,7 @@ export function podiumSpot(course, water = 0) {
     stands =
       course.id === "crossfire"
         ? [0.785, 2.356, 3.927, 5.498]
-        : course.type === "tug" || course.bomb
+        : course.type === "tug" || course.bomb || course.crown
           ? [3.14]
           : [0.4, 1.25, 2.1, 3.14, 4.18, 5.03, 5.88];
   const a = stands.reduce((x, y) =>

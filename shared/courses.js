@@ -84,6 +84,14 @@ export const COURSES = [
     blurb: "Conveyor belts that fight back, and walls that throw punches.",
   },
   {
+    id: "bigblow",
+    name: "Big Blow",
+    type: "race",
+    sky: "montorfano",
+    time: 130,
+    blurb: "Giant fans. Lean into the gusts, and ride the updrafts.",
+  },
+  {
     id: "sweep",
     name: "The Sweep",
     type: "survival",
@@ -134,6 +142,15 @@ export const COURSES = [
     time: 120,
     blurb:
       "Climb faster than the water. If your checkpoint floods, you're out.",
+  },
+  {
+    id: "crown",
+    name: "Crown Chase",
+    type: "crown",
+    crown: true,
+    sky: "lakeside_sunrise",
+    time: 100,
+    blurb: "Hold the crown the longest. Everybody else wants it too.",
   },
   {
     id: "tug",
@@ -189,6 +206,7 @@ class Builder {
     this.hints = [];
     this.props = [];
     this.steps = [];
+    this.winds = [];
     this.z = 0;
     this.y = 2.4;
   }
@@ -278,6 +296,66 @@ class Builder {
     this.prop("finish", 0, this.y, z - 3, 14);
     this.hint(z, z - 18, [0]);
     this.z = z - 18;
+  }
+  // Moving air in a box of half sizes `s` round `p`: {v, per, on, ph}.
+  wind(p, s, v, more) {
+    this.winds.push({ p, s, v, ...more });
+  }
+  // A walkway without rails and fans that blow across it in turns.
+  gusts(d, fans, w = 3.4) {
+    const z0 = this.z;
+    this.deck(w, d);
+    for (let i = 0; i < fans; i++) {
+      const side = i % 2 ? 1 : -1,
+        z = z0 - ((i + 0.5) / fans) * d,
+        per = 3 + this.r() * 0.6;
+      this.wind(
+        [0, this.y + 1.5, z],
+        [6, 2.2, d / fans / 2 - 0.4],
+        [-side * 5.6, 0, 0],
+        {
+          per,
+          on: 1.5,
+          ph: this.r(),
+        },
+      );
+      this.prop("fan", side * 6.4, this.y + 1.5, z, 1.5, -side * (Math.PI / 2));
+    }
+    this.hint(z0, z0 - d, [0]);
+  }
+  // Too wide for any jump: a fan under it carries whoever dares.
+  updraft(d, w = 5) {
+    const z = this.z - d / 2;
+    this.wind([0, this.y + 0.4, z], [w / 2, 3.2, d / 2 + 0.3], [0, 38, 0], {});
+    this.prop("lift", 0, 0.55, z, Math.min(w, d) / 2 - 0.2);
+    this.hint(this.z + 1, z - d / 2, [0]);
+    this.gap(d);
+  }
+  // Uphill into a head wind, with crates to hide behind.
+  headwind(d, w = 7) {
+    const z0 = this.z;
+    this.deck(w, d);
+    this.wind(
+      [0, this.y + 1.5, z0 - d / 2],
+      [w / 2 + 1, 2.4, d / 2],
+      [0, 0, 4.9],
+      {
+        per: 3.6,
+        on: 2,
+        ph: this.r(),
+      },
+    );
+    const xs = [];
+    for (let z = z0 - 4, i = 0; z > z0 - d + 3; z -= 4.2, i++) {
+      const x = (i % 2 ? 1 : -1) * (0.8 + this.r() * 1.2);
+      this.box(x, this.y + 0.6, z, 1.2, 1.2, 1.2, "crate");
+      xs.push(-Math.sign(x) * 1.9);
+      this.hint(z + 2.2, z - 2, [-Math.sign(x) * 1.7]);
+    }
+    for (const s of [-1, 1])
+      this.box(s * (w / 2 - 0.1), this.y + 0.5, z0 - d / 2, 0.16, 1, d, "rail");
+    for (const s of [-1, 1])
+      this.prop("fan", s * 1.9, this.y + 4.4, z0 - d - 0.6, 1.5, 0);
   }
   gap(d) {
     this.z -= d;
@@ -1341,6 +1419,20 @@ const LAYOUT = {
     b.ledge(2.1);
     b.springs(6, 2.4);
   },
+  bigblow(b) {
+    b.gusts(20, 4);
+    b.checkpoint();
+    b.updraft(8.5);
+    b.deck(5, 4);
+    b.hint(b.z + 4, b.z, [0]);
+    b.updraft(10);
+    b.checkpoint();
+    b.headwind(20);
+    b.checkpoint();
+    b.gusts(18, 4, 2.8);
+    b.updraft(9);
+    b.ledge(2);
+  },
   punch(b) {
     b.belts(14, [2.4, -1.6, 2.4]);
     b.checkpoint();
@@ -1523,6 +1615,36 @@ const LAYOUT = {
     b.y += 12;
     b.ring = 6.6;
   },
+  // A square without rails: the crown waits on the stage in the middle, there are
+  // crates and walls to run round, and narrow bridges to two islands.
+  crown(b) {
+    b.box(0, b.y - 0.25, 0, 21, 0.5, 21, "deck");
+    b.box(0, b.y + 0.3, 0, 3.2, 0.6, 3.2, "pad", { tint: 0xe0a320 });
+    for (const s of [-1, 1]) {
+      for (const [i, j] of [
+        [0, 0],
+        [1, 0],
+        [0, 1],
+        [1, 1],
+      ])
+        b.box(
+          s * (5.6 + i * 1.5),
+          b.y + 0.4,
+          s * (5.6 + j * 1.5),
+          1.5,
+          0.8,
+          1.5,
+          "crate",
+        );
+      b.cyl(-s * 6.6, b.y + 0.12, s * 6.6, 1, 0.24, "tramp", { bounce: 10 });
+      b.box(s * 12.4, b.y - 0.2, 0, 3.9, 0.4, 1.5, "deck");
+      b.box(s * 16, b.y - 0.25, 0, 3.4, 0.5, 5.4, "deck");
+      b.box(0, b.y + 0.55, s * 6.4, 3.8, 1.1, 0.6, "pad", { tint: 0x1f9d94 });
+    }
+    b.stage = 0.6;
+    b.reach = 10;
+    b.ring = 8.6;
+  },
   // A yard with a wall around it: crates to run round, one big trampoline and two
   // small ones up to it.
   bombtag(b) {
@@ -1666,7 +1788,7 @@ export function buildCourse(id, seed = 1, weather = "clear", plain = false) {
   const b = new Builder(seed);
   // An arena is one place seen from all sides; everything else runs to -Z.
   const survival = info.type === "survival",
-    arena = survival || info.type === "tug" || info.type === "football";
+    arena = survival || ["tug", "football", "crown"].includes(info.type);
   if (arena) {
     LAYOUT[id](b);
     b.checkpoints = [
@@ -1694,6 +1816,8 @@ export function buildCourse(id, seed = 1, weather = "clear", plain = false) {
     steps: b.steps,
     gifts: info.type === "race" && !info.egg && !plain ? lay(b, seed) : [],
     reach: b.reach,
+    stage: b.stage,
+    winds: b.winds,
     stooge: b.stooge,
     finishZ: b.finishZ,
     endZ: b.z,

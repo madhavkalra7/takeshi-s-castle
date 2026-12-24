@@ -109,7 +109,7 @@ export function bunting(course) {
     // Thin cloth: it glows a little with the light behind it.
     s.fragmentShader = s.fragmentShader.replace(
       "#include <emissivemap_fragment>",
-      "#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*.42;",
+      "#include <emissivemap_fragment>\ntotalEmissiveRadiance+=diffuseColor.rgb*.42;\n// Never in the face of the camera.\nif(vViewPosition.z<7.){vec2 g=floor(gl_FragCoord.xy);if(vViewPosition.z<4.+3.*fract(sin(dot(g,vec2(12.9,78.2)))*43758.5))discard;}",
     );
   };
   const g = new THREE.Group(),

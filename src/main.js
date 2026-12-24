@@ -22,12 +22,15 @@ import { Podium, podiumSpot } from "./podium.js";
 import { Fx } from "./fx.js";
 import { BOON, GiftView } from "./gifts.js";
 import { BombView } from "./bombview.js";
+import { CrownView } from "./crownview.js";
+import { WindView } from "./windview.js";
+import { GOAL_TIME } from "../shared/crown.js";
 import { NAMES, Trial, medal } from "./trial.js";
 import { pwa } from "./pwa.js";
 import { createRenderer, applyShadows } from "./renderer.js";
 import { SOLO, app, member } from "./app.js";
 import { account } from "./account.js";
-import { $, clock, closeModal, esc, store, toast } from "./ui/kit.js";
+import { $, clock, closeModal, esc, nth, store, toast } from "./ui/kit.js";
 import { banner, hud, placeBanner, say, updateHud } from "./ui/hud.js";
 import { bubble, closeTalk, emote, said } from "./ui/talk.js";
 import {
@@ -78,6 +81,8 @@ const env = new Environment(renderer, scene),
   fx = new Fx(scene),
   gifts = new GiftView(scene),
   bombs = new BombView(scene),
+  crowns = new CrownView(scene),
+  winds = new WindView(scene),
   rope = new TugView(scene),
   foot = new FootballView(scene),
   podium = new Podium(scene),
@@ -289,7 +294,9 @@ function tidyUp() {
   foot.dispose();
   podium.dispose();
   gifts.clear();
+  winds.clear();
   bombs.clear();
+  crowns.clear();
   danger(false);
   lens();
   clearGain();
@@ -342,6 +349,7 @@ async function startRound(info) {
   if (env.flags) env.flags.visible = true;
   fx.reset(course);
   gifts.build(course);
+  winds.build(course);
   bombs.clear();
   if (people.has(GHOST)) fade(people.get(GHOST));
   giveEggs(course.egg);
@@ -735,6 +743,19 @@ S.on("bomb", ({ lit, pass, boom }) => {
   }
   if (boom.length) (input.rumble(0.7, 300), (uHype.value = 1.4));
 });
+S.on("crown", ({ from, to }) => {
+  if (app.results || !net.world) return;
+  if (to === net.id) {
+    banner("THE CROWN!", "Run. Everybody wants it.", 1400);
+    audio.play("level", 0.6);
+    input.rumble(0.5, 180);
+  } else if (from === net.id) {
+    banner("LOST IT", to ? `${member(to)?.name} has the crown` : "", 1200);
+    audio.play("crowd_ooh", 0.4);
+  } else if (to) audio.play("bell", 0.25, 1.5);
+  const p = to && (to === net.id ? net.me : net.ghosts.get(to)?.p);
+  if (p) fx.burst({ x: p.x, y: p.y + 2, z: p.z }, 24, 0xffd24a, 5);
+});
 S.on("shove", (d) => {
   const p = people.get(d.from);
   if (p) p.shoveT = 0.3;
@@ -989,13 +1010,15 @@ function parcels(dt, tick) {
     const b = { x: p.x, y: p.y, z: p.z, boon, me: id === net.id };
     b.fast = Math.hypot(st.vx, st.vz) > 3 || !st.ground;
     bodies.push(b);
-    if (st.bomb) holders.push(b);
+    if (st.bomb || st.crown) holders.push(b);
   };
   if (net.me)
     add(net.me, net.lerp(net.me, net.prev, net.err), net.id, net.me.boon);
   for (const [id, g] of net.ghosts)
     add(g.p, net.lerp(g.p, g.prev, g.err), id, g.boon);
   gifts.update(performance.now() / 1000, net.world, tick, bodies, fx);
+  winds.update(dt, tick, net.course, fx, camera.position);
+  if (net.course.crown) return reign(dt, tick, holders);
   if (!net.course.bomb) return;
   const left = bombs.update(dt, tick, net.game, holders, fx, audio),
     mine = !!net.me?.bomb && !net.me.out && !app.results,
@@ -1009,6 +1032,34 @@ function parcels(dt, tick) {
   if (sub && !app.results) {
     label(sub, left ? `Fuse ${Math.ceil(left)}` : "");
     sub.classList.toggle("low", mine || (left > 0 && left < 4));
+  }
+}
+// Crown Chase: who has it, and how long everyone has had it.
+function reign(dt, tick, holders) {
+  const [king = -1, ...rest] = net.game || [],
+    slot = (id) => member(id)?.slot,
+    mine = slot(net.id),
+    held = new Map();
+  for (let i = 0; i < rest.length; i += 2) held.set(rest[i], rest[i + 1] / 10);
+  crowns.update(dt, net.course, king < 0 ? null : holders[0], fx);
+  if (app.results) return;
+  const own = held.get(mine) || 0,
+    order = [...held.values()].sort((a, b) => b - a),
+    place = $("#place"),
+    sub = $("#sub"),
+    who = app.lobby.members.find((x) => x.slot === king);
+  if (place)
+    place.innerHTML = net.me
+      ? `<b>${own.toFixed(0)}</b> s · ${nth(order.indexOf(own) + 1)}`
+      : "Watching";
+  if (sub) {
+    label(
+      sub,
+      !who
+        ? "The crown is in the middle"
+        : `${who.id === net.id ? "You have" : `${who.name} has`} the crown · ${Math.floor(held.get(king))} of ${GOAL_TIME}`,
+    );
+    sub.classList.toggle("low", !!who && held.get(king) > GOAL_TIME - 5);
   }
 }
 // What this player carries, and for how long.

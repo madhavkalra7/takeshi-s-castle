@@ -585,7 +585,7 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
       // whoever the rope dragged in.
       const flooded =
         course.tide && course.checkpoints[p.cp].p[1] < world.water(tick) + 0.4;
-      if (course.arena || flooded) p.out = tick;
+      if ((course.arena && !course.crown) || flooded) p.out = tick;
       else respawn(course, p);
     }
     return;
@@ -633,8 +633,11 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
     bz = p.gz || 0;
   // Footballers sprint, and run a little slower with the ball.
   const run = RUN * (p.pace || 1) * (p.boon === RUSH ? 1.3 : 1),
-    tx = ix * run + bx,
-    tz = iz * run + bz;
+    wind = course.winds?.length
+      ? windAt(course, p.x, p.y + 0.9, p.z, tick * DT)
+      : NONE,
+    tx = ix * run + bx + (wind[0] || 0),
+    tz = iz * run + bz + (wind[2] || 0);
   let ax = tx - p.vx,
     az = tz - p.vz;
   if (!free && !grounded) ax = az = 0;
@@ -675,6 +678,8 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
   if (world.walls.size && p.stun <= 0) usher(world, p, tick, dt);
   const was = p.ground > 0;
   p.vy -= GRAVITY * dt;
+  // An updraft carries whoever is in it, up to a gentle climb.
+  if (wind[1] && p.vy < 5) p.vy = Math.min(5, p.vy + wind[1] * dt);
   if (p.vy < -24) p.vy = -24;
   p.x += p.vx * dt;
   p.y += p.vy * dt;
@@ -723,6 +728,27 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
     }
     if (p.z < course.finishZ) p.done = tick;
   }
+}
+// Air that moves: a fan blows sideways in gusts, an updraft lifts. How hard a wind
+// blows t seconds after GO, 0 to 1: it swells, holds and dies down.
+export function gust(w, t) {
+  if (!w.per) return 1;
+  const k = mod(t / w.per + w.ph, 1) * w.per,
+    { on } = w;
+  if (k > on) return 0;
+  return Math.min(1, k / 0.5, (on - k) / 0.5);
+}
+const air = [0, 0, 0];
+export function windAt(course, x, y, z, t) {
+  air[0] = air[1] = air[2] = 0;
+  for (const w of course.winds) {
+    if (Math.abs(x - w.p[0]) > w.s[0] || Math.abs(z - w.p[2]) > w.s[2])
+      continue;
+    if (Math.abs(y - w.p[1]) > w.s[1]) continue;
+    const k = gust(w, t);
+    for (let i = 0; i < 3; i++) air[i] += w.v[i] * k;
+  }
+  return air;
 }
 // Runs through a power-up. Like a door it is shared: the first one there takes
 // it, and a replay of the same tick (`dry`) takes it again.

@@ -14,6 +14,7 @@ export const KIND = {
   climb: "Climb",
   tug: "Two teams",
   football: "Two teams, one ball",
+  crown: "Everyone against the king",
   practice: "Warm-up",
 };
 export const SPECIAL = {

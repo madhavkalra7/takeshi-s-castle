@@ -20,8 +20,9 @@ import { Tug, botPress } from "../shared/tug.js";
 import { Football, footwork } from "../shared/football.js";
 import { newBrain, botInput, BOT_NAMES } from "./bots.js";
 import { footInput } from "./footbots.js";
-import { bombInput } from "./bombbots.js";
+import { bombInput, crownInput } from "./bombbots.js";
 import { Bomb } from "../shared/bomb.js";
+import { Crown } from "../shared/crown.js";
 import { cleanName, publicName } from "./names.js";
 
 export const MAX_PLAYERS = 12,
@@ -55,7 +56,8 @@ const shuffled = (list) =>
     .map((v) => [Math.random(), v])
     .sort((a, b) => a[0] - b[0])
     .map((x) => x[1]);
-const special = (c) => c.egg || ["climb", "tug", "football"].includes(c.type);
+const special = (c) =>
+  c.egg || ["climb", "tug", "football", "crown"].includes(c.type);
 // Mostly fair weather, so that rain and night stay an event.
 const forecast = (last) => {
   const w = any(["clear", "clear", "clear", "clear", "rain", "night", "storm"]);
@@ -431,6 +433,9 @@ export class Room {
     }
     this.players = field.map((m) => m.p);
     this.bomb = this.course.bomb ? new Bomb(this.players) : null;
+    this.crown = this.course.crown
+      ? new Crown(this.course, this.players)
+      : null;
     this.tug = rope ? new Tug(this.course, this.players) : null;
     this.match = kick
       ? new Football(this.course, this.players, {
@@ -542,9 +547,9 @@ export class Room {
           ? { jump: botPress(p, t, this.settings.difficulty, Math.random) }
           : match
             ? footInput(match, p, m.brain, t, this.settings.difficulty)
-            : this.bomb
-              ? bombInput(
-                  this.bomb,
+            : this.bomb || this.crown
+              ? (this.bomb ? bombInput : crownInput)(
+                  this.bomb || this.crown,
                   this.world,
                   p,
                   m.brain,
@@ -618,6 +623,12 @@ export class Room {
       if (t >= this.endAt && tug.winner === null) tug.timeUp();
     }
     separate(this.players);
+    if (this.crown) {
+      const news = this.crown.step(t),
+        id = (slot) => this.members.find((m) => m.p?.slot === slot)?.id ?? 0;
+      if (news)
+        this.emit(null, "crown", { from: id(news.from), to: id(news.to) });
+    }
     if (this.bomb) {
       const news = this.bomb.step(t);
       if (news) {
@@ -661,6 +672,7 @@ export class Room {
     // Time enough to see the losing side go in.
     if (tug) return tug.winner !== null && t > tug.wonAt + 2.8 * TICK;
     if (t >= this.endAt) return true;
+    if (this.crown) return this.crown.won !== null;
     if (this.solo) {
       const p = this.humans()[0]?.p;
       return !p || (p.done && t > p.done + 1.5 * TICK);
@@ -694,6 +706,8 @@ export class Room {
         );
       }
       if (c.survival) return stayed(q) - stayed(p);
+      if (c.crown)
+        return this.crown.held.get(q.slot) - this.crown.held.get(p.slot);
       return (
         (p.done || 1e9) - (q.done || 1e9) ||
         (p.done && crossed(a) - crossed(b)) ||
@@ -712,7 +726,7 @@ export class Room {
     });
     const round = [0, 0];
     rank.forEach((m) => {
-      const scored = c.survival || c.type === "climb" || m.p.done;
+      const scored = c.survival || c.crown || c.type === "climb" || m.p.done;
       m.gained = solo
         ? 0
         : tug
@@ -755,6 +769,7 @@ export class Room {
       gained: m.gained,
       score: m.score,
       ...(this.keep && { through: m.through }),
+      ...(c.crown && { held: +this.crown.seconds(m.p.slot).toFixed(1) }),
       ...(match && feats(m)),
     }));
     if (this.keep)
@@ -990,11 +1005,12 @@ export class Room {
           (p.lost > 0 ? 128 : 0) |
           (p.rope ? 256 : 0) |
           ((p.boon || 0) << 9) |
-          (p.bomb ? 2048 : 0),
+          (p.bomb || p.crown ? 2048 : 0),
       ]);
     }
     const s = { t: this.tick, p: list, e: this.endAt };
     if (this.match) s.g = this.match.state();
+    if (this.crown) s.g = this.crown.state();
     if (this.bomb) s.g = this.bomb.state();
     if (this.tug) s.g = this.tug.state().map((v) => Math.round(v * 1e3) / 1e3);
     if (this.touches.length) {

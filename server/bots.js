@@ -5,6 +5,7 @@ import {
   DT,
   GRAVITY,
   EGG_DROP,
+  windAt,
 } from "../shared/sim.js";
 // Bots plan by rolling the real physics forward for a handful of candidate
 // moves and keeping the one that makes the most progress without a dunking.
@@ -207,7 +208,9 @@ export function botInput(world, p, brain, tick, rand = Math.random) {
     if (!scratch.ground && scratch.down <= 0)
       score -= course.egg
         ? risk(world, scratch, tick + horizon * 2)
-        : world
+        : // An updraft holds them; what comes after it is seen in time.
+          windAt(course, scratch.x, scratch.y + 0.9, scratch.z, 0)[1] > 0 ||
+            world
               .near(scratch.z)
               .some(
                 (q) =>

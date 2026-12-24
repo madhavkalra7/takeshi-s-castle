@@ -44,6 +44,7 @@ const FIELDS = [
   "boon",
   "boonFor",
   "bomb",
+  "crown",
 ];
 export class Net {
   constructor() {
@@ -185,7 +186,8 @@ export class Net {
         this.course.type === "football" || f & 2048 || ((f >> 9) & 3) === 1
           ? Math.max(1, sp / 6.3)
           : 1,
-      bomb: f & 2048 ? 1 : 0,
+      bomb: this.course.bomb && f & 2048 ? 1 : 0,
+      crown: this.course.crown && f & 2048 ? 1 : 0,
     });
     g.input =
       sp > 0.5
@@ -227,7 +229,8 @@ export class Net {
       h.cp === srv.cp &&
       !h.ball === !srv.ball &&
       (h.boon || 0) === (srv.boon || 0) &&
-      !h.bomb === !srv.bomb
+      !h.bomb === !srv.bomb &&
+      !h.crown === !srv.crown
     )
       return;
     if (!h && tick > this.tick) return;
@@ -262,6 +265,7 @@ export class Net {
       cp: p.cp,
       boon: p.boon,
       bomb: p.bomb,
+      crown: p.crown,
     });
   }
   // One tick of the local player, the way the server does it.

@@ -150,6 +150,8 @@ export function updateHud(now, places, onCount) {
     inside = all.filter((a) => !a.p.out);
   if (alone() || c.type === "tug" || c.type === "football")
     place.textContent = "";
+  // main.js writes the seconds.
+  else if (c.crown);
   else if (c.survival)
     place.innerHTML = teams
       ? [0, 1]
