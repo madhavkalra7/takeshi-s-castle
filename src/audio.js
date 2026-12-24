@@ -35,6 +35,11 @@ const SFX = [
   "crack",
   "coin",
   "level",
+  "kick",
+  "post",
+  "net",
+  "whistle",
+  "fulltime",
 ];
 const num = (k, d) => {
   const v = parseFloat(localStorage.getItem(k));

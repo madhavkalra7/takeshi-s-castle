@@ -246,6 +246,12 @@ export function help() {
         "Tug of War",
         `${touch() ? "Tap Pull" : "Press Space"} on every beat of the drum.`,
       ],
+      [
+        "Lake Football",
+        touch()
+          ? "Hold Shoot for power and let go before the red. The buttons change when you have the ball: Pass, Lob, Shoot. Without it: Call, Dive, Jump. Sprint runs out of breath."
+          : "Hold Space to shoot and let go before the red. F passes, Q lobs, Shift sprints. Without the ball F asks for it or shoves, Q dives in head first.",
+      ],
       ["Rain", "Wet boards are slippery. Brake early."],
     ],
     list = (l) =>

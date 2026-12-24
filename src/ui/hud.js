@@ -20,14 +20,15 @@ export function hud(course, actions) {
           ? `Round ${round.round} of ${round.rounds}`
           : KIND[course.type],
     sky = course.weather === "clear" ? "" : ` · ${WEATHER[course.weather]}`,
-    rope = course.type === "tug";
+    rope = course.type === "tug",
+    kick = course.type === "football";
   lesson = null;
   countdown = -99;
   ui.className = `hud ${course.type}`;
   ui.innerHTML = `<div class="top"><div id="place"></div><div class="mid"><div id="time"></div><div id="sub"></div></div><div class="corner">${alone() ? `<button id="again" aria-label="Start over">${ICON.again}</button>` : talkButton()}<button id="menu" aria-label="Settings">${ICON.menu}</button></div></div>
   ${course.arena || mode() === "practice" ? "" : '<div id="track"><i></i></div>'}<div id="feed"></div><div id="coach" aria-live="polite"></div><div id="banner"></div><div id="intro"><small>${kind}${sky}</small><h2>${course.name}</h2><p>${course.blurb}</p></div><div id="watch"></div>
-  ${rope ? '<div id="rope"></div>' : ""}
-  ${input.touch ? `<div class="stick"><i></i></div><div class="pads"><button class="t-shove">Shove</button><button class="t-dive">Dive</button><button class="t-jump">${rope ? "Pull" : "Jump"}</button></div>` : rope ? "" : '<div class="keys"><kbd>WASD</kbd> run <kbd>Space</kbd> jump <kbd>Q</kbd> dive <kbd>F</kbd> shove' + (alone() ? "" : " <kbd>C</kbd> chat") + "</div>"}`;
+  ${rope ? '<div id="rope"></div>' : ""}${kick ? '<div id="pitch"></div>' : ""}
+  ${input.touch ? `<div class="stick"><i></i></div><div class="pads">${kick ? '<button class="t-burst">Sprint</button>' : ""}<button class="t-shove">Shove</button><button class="t-dive">Dive</button><button class="t-jump">${rope ? "Pull" : "Jump"}</button></div>` : rope ? "" : '<div class="keys"><kbd>WASD</kbd> run <kbd>Space</kbd> jump <kbd>Q</kbd> dive <kbd>F</kbd> shove' + (alone() ? "" : " <kbd>C</kbd> chat") + "</div>"}`;
   $("#watch").onclick = actions.watch;
   $("#menu").onclick = actions.menu;
   if ($("#again")) $("#again").onclick = actions.again;
@@ -133,7 +134,8 @@ export function updateHud(now, places, onCount) {
   if (me) all.push({ id: net.id, p: me });
   const place = $("#place"),
     inside = all.filter((a) => !a.p.out);
-  if (alone() || c.type === "tug") place.textContent = "";
+  if (alone() || c.type === "tug" || c.type === "football")
+    place.textContent = "";
   else if (c.survival)
     place.innerHTML = teams
       ? [0, 1]

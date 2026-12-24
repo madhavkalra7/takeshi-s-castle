@@ -600,8 +600,10 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
         : 4;
   const bx = p.gx || 0,
     bz = p.gz || 0;
-  const tx = ix * RUN + bx,
-    tz = iz * RUN + bz;
+  // Footballers sprint, and run a little slower with the ball.
+  const run = RUN * (p.pace || 1),
+    tx = ix * run + bx,
+    tz = iz * run + bz;
   let ax = tx - p.vx,
     az = tz - p.vz;
   if (!free && !grounded) ax = az = 0;

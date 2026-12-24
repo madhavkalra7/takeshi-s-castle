@@ -473,7 +473,15 @@ function skyDome() {
 // Grandstands as [x, z, turn, width]; the front row faces the course.
 export function standPlan(course) {
   const stands = [];
-  if (course.arena)
+  if (course.type === "football")
+    // One long side stays open: that is where the camera is.
+    stands.push(
+      [-11.6, -16.4, 0, 22],
+      [11.6, -16.4, 0, 22],
+      [-26.6, -1, Math.PI / 2, 19],
+      [26.6, -1, -Math.PI / 2, 19],
+    );
+  else if (course.arena)
     for (const a of course.id === "crossfire"
       ? [0.785, 2.356, 3.927, 5.498]
       : [0.4, 1.25, 2.1, 3.14, 4.18, 5.03, 5.88])
@@ -793,7 +801,9 @@ export class Environment {
         base = course.arena
           ? course.id === "fallthrough"
             ? 9
-            : 1.6
+            : course.type === "football"
+              ? 3
+              : 1.6
           : deckY(z) - 0.8;
       m.setPosition(x, base, z);
       const add = (geo, px, py, pz) =>

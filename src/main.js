@@ -16,6 +16,7 @@ import { Weather } from "./weather.js";
 import { Person } from "./people.js";
 import { makeEgg } from "./egg.js";
 import { TugView } from "./tugview.js";
+import { FootballView } from "./footballview.js";
 import { Recorder, Replay } from "./replay.js";
 import { Podium, podiumSpot } from "./podium.js";
 import { Fx } from "./fx.js";
@@ -25,7 +26,7 @@ import { app, member } from "./app.js";
 import { account } from "./account.js";
 import { $, clock, closeModal, esc, store, toast } from "./ui/kit.js";
 import { banner, hud, placeBanner, say, updateHud } from "./ui/hud.js";
-import { closeTalk, emote, said } from "./ui/talk.js";
+import { bubble, closeTalk, emote, said } from "./ui/talk.js";
 import {
   home,
   lobbyUI,
@@ -72,6 +73,7 @@ const env = new Environment(renderer, scene),
   weather = new Weather(scene),
   fx = new Fx(scene),
   rope = new TugView(scene),
+  foot = new FootballView(scene),
   podium = new Podium(scene),
   recorder = new Recorder();
 const view = { w: innerWidth, h: innerHeight };
@@ -245,13 +247,19 @@ const stageWorld = {
   touched: new Map(),
 };
 
-const MUSIC = { survival: "survival", tug: "survival", climb: "final" };
+const MUSIC = {
+  survival: "survival",
+  tug: "survival",
+  climb: "final",
+  football: "race",
+};
 function tidyUp() {
   app.results = null;
   app.act = null;
   if (replay) cut();
   raised = null;
   rope.dispose();
+  foot.dispose();
   podium.dispose();
   lens();
   clearGain();
@@ -303,6 +311,8 @@ async function startRound(info) {
   fx.reset(course);
   giveEggs(course.egg);
   if (course.type === "tug") rope.build(course, tier);
+  input.football = course.type === "football";
+  if (input.football) foot.build(course, tier);
   renderer.compile(scene, camera);
   for (const p of people.values()) p.play(null);
   input.yaw = Math.PI;
@@ -323,6 +333,7 @@ async function startRound(info) {
     watch: () => watchNext++,
   });
   if (course.type === "tug") rope.hud($("#rope"));
+  if (input.football) foot.hud($("#pitch"));
   if (app.results) (net.freeze(), (input.active = false), wrapUp(app.results));
   lift();
 }
@@ -342,7 +353,8 @@ function wrapUp(r) {
   if (r.shown) return;
   r.shown = true;
   // Everyone on the rope has just seen the only fall there was.
-  const clip = alone() || pulling() ? null : recorder.best();
+  // And every goal was shown when it fell.
+  const clip = alone() || pulling() || kicking() ? null : recorder.best();
   if (r.final && !alone())
     raised = podium
       .build(net.course, tier, {
@@ -643,6 +655,11 @@ S.on("shove", (d) => {
   audio.any(["woosh1", "woosh2"], 1, 1, p?.root.position);
   if (d.to) audio.any(["hit01", "hit02"], 0.9, 1, p?.root.position);
 });
+// Someone without the ball asks for it.
+S.on("call", ({ id }) => {
+  bubble(id, "Pass!");
+  audio.play("click", 0.5, 1.5);
+});
 S.on("emote", ({ id, e }) => people.get(id)?.play(e));
 S.on("chat", said);
 S.on("votes", onVotes);
@@ -832,8 +849,20 @@ function drawPerson(per, st, pos, dt, id, tick) {
   }
   per.half = half;
   if (per.egg) carry(per, !!st.egg, speed, dt);
-  // During a replay only its hero is named.
-  placeTag(per, id, pos, replay ? id === replay.hero : !app.results);
+  // During a replay only its hero is named; on the pitch, people are.
+  placeTag(
+    per,
+    id,
+    pos,
+    replay
+      ? id === replay.hero
+      : !app.results &&
+          (!kicking() ||
+            (!foot.filming &&
+              (net.tick < 0 ||
+                !member(id)?.bot ||
+                per.tag.firstChild.className))),
+  );
 }
 function carry(per, whole, speed, dt) {
   if (per.whole !== whole) {
@@ -893,7 +922,8 @@ function myEvents(ev, me, p) {
     (audio.play("bell", 0.5, 1.25),
       banner(net.course.egg ? "NEW NEST" : "CHECKPOINT", "", 1000));
 }
-const pulling = () => net.course?.type === "tug";
+const pulling = () => net.course?.type === "tug",
+  kicking = () => net.course?.type === "football";
 // In a tug of war a tap answers at once, on the tick it counts for.
 function sample() {
   const i = input.sample();
@@ -918,6 +948,55 @@ function haul(dt, tick) {
     fx,
   });
 }
+// Everyone on the pitch, the way football wants them.
+const squad = (list) =>
+  app.lobby.members.flatMap((m) => {
+    const q = list.get(m.id);
+    return q && !q.st.out
+      ? [
+          {
+            ...q,
+            id: m.id,
+            slot: m.slot,
+            name: m.name,
+            dance: m.look?.dance,
+            me: m.id === net.id,
+            person: people.get(m.id),
+          },
+        ]
+      : [];
+  });
+function kickabout(dt, tick, list) {
+  const showing = foot.showing(tick);
+  if (showing) {
+    for (const per of people.values()) {
+      hide(per);
+      // Nobody cheers before the ball is in.
+      if (!foot.rolled) per.play(null);
+    }
+    foot.rolled = true;
+    foot.play(dt, tick, (id, st, sec) =>
+      drawPerson(people.get(id), st, st, sec, id, net.tick),
+    );
+  } else {
+    foot.rolled = false;
+    foot.update(dt, {
+      net,
+      tick,
+      bodies: squad(list),
+      input,
+      audio,
+      fx,
+      camera,
+      banner,
+    });
+  }
+  if (net.serverTick < -3 * TICK && !app.results) return flyover();
+  foot.camera(camera, dt, net.me && list.get(net.id));
+  env.follow(
+    v.set(showing ? foot.aim.x * 0.7 : foot.cam?.x || 0, net.course.topY, 0),
+  );
+}
 function playFrame(dt) {
   const ev = net.update(dt, sample),
     me = net.me,
@@ -927,11 +1006,16 @@ function playFrame(dt) {
   fx.hazards(net.world, net.tick, audio, camera.position);
   if (app.act === "podium") return stand(dt);
   let focus = null;
+  const pitch = kicking() ? new Map() : null,
+    // The replay draws everybody a little while ago.
+    then = pitch && foot.showing(tick);
   if (pulling()) haul(dt, tick);
   if (me) {
     const p = net.lerp(me, net.prev, net.err),
       per = people.get(net.id);
-    if (!me.rope) drawPerson(per, me, p, dt, net.id, net.tick);
+    pitch?.set(net.id, { st: me, x: p.x, z: p.z });
+    if (then) wasStun = me.stun;
+    else if (!me.rope) drawPerson(per, me, p, dt, net.id, net.tick);
     else if (per) placeTag(per, net.id, per.root.position, !app.results);
     if (!me.out) focus = p;
     myEvents(ev, me, p);
@@ -945,6 +1029,11 @@ function playFrame(dt) {
       per = people.get(id);
     // The server decides about eggs, a rival's guessed knocks do not.
     g.p.egg = g.flags & 64;
+    pitch?.set(id, { st: g.p, x: p.x, z: p.z });
+    if (then) {
+      g.events = 0;
+      continue;
+    }
     if (!g.p.rope) drawPerson(per, g.p, p, dt, id, net.tick);
     else if (per) placeTag(per, id, per.root.position, !app.results);
     if (g.events && per) strike(g.events, per.root.position);
@@ -959,6 +1048,7 @@ function playFrame(dt) {
         (audio.play("slam03", 1, 1.1, { x: q.p[0], y: q.p[1], z: q.p[2] }),
           fx.dust({ x: q.p[0], y: q.p[1] - 0.8, z: q.p[2] }, 12, 0xb79a72));
     }
+  if (pitch) return kickabout(dt, tick, pitch);
   if (net.serverTick < -3 * TICK && !app.results) return flyover();
   if (pulling()) {
     rope.camera(camera, dt, {
@@ -997,6 +1087,10 @@ function flyover() {
     k = Math.max(0, Math.min(1, (st + 8 * TICK) / (5 * TICK))),
     e = k * k * (3 - 2 * k),
     c = net.course;
+  if (kicking()) {
+    foot.flight(camera, e);
+    return env.follow(v.set(0, c.topY, 0));
+  }
   if (c.arena)
     (v2.set(
       Math.sin(e * 2.4 + 0.6) * 24,
@@ -1149,8 +1243,17 @@ function stageFrame(dt, now) {
 function count(n, was) {
   if (n > 0) return (banner(n, "", 900), audio.play("bell", 0.7, 1));
   if (was !== 1) return;
-  banner(pulling() ? "PULL!" : "GO!", "", 900);
-  audio.play("gong", 0.8);
+  if (kicking()) {
+    const team = member(net.id)?.team;
+    banner(
+      "KICK-OFF!",
+      team == null
+        ? ""
+        : `You play for ${TEAMS[team].name}, ${team ? "← to the left" : "to the right →"}`,
+      1500,
+    );
+  } else banner(pulling() ? "PULL!" : "GO!", "", 900);
+  audio.play(kicking() ? "whistle" : "gong", kicking() ? 0.5 : 0.8);
   audio.play("applause", 0.35);
   uHype.value = 1.3;
 }
@@ -1244,6 +1347,8 @@ input.onShove = () => {
   if (app.screen !== "play" || net.serverTick <= 0 || app.results) return;
   // Any button pulls on the rope.
   if (pulling()) input.jump = true;
+  // Passes, asks for the ball or shoves: the server knows which.
+  else if (kicking()) input.pass = true;
   else net.socket.emit("shove");
 };
 input.onEmote = () => emote();
@@ -1259,6 +1364,7 @@ window.__hl = {
   mesh,
   weather,
   rope,
+  foot,
   podium,
   recorder,
   get fps() {

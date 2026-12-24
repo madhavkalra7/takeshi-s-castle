@@ -16,13 +16,17 @@ import {
 import { CATALOG, PLAIN, POINTS } from "../shared/catalog.js";
 import { dailyChallenge, dayOf } from "../shared/daily.js";
 import { Tug, botPress } from "../shared/tug.js";
+import { Football, footwork } from "../shared/football.js";
 import { newBrain, botInput, BOT_NAMES } from "./bots.js";
+import { footInput } from "./footbots.js";
 import { cleanName, publicName } from "./names.js";
 
 export const MAX_PLAYERS = 12,
   AVATARS = 15;
 const SIDE = MAX_PLAYERS / 2,
-  TUG_POINTS = [10, 3];
+  TUG_POINTS = [10, 3],
+  // A win, a draw, a defeat; and one more for every goal, up to three.
+  MATCH_POINTS = [10, 6, 3];
 const INTRO = 5 * TICK,
   COUNT = 3 * TICK,
   // Until the next round, once everyone sees the table and may vote...
@@ -42,7 +46,7 @@ const shuffled = (list) =>
     .map((v) => [Math.random(), v])
     .sort((a, b) => a[0] - b[0])
     .map((x) => x[1]);
-const special = (c) => c.egg || c.type === "climb" || c.type === "tug";
+const special = (c) => c.egg || ["climb", "tug", "football"].includes(c.type);
 // Mostly fair weather, so that rain and night stay an event.
 const forecast = (last) => {
   const w = any(["clear", "clear", "clear", "clear", "rain", "night", "storm"]);
@@ -149,6 +153,7 @@ export class Room {
       m.temp = true;
       m.token = null;
       m.who = null;
+      this.match?.bots.add(m.p.slot);
     } else this.members = this.members.filter((x) => x !== m);
   }
   resume(token, socket) {
@@ -268,7 +273,10 @@ export class Room {
     let want = Math.min(MAX_PLAYERS, n + s.bots);
     // A rope has two ends.
     if (s.teams || this.playlist.includes("tug")) want = Math.max(want, 2);
-    if (s.teams) {
+    // Three against three at least, one of them in goal.
+    const kick = this.playlist.includes("football");
+    if (kick) want = Math.max(6, want + (want % 2));
+    if (s.teams || kick) {
       // Equal sides, however the humans have split up.
       const on = [0, 1].map((t) =>
         Math.min(SIDE, this.members.filter((m) => m.side === t).length),
@@ -335,6 +343,7 @@ export class Room {
     }
     const id = this.playlist[this.round++],
       rope = courseInfo(id).type === "tug",
+      kick = courseInfo(id).type === "football",
       set = this.settings.weather;
     this.seed = this.challenge?.seed ?? randomInt(1 << 30);
     this.weather =
@@ -357,17 +366,16 @@ export class Room {
     this.last = null;
     this.endAt = this.course.time * TICK;
     if (this.settings.teams) this.split(true);
-    else if (rope) this.split(false);
+    else if (rope || kick) this.split(false);
     else for (const m of this.members) m.team = null;
-    const slots = rope
-      ? null
-      : shuffled(this.members.map((_, i) => i)).values();
+    const sides = rope || kick,
+      slots = sides ? null : shuffled(this.members.map((_, i) => i)).values();
     const line = [0, SIDE];
-    // On the rope, slots 0-5 are the left side and 6-11 the right.
-    for (const m of rope ? shuffled(this.members) : this.members) {
+    // On the rope and on the pitch, slots 0-5 are the left side and 6-11 the right.
+    for (const m of sides ? shuffled(this.members) : this.members) {
       const slot = this.solo
         ? +!!m.bot
-        : rope
+        : sides
           ? line[m.team]++
           : slots.next().value;
       m.p = newPlayer(this.course, slot, m.stooge ? this.course.stooge : 0);
@@ -382,6 +390,11 @@ export class Room {
     }
     this.players = this.members.map((m) => m.p);
     this.tug = rope ? new Tug(this.course, this.players) : null;
+    this.match = kick
+      ? new Football(this.course, this.players, {
+          bots: new Set(this.members.filter((m) => m.bot).map((m) => m.p.slot)),
+        })
+      : null;
     this.sync();
     this.emit(null, "round", this.roundInfo());
   }
@@ -418,6 +431,12 @@ export class Room {
         z: Math.max(-1, Math.min(1, z)),
         jump: !!(flags & 1),
         dive: !!(flags & 2),
+        ...(this.match && {
+          kick: !!(flags & 4),
+          pass: !!(flags & 8),
+          lob: !!(flags & 16),
+          burst: !!(flags & 32),
+        }),
       });
     }
   }
@@ -452,6 +471,8 @@ export class Room {
     this.tick++;
     const t = this.tick;
     if (t <= 0) return;
+    const { match } = this,
+      asked = match && new Map();
     for (const m of this.members) {
       const p = m.p;
       if (!p) continue;
@@ -463,7 +484,9 @@ export class Room {
       } else if (m.bot)
         inp = p.rope
           ? { jump: botPress(p, t, this.settings.difficulty, Math.random) }
-          : botInput(this.world, p, m.brain, t);
+          : match
+            ? footInput(match, p, m.brain, t, this.settings.difficulty)
+            : botInput(this.world, p, m.brain, t);
       else {
         inp = m.inputs.get(t);
         m.inputs.delete(t);
@@ -475,12 +498,27 @@ export class Room {
           m.miss = (m.miss || 0) + 1;
           inp =
             m.miss < 15 && m.socket
-              ? { x: m.last.x, z: m.last.z }
+              ? {
+                  x: m.last.x,
+                  z: m.last.z,
+                  // Still winding up for a shot, still sprinting.
+                  kick: m.last.kick,
+                  burst: m.last.burst,
+                }
               : { x: 0, z: 0 };
         }
       }
       if (p.rope) {
         if (inp.jump) this.tap(m, t);
+        continue;
+      }
+      if (match) {
+        asked.set(p.slot, inp);
+        // The same button asks a team mate for the ball or shoves a rival.
+        if (inp.pass && !p.ball && !match.still())
+          if (match.call(p, t)) this.emit(null, "call", { id: m.id });
+          else this.shove(m);
+        step(this.world, p, footwork(p, inp, match.still()), t);
         continue;
       }
       // Rivals shove back when someone is right in front of them.
@@ -512,6 +550,12 @@ export class Room {
       if (t >= this.endAt && tug.winner === null) tug.timeUp();
     }
     separate(this.players);
+    if (match) {
+      match.step(t, asked);
+      // The clock only runs while the ball does.
+      if (match.phase !== 1) this.endAt++;
+      else if (t >= this.endAt) this.endAt += match.timeUp(t);
+    }
     this.world.prune(t - 3);
     if (this.over(t)) this.finishRound();
   }
@@ -527,7 +571,8 @@ export class Room {
       this.endAt = Math.min(this.endAt, t + 30 * TICK);
   }
   over(t) {
-    const { tug } = this;
+    const { tug, match } = this;
+    if (match) return match.over;
     // Time enough to see the losing side go in.
     if (tug) return tug.winner !== null && t > tug.wonAt + 2.8 * TICK;
     if (t >= this.endAt) return true;
@@ -543,7 +588,9 @@ export class Room {
       : active.length <= (this.players.length > 1 ? 1 : 0);
   }
   finishRound() {
-    const { course: c, tug, solo } = this,
+    const { course: c, tug, match, solo } = this,
+      won = tug?.winner ?? match?.winner ?? null,
+      feats = (m) => match.tally.get(m.p.slot),
       { teams, difficulty } = this.settings,
       // Someone in the water when time runs out did not survive it.
       stayed = (p) => p.out || (c.survival && p.down > 0 ? this.tick : 1e9),
@@ -552,7 +599,15 @@ export class Room {
     rank.sort((a, b) => {
       const p = a.p,
         q = b.p;
-      if (tug) return (q.team === tug.winner) - (p.team === tug.winner);
+      if (tug) return (q.team === won) - (p.team === won);
+      if (match) {
+        const [x, y] = [feats(a), feats(b)];
+        return (
+          (q.team === won) - (p.team === won) ||
+          y.goals - x.goals ||
+          y.saves - x.saves
+        );
+      }
       if (c.survival) return stayed(q) - stayed(p);
       return (
         (p.done || 1e9) - (q.done || 1e9) ||
@@ -577,9 +632,12 @@ export class Room {
         ? 0
         : tug
           ? TUG_POINTS[+(m.team !== tug.winner)]
-          : scored
-            ? POINTS[m.place - 1] || 1
-            : 0;
+          : match
+            ? MATCH_POINTS[won < 0 ? 1 : m.team === won ? 0 : 2] +
+              Math.min(3, feats(m).goals)
+            : scored
+              ? POINTS[m.place - 1] || 1
+              : 0;
       m.score += m.gained;
       if (teams) round[m.team] += m.gained;
     });
@@ -601,6 +659,7 @@ export class Room {
       out: !!m.p.out,
       gained: m.gained,
       score: m.score,
+      ...(match && feats(m)),
     }));
     this.phase = "results";
     for (const m of this.members) m.seen = false;
@@ -621,7 +680,8 @@ export class Room {
       course: c.id,
       weather: this.weather,
       wait: solo ? null : this.wait / TICK,
-      side: tug ? tug.winner : null,
+      side: won,
+      goals: match ? match.score : null,
       teams: teams ? { round, total: this.teamScore } : null,
       vote: solo ? null : final ? this.ballot() : [{ id: "next" }],
     };
@@ -638,11 +698,12 @@ export class Room {
         const others = rank.filter((x) => x.who !== m.who);
         this.hooks.round?.(m, {
           points: m.gained,
-          won: tug
-            ? m.team === tug.winner
-            : teams
-              ? m.team === best
-              : m.place === 1,
+          won:
+            won !== null
+              ? m.team === won
+              : teams
+                ? m.team === best
+                : m.place === 1,
           // Only bots are easy or hard, and nobody is their own rival.
           difficulty: others.some((x) => x.bot) ? difficulty : "normal",
           rivals: others.length,
@@ -805,6 +866,7 @@ export class Room {
       ]);
     }
     const s = { t: this.tick, p: list, e: this.endAt };
+    if (this.match) s.g = this.match.state();
     if (this.tug) s.g = this.tug.state().map((v) => Math.round(v * 1e3) / 1e3);
     if (this.touches.length) {
       s.x = this.touches;

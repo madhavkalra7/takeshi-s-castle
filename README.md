@@ -1,6 +1,6 @@
 # HEADLONG
 
-A 3D obstacle game show for the browser. Up to 12 contestants race, dive and shove their way across seventeen courses above a very cold lake. Play online with friends, against bots, or a mix of both.
+A 3D obstacle game show for the browser. Up to 12 contestants race, dive and shove their way across eighteen courses above a very cold lake. Play online with friends, against bots, or a mix of both.
 
 ![Boulder Gully](docs/gully.jpg)
 
@@ -27,7 +27,7 @@ npm start
 - **Create room:** share the code or invite link. The host picks the course and the match options. Empty places fill with bots, up to 12 contestants.
 - **Quick match:** joins an open public room, or starts one.
 - **Daily challenge:** one race a day, the same for everyone, alone against the clock. The fastest times are on the day's leaderboard. A new one starts at midnight UTC.
-- **Full show:** five rounds with points: two races, a survival round, one special game (Egg Run, High Tide or Tug of War) and the finale.
+- **Full show:** five rounds with points: two races, a survival round, one special game (Egg Run, High Tide, Tug of War or Lake Football) and the finale.
 - **Teams:** Orange against Teal, 6 against 6. The points of a team are added up.
 - **Weather:** clear, rain, night or storm. Wet boards are slippery.
 
@@ -69,6 +69,7 @@ opens fast; playing still needs the server.
 | Crossfire     | Survival   | Cannons on every side of a shrinking deck                 |
 | High Tide     | Climb      | Climb faster than the water; a flooded checkpoint is gone |
 | Tug of War    | Tug of war | Two teams on one rope: pull on the beat of the drum       |
+| Lake Football | Football   | Two teams, two goals: pass, lob, shoot, tackle head first |
 | The Long Haul | Race       | The finale: a bit of everything                           |
 
 A dive tackles any rival it hits, solid doors knock you back, and crates and rocks give real cover.
@@ -117,7 +118,7 @@ Run a single instance: rooms live in memory, and a restart ends running matches.
 ## How it works
 
 - `shared/sim.js` is the 60 Hz physics used by server, client and bots. Hazards are functions of the round clock, so every machine agrees on where they are.
-- `shared/courses.js` builds the courses, `shared/tug.js` holds the rules of the rope and `shared/catalog.js` the shop and what a round pays.
+- `shared/courses.js` builds the courses, `shared/tug.js` holds the rules of the rope, `shared/football.js` those of the ball (`server/footbots.js` plays it) and `shared/catalog.js` the shop and what a round pays.
 - `server/` owns the rooms, the authoritative simulation, the bots (`bots.js`) and the accounts (`profiles.js`, `store.js`, `google.js`).
 - `src/` predicts your own contestant, rolls rivals forward to the same moment and draws everything with Three.js.
 

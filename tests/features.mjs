@@ -250,6 +250,22 @@ try {
       __hl.net.course.id === "tug",
     seed,
   );
+  await three.context().close();
+
+  // Football: the ball leaves the foot at once and the score is on screen.
+  const seven = await open("Dee");
+  await on(seven, "home");
+  await seven.click("#solo");
+  await seven.click("[data-map=football]");
+  await on(seven, "play");
+  await seven.waitForFunction(() => __hl.net.me?.ball && __hl.net.tick > 10);
+  await seven.keyboard.down("Space");
+  await seven.waitForFunction(() => document.querySelector(".power.on"));
+  await seven.keyboard.up("Space");
+  await seven.waitForFunction(
+    () => !__hl.net.me.ball && __hl.foot.track?.owner !== __hl.net.me.slot,
+  );
+  assert.equal(await seven.locator("#pitch .score i").count(), 2);
   assert.deepEqual(problems, []);
   console.log("features test passed");
 } finally {

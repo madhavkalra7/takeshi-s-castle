@@ -1,6 +1,7 @@
 import { io } from "socket.io-client";
 import { World, step, TICK, DT } from "../shared/sim.js";
 import { buildCourse } from "../shared/courses.js";
+import { footwork, teamOf } from "../shared/football.js";
 // Client-side prediction: the local contestant runs ahead of the server by one
 // trip plus a small cushion; rivals are rolled forward to the same tick, so
 // everyone and every hazard on screen share one moment in time.
@@ -32,6 +33,13 @@ const FIELDS = [
   "egg",
   "lost",
   "rope",
+  // Football: at their feet, the run-up of a shot, and breath.
+  "ball",
+  "charge",
+  "shot",
+  "wind",
+  "tired",
+  "pace",
 ];
 export class Net {
   constructor() {
@@ -76,6 +84,8 @@ export class Net {
     this.recent = [];
     this.latest = null;
     this.game = null;
+    this.gameAt = 0;
+    this.kicked = null;
     this.over = false;
   }
   // The round is over and snapshots stop: rivals must not run on blindly.
@@ -102,8 +112,8 @@ export class Net {
     this.offsets.push(s.t - (performance.now() / 1000) * TICK);
     if (this.offsets.length > 40) this.offsets.shift();
     this.endAt = s.e;
-    // The rope, in a tug of war.
-    if (s.g) this.game = s.g;
+    // The rope, in a tug of war; the ball and the score, in football.
+    if (s.g && !(s.t < this.gameAt)) ((this.game = s.g), (this.gameAt = s.t));
     this.onSnapshot?.(s);
     for (const [id, t] of s.x || []) this.world.setTouched(id, t);
     // A slow device may receive several at once: only the newest matters.
@@ -140,6 +150,7 @@ export class Net {
         }),
       );
     const p = g.p,
+      sp = Math.hypot(a[5], a[7]),
       old = { x: p.x, y: p.y, z: p.z };
     const was = g.flags || 0;
     g.flags = f;
@@ -164,8 +175,9 @@ export class Net {
       rope: f & 256 ? 1 : 0,
       jumped: f & 1 ? 0 : 1,
       safe: 1,
+      // Someone who runs faster than running is sprinting.
+      pace: this.course.type === "football" ? Math.max(1, sp / 6.3) : 1,
     });
-    const sp = Math.hypot(a[5], a[7]);
     g.input =
       sp > 0.5
         ? {
@@ -203,7 +215,8 @@ export class Net {
       !h.out === !srv.out &&
       h.lost > 0 === srv.lost > 0 &&
       h.rope === srv.rope &&
-      h.cp === srv.cp
+      h.cp === srv.cp &&
+      !h.ball === !srv.ball
     )
       return;
     if (!h && tick > this.tick) return;
@@ -212,7 +225,7 @@ export class Net {
     for (const f of FIELDS) p[f] = srv[f];
     for (let t = tick + 1; t <= this.tick; t++) {
       const rec = this.history.get(t);
-      step(this.world, p, rec?.input || { x: 0, z: 0 }, t, DT, true);
+      this.move(p, rec?.input || { x: 0, z: 0 }, t, true);
       if (rec) this.record(t, rec.input);
     }
     const e = this.err;
@@ -234,8 +247,28 @@ export class Net {
       out: p.out,
       lost: p.lost,
       rope: p.rope,
+      ball: p.ball,
       cp: p.cp,
     });
+  }
+  // One tick of the local player, the way the server does it.
+  move(p, input, tick, dry = false) {
+    if (this.course.type !== "football")
+      return step(this.world, p, input, tick, DT, dry);
+    const g = this.game,
+      still = !g || (g[0] === 0 && tick <= g[1]);
+    step(this.world, p, footwork(p, input, still), tick, DT, dry);
+    const kind = p.shot
+      ? "shot"
+      : input.pass
+        ? "pass"
+        : input.lob
+          ? "lob"
+          : null;
+    if (!p.ball || !kind || !g || g[0] !== 1) return;
+    // The ball leaves at once, not when the server says so.
+    p.ball = 0;
+    if (!dry) this.kicked = { tick, kind, input, p: { ...p } };
   }
   // Advance to the present; `sample` returns the current input. Returns events.
   update(dt, sample) {
@@ -262,7 +295,7 @@ export class Net {
         this.prev = { x: this.me.x, y: this.me.y, z: this.me.z };
         if (live) {
           if (!(this.me.done && this.tick > this.me.done + 40))
-            step(this.world, this.me, input, this.tick);
+            this.move(this.me, input, this.tick);
           else step(this.world, this.me, { x: 0, z: 0 }, this.tick);
           ev |= this.me.ev;
           this.record(this.tick, input);
@@ -271,7 +304,12 @@ export class Net {
               this.tick,
               +input.x.toFixed(3),
               +input.z.toFixed(3),
-              (input.jump ? 1 : 0) | (input.dive ? 2 : 0),
+              (input.jump ? 1 : 0) |
+                (input.dive ? 2 : 0) |
+                (input.kick ? 4 : 0) |
+                (input.pass ? 8 : 0) |
+                (input.lob ? 16 : 0) |
+                (input.burst ? 32 : 0),
             ]);
         }
       } else sample();

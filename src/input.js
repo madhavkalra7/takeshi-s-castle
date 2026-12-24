@@ -8,6 +8,11 @@ export class Input {
     this.sens = parseFloat(localStorage.getItem("hl-sens")) || 1;
     this.stick = { x: 0, y: 0 };
     this.jump = this.dive = false;
+    // Football: buttons that are held, and those pressed since the last tick.
+    this.football = false;
+    this.held = { kick: false, burst: false };
+    this.pass = this.lob = false;
+    this.steer = null;
     this.touch = matchMedia("(pointer: coarse)").matches;
     this.onShove = this.onEmote = this.onNext = () => {};
     addEventListener("keydown", (e) => {
@@ -32,6 +37,7 @@ export class Input {
     addEventListener("keyup", (e) => this.keys.delete(e.code));
     addEventListener("blur", () => {
       this.keys.clear();
+      this.held.kick = this.held.burst = false;
       this.stick = { x: 0, y: 0 };
     });
     canvas.addEventListener(
@@ -126,6 +132,18 @@ export class Input {
         ?.addEventListener("touchstart", (e) => (e.preventDefault(), fn()), {
           passive: false,
         });
+    const hold = (s, k) => {
+      const b = root.querySelector(s),
+        set = (on) => ((this.held[k] = on), b.classList.toggle("held", on));
+      this.held[k] = false;
+      if (!b) return;
+      b.addEventListener("touchstart", (e) => (e.preventDefault(), set(true)), {
+        passive: false,
+      });
+      for (const e of ["touchend", "touchcancel"])
+        b.addEventListener(e, () => set(false));
+    };
+    if (this.football) (hold(".t-jump", "kick"), hold(".t-burst", "burst"));
     hit(".t-jump", () => (this.jump = true));
     hit(".t-dive", () => (this.dive = true));
     hit(".t-shove", () => this.onShove());
@@ -148,21 +166,38 @@ export class Input {
       if (b(1) && !this.g1) dive = true;
       if (b(2) && !this.g2) this.onShove();
       if (b(5) && !this.g5) this.onNext();
+      this.padKick = b(0);
+      this.padBurst = b(7) || b(6) || b(4);
       this.g5 = b(5);
       this.g0 = b(0);
       this.g1 = b(1);
       this.g2 = b(2);
     }
-    this.jump = this.dive = false;
+    const pass = this.pass;
+    this.jump = this.dive = this.pass = false;
     if (!this.active) return { x: 0, z: 0, jump: false, dive: false };
+    // The camera stands beside the pitch and never turns.
+    if (this.football) this.yaw = Math.PI;
     const l = Math.max(1, Math.hypot(f, s)),
       sy = Math.sin(this.yaw),
       cy = Math.cos(this.yaw);
-    return {
+    const out = {
       x: +((sy * f - cy * s) / l).toFixed(3),
       z: +((cy * f + sy * s) / l).toFixed(3),
       jump,
       dive,
     };
+    if (this.football)
+      Object.assign(out, {
+        kick: !!(on("Space") || this.held.kick || (g && this.padKick)),
+        burst: !!(
+          on("ShiftLeft", "ShiftRight") ||
+          this.held.burst ||
+          (g && this.padBurst)
+        ),
+        pass,
+        lob: dive,
+      });
+    return (this.steer = out);
   }
 }

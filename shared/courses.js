@@ -1,4 +1,5 @@
 import { euler } from "./sim.js";
+import { CUT, GOAL, LONG, SIDE, WIDE, lineUp } from "./football.js";
 // Every course runs towards -Z above a lake (water level y = 0).
 export const COURSES = [
   {
@@ -131,6 +132,14 @@ export const COURSES = [
     sky: "shudu_lake",
     time: 75,
     blurb: "Two teams, one rope, cold water in between. Pull on the beat.",
+  },
+  {
+    id: "football",
+    name: "Lake Football",
+    type: "football",
+    sky: "lakeside",
+    time: 120,
+    blurb: "Two teams, two goals, no referee. Tackles are head first.",
   },
   {
     id: "longhaul",
@@ -1409,6 +1418,45 @@ const LAYOUT = {
       drum: { R: 1.15, y: 1.75, z: -0.2 },
     });
   },
+  // The pitch runs along x: team 0 attacks +x. The boards are taller here than
+  // they look, because a net hangs above them. src/footballview.js draws it all.
+  football(b) {
+    b.spots = [];
+    for (let i = 0; i < 2 * SIDE; i++) {
+      const [x, z] = lineUp(i);
+      b.spots.push([x, b.y + 0.05, z]);
+    }
+    const T = 0.3,
+      H = 4.4,
+      wall = (x, z, w, d, turn = 0) =>
+        b.box(x, b.y + H / 2, z, w, H, d, "boards", { rot: [0, turn, 0] });
+    b.box(
+      0,
+      b.y - 0.25,
+      0,
+      2 * (LONG + GOAL.deep + 0.9),
+      0.5,
+      2 * WIDE + 1.6,
+      "turf",
+    );
+    for (const s of [-1, 1]) {
+      wall(0, s * (WIDE + T / 2), 2 * LONG + 1, T);
+      wall(s * (LONG + GOAL.deep + T / 2), 0, T, 2 * GOAL.half + 0.6);
+      for (const q of [-1, 1]) {
+        const w = WIDE - GOAL.half;
+        wall(s * (LONG + T / 2), q * (GOAL.half + w / 2), T, w);
+        wall(s * (LONG + GOAL.deep / 2), q * (GOAL.half + T / 2), GOAL.deep, T);
+        const o = T / 2 / Math.SQRT2;
+        wall(
+          s * (LONG - CUT / 2 + o),
+          q * (WIDE - CUT / 2 + o),
+          CUT * Math.SQRT2 + 0.2,
+          T,
+          (s * q * Math.PI) / 4,
+        );
+      }
+    }
+  },
   // One lesson after another. Each step ends once a player is past its z.
   practice(b) {
     const step = (id, z = b.z) => b.steps.push({ id, z });
@@ -1543,7 +1591,7 @@ export function buildCourse(id, seed = 1, weather = "clear") {
   const b = new Builder(seed);
   // An arena is one place seen from all sides; everything else runs to -Z.
   const survival = info.type === "survival",
-    arena = survival || info.type === "tug";
+    arena = survival || info.type === "tug" || info.type === "football";
   if (arena) {
     LAYOUT[id](b);
     b.checkpoints = [

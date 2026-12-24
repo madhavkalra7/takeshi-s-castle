@@ -42,6 +42,12 @@ function headline(r) {
 }
 function result(r, m) {
   if (r.type === "tug") return m.gained > 5 ? "stayed dry" : "went swimming";
+  if (r.type === "football") {
+    const some = (n, word) => (n ? [`${n} ${word}${n > 1 ? "s" : ""}`] : []);
+    return (
+      [...some(m.goals, "goal"), ...some(m.saves, "save")].join(", ") || "–"
+    );
+  }
   if (m.done) return clock(m.time);
   if (r.type === "race") return "did not finish";
   if (m.out)
@@ -73,7 +79,8 @@ export function showResults(r, actions) {
     totals = r.teams && (r.rounds > 1 ? r.teams.total : r.teams.round);
   ui.className = `results${r.final ? " final" : ""}`;
   ui.innerHTML = `<section><small>${r.rounds > 1 ? (r.final ? "Final standings" : `After round ${r.round} of ${r.rounds} · ${where}`) : where}</small><h2>${headline(r)}</h2>
-  ${totals ? `<div class="sides">${TEAMS.map((t, i) => `<b style="background:${t.css}">${t.name} ${totals[i]}</b>`).join("")}</div>` : ""}
+  ${r.goals ? `<div class="sides">${TEAMS.map((t, i) => `<b style="background:${t.css}">${t.name} ${r.goals[i]}</b>`).join("")}</div>` : ""}
+  ${totals && !(r.goals && r.rounds === 1) ? `<div class="sides">${TEAMS.map((t, i) => `<b style="background:${t.css}">${t.name} ${totals[i]}</b>`).join("")}</div>` : ""}
   <div class="rows${r.table[0].team === null ? "" : " teams"}" tabindex="0" aria-label="Results"><table>${standings(
     r,
   )

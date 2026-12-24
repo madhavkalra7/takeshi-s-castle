@@ -33,6 +33,9 @@ export function podiumSpot(course, water = 0) {
   const up = (y) => Math.max(y, water + 0.45);
   if (!course.arena)
     return { p: [0, up(course.topY), course.endZ + 3.4], yaw: 0 };
+  // In the middle of the pitch, in front of the long stand.
+  if (course.type === "football")
+    return { p: [0, up(course.topY), -5], yaw: 0 };
   const az = course.az ?? SUN[course.sky] ?? 0.8,
     stands =
       course.id === "crossfire"
@@ -283,7 +286,8 @@ export class Podium {
       ]);
     if (turn !== this.made) return; // the next round has begun
     const spot = podiumSpot(course, water),
-      floating = course.arena || spot.p[1] > course.topY + 0.1,
+      pitch = course.type === "football",
+      floating = (course.arena && !pitch) || spot.p[1] > course.topY + 0.1,
       night = !!course.night,
       owned = (this.owned = []),
       bins = { wood: [], paint: [], page: [], glow: [], beam: [] },
@@ -600,7 +604,7 @@ export class Podium {
     group.visible = false;
     this.night = night;
     this.spot = spot;
-    this.roomy = !course.arena;
+    this.roomy = !course.arena || pitch;
     this.scene.add(group);
     if (!renderer) return;
     const ready = [renderer.compileAsync(group, camera, this.scene)];

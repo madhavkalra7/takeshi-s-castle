@@ -189,6 +189,9 @@ const shadowTex = () => {
   return new THREE.CanvasTexture(c);
 };
 let blobMat, blobGeo;
+const THIGH = BONES.indexOf("Bip01_R_Thigh"),
+  AXIS = new THREE.Vector3(0, 0, 1),
+  TURN = new THREE.Quaternion();
 const ease = (v, to, rate, dt) => v + (to - v) * (1 - Math.exp(-rate * dt));
 
 export class Person {
@@ -344,6 +347,7 @@ export class Person {
         .set(buf[i * 4], buf[i * 4 + 1], buf[i * 4 + 2], buf[i * 4 + 3])
         .normalize();
     this.bones[0].position.set(pos[0], pos[1], pos[2]);
+    if (this.kickT > 0) this.swing(dt);
     if (s.stun) this.spin += dt * 9.5;
     else
       this.spin = ease(
@@ -363,6 +367,25 @@ export class Person {
       0,
       h * (1 - Math.cos(pitch)) - w.dive * 0.45,
       -h * Math.sin(pitch),
+    );
+  }
+  // A kick with the right leg, on top of whatever the body is doing.
+  swing(dt) {
+    const k = 1 - this.kickT / 0.34,
+      thigh = this.bones[THIGH],
+      calf = this.bones[THIGH + 1];
+    this.kickT -= dt;
+    if (!thigh || !calf) return;
+    // Back a little, through the ball, and down again.
+    const a =
+        k < 0.25
+          ? -0.5 * Math.sin((k / 0.25) * Math.PI * 0.5)
+          : -0.5 +
+            1.75 * Math.sin(Math.min(1, (k - 0.25) / 0.35) * Math.PI * 0.5),
+      w = Math.min(1, k * 6, (1 - k) * 4);
+    thigh.quaternion.multiply(TURN.setFromAxisAngle(AXIS, -a * w));
+    calf.quaternion.multiply(
+      TURN.setFromAxisAngle(AXIS, Math.max(0, 0.9 - k * 2.4) * w),
     );
   }
   place(x, y, z, yaw, groundY) {

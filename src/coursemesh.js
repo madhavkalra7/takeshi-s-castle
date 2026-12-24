@@ -15,6 +15,7 @@ import {
   tideStand,
   squirt,
 } from "./tank.js";
+import { layPitch } from "./pitch.js";
 import { farmMaterials, farmMover, farmPart, farmProp, strew } from "./farm.js";
 
 const col = new THREE.Color();
@@ -438,6 +439,11 @@ export class CourseMesh {
     this.belts = [];
     const put = (mat, g, m) =>
       (bins[mat] ||= []).push(m ? g.applyMatrix4(m) : g);
+    if (course.type === "football") {
+      await layPitch(course, tier, { group, put, owned: this.owned });
+      // The next round has begun meanwhile.
+      if (this.group !== group) return;
+    }
     const mover = (key, part, make) => {
       if (!movers.has(key)) movers.set(key, { list: [], make });
       movers.get(key).list.push(part);
@@ -453,6 +459,8 @@ export class CourseMesh {
         ).translate(x, (y - 4) / 2, z),
       );
     for (const p of course.parts) {
+      // pitch.js has drawn these.
+      if (p.mat === "turf" || p.mat === "boards") continue;
       const m = matrixOf(p.p, p.rot),
         s = p.s && p.s.map((v) => v * 2);
       const key =

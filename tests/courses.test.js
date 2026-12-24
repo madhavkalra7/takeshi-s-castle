@@ -7,8 +7,9 @@ import { newBrain, botInput } from "../server/bots.js";
 // COURSE_WEATHER=rain plays them on wet boards.
 const [k, n] = (process.env.COURSE_SHARD || "1/1").split("/").map(Number),
   weather = process.env.COURSE_WEATHER || "clear";
-// Tug of War has its own rules and its own test.
-COURSES.filter((c, i) => i % n === k - 1 && c.type !== "tug").forEach(
+// Tug of War and football have their own rules and their own tests.
+const OWN = ["tug", "football"];
+COURSES.filter((c, i) => i % n === k - 1 && !OWN.includes(c.type)).forEach(
   ({ id }) =>
     test(`${id} plays through with twelve bots`, () => {
       const c = buildCourse(id, 1234, weather),

@@ -1,0 +1,184 @@
+#pitch {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+#pitch .score {
+  position: absolute;
+  top: calc(var(--t) + 14px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 146px;
+}
+#pitch .score b {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+  height: 46px;
+  padding: 0 0 0 16px;
+  border-radius: 5px;
+  background: rgba(13, 27, 30, 0.78);
+  box-shadow: inset 5px 0 var(--c);
+  font: italic 900 21px/1 var(--head);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+#pitch .score b:last-child {
+  justify-content: flex-start;
+  padding: 0 16px 0 0;
+  box-shadow: inset -5px 0 var(--c);
+}
+#pitch .score i {
+  display: grid;
+  place-items: center;
+  min-width: 46px;
+  height: 46px;
+  padding: 0 8px 0 6px;
+  background: var(--c);
+  color: #fff;
+  font-size: 32px;
+  font-variant-numeric: tabular-nums;
+}
+#pitch .score b:first-child i {
+  border-radius: 0 5px 5px 0;
+}
+#pitch .score b:last-child i {
+  border-radius: 5px 0 0 5px;
+}
+#pitch .up i {
+  animation: scored 0.9s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+@keyframes scored {
+  30% {
+    transform: scale(1.5);
+  }
+}
+#pitch .power,
+#pitch .wind {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 92px;
+  height: 11px;
+  margin: 0 0 0 -46px;
+  border-radius: 4px;
+  overflow: hidden;
+  background: rgba(13, 27, 30, 0.8);
+  opacity: 0;
+}
+#pitch .wind {
+  width: 56px;
+  height: 5px;
+  margin: 16px 0 0 -28px;
+}
+#pitch .power.on,
+#pitch .wind.on {
+  opacity: 1;
+}
+/* Nine tenths is the most a shot can take: past the mark it goes over. */
+#pitch .power:after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 90%;
+  width: 2px;
+  background: #fff;
+}
+#pitch .power i,
+#pitch .wind i {
+  position: absolute;
+  inset: 0;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  background: #ffd23c;
+}
+#pitch .power i.hot {
+  background: #ff4b2e;
+}
+#pitch .wind i {
+  background: #bfe9e4;
+}
+#pitch .wind.low i {
+  background: #ff8a5c;
+}
+#pitch .reel {
+  position: absolute;
+  left: calc(var(--l) + 26px);
+  bottom: calc(var(--b) + 24px);
+  padding: 7px 16px 8px;
+  border-radius: 4px;
+  background: var(--orange);
+  font: italic 900 24px/1 var(--head);
+  text-transform: uppercase;
+  opacity: 0;
+}
+#pitch .reel.on {
+  opacity: 1;
+}
+/* During the replay nobody can do anything. */
+.football:has(.reel.on) :is(.keys, .stick, .pads) {
+  visibility: hidden;
+}
+.football #place {
+  visibility: hidden;
+}
+.football .pads {
+  grid-template-columns: repeat(2, auto);
+}
+.football .pads .t-burst {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: end;
+}
+.football .pads .t-shove {
+  grid-column: 2;
+  grid-row: 1;
+}
+.football .pads .t-dive {
+  grid-column: 1;
+  grid-row: 2;
+}
+.football .pads .t-jump {
+  grid-row: 2;
+}
+.football .pads .held {
+  filter: brightness(1.35);
+}
+@media (max-width: 760px), (max-height: 480px) {
+  #pitch .score {
+    top: calc(var(--t) + 10px);
+    gap: 92px;
+  }
+  #pitch .score b {
+    height: 34px;
+    gap: 9px;
+    padding-left: 12px;
+    font-size: 15px;
+  }
+  #pitch .score b:last-child {
+    padding-right: 12px;
+  }
+  #pitch .score i {
+    min-width: 34px;
+    height: 34px;
+    font-size: 23px;
+  }
+}
+/* Upright phones have no room for names beside the clock. */
+@media (max-width: 560px) {
+  #pitch .score b {
+    padding: 0;
+    font-size: 0;
+    gap: 0;
+    box-shadow: none;
+  }
+  #pitch .score b:last-child {
+    padding: 0;
+  }
+  #pitch .score i {
+    border-radius: 5px !important;
+  }
+}

@@ -13,6 +13,7 @@ export const KIND = {
   survival: "Last one standing",
   climb: "Climb",
   tug: "Two teams",
+  football: "Two teams, one ball",
   practice: "Warm-up",
 };
 export const SPECIAL = {

@@ -14,9 +14,13 @@ From [Poly Haven](https://polyhaven.com):
 - Textures: blue_metal_plate, brown_mud_02, concrete_floor_worn_001, fabric_pattern_05, forest_ground_04, leather_red_02, leather_white, metal_plate, pine_bark, plywood, rock_face, rocky_terrain_02, rubber_tiles, rusty_painted_metal, weathered_planks
 - Models: Barrel_01, cannon_01, lifebuoy, namaqualand_boulder_03, ocean_buoy, old_tyre, rock_07, wooden_crate_01
 
+From [ambientCG](https://ambientcg.com): Grass005 (the football pitch).
+
 Trees and spectators are sprites rendered from Poly Haven and Rocketbox models.
 
 ## Sound and music (CC0)
+
+The kick, the goal post, the net and the referee's whistle were synthesised for this game.
 
 Edited from these [OpenGameArt](https://opengameart.org) entries, each listed there as CC0. Not every pack supplied a final sound.
 

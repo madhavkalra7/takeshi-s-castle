@@ -66,21 +66,23 @@ addEventListener("keydown", (e) => {
     if (PHRASES[i]) phrase(i);
   } else if (panel && e.code === "Escape") closeTalk();
 });
+export function bubble(id, text) {
+  const per = app.people.get(id);
+  if (!per) return;
+  const q = per.tag.firstChild;
+  q.textContent = text;
+  q.className = "";
+  void q.offsetWidth;
+  q.className = "on";
+  clearTimeout(per.sayT);
+  per.sayT = setTimeout(() => (q.className = ""), 3000);
+}
 // Someone said something: a bubble over their head, and a line in the feed.
 export function said({ id, i }) {
   if (store("mute") === "1" && id !== app.net.id) return;
-  const text = PHRASES[i],
-    per = app.people.get(id);
+  const text = PHRASES[i];
   if (!text) return;
-  if (per) {
-    const q = per.tag.firstChild;
-    q.textContent = text;
-    q.className = "";
-    void q.offsetWidth;
-    q.className = "on";
-    clearTimeout(per.sayT);
-    per.sayT = setTimeout(() => (q.className = ""), 3000);
-  }
+  bubble(id, text);
   if (id !== app.net.id) say(`<b>${esc(member(id)?.name)}</b> ${esc(text)}`);
   app.audio.play("click", 0.35, 1.5);
 }

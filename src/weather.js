@@ -117,6 +117,19 @@ export function builtOn(group) {
 // arena, clear of cannon fire and, where possible, of the crowd's view.
 export function mastPlan(course, stands = [], taken = () => false) {
   const out = [];
+  if (course.type === "football") {
+    // Behind the long stand, and in the near corners, out of the camera's way.
+    for (const [x, z] of [
+      [-26, -23],
+      [-9, -23],
+      [9, -23],
+      [26, -23],
+      [-24.5, 21.5],
+      [24.5, 21.5],
+    ])
+      out.push({ x, y: course.topY + HEAD, z, to: [x * 0.35, 0] });
+    return out;
+  }
   if (course.arena) {
     const n = 6,
       y = course.topY + HEAD;
