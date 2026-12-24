@@ -25,10 +25,10 @@ const SIDE = MAX_PLAYERS / 2,
   TUG_POINTS = [10, 3];
 const INTRO = 5 * TICK,
   COUNT = 3 * TICK,
-  // Long enough for the replay and a look at the table.
-  RESULTS = 14,
-  // The replay, the podium and the vote for the next course.
-  FINAL = 28,
+  // Until the next round, once everyone sees the table and may vote...
+  LOOK = 5,
+  // ...and at the latest, for a slow device that is still showing the replay.
+  RESULTS = 20,
   GRACE = 20,
   // Long enough to switch apps and send a friend the room code.
   LOBBY_GRACE = 120;
@@ -137,6 +137,7 @@ export class Room {
     if (hard) this.remove(m);
     this.appoint();
     if (!this.online().length) this.emptySince = now;
+    this.hurry();
     this.tally();
     this.sync();
   }
@@ -218,7 +219,8 @@ export class Room {
   }
   start() {
     if (this.phase !== "lobby") return "The match already started.";
-    this.playlist = this.draw();
+    this.playlist = this.encore ?? this.draw();
+    this.encore = null;
     this.fill();
     this.seats = this.members.length;
     for (const m of this.members) {
@@ -601,11 +603,12 @@ export class Room {
       score: m.score,
     }));
     this.phase = "results";
+    for (const m of this.members) m.seen = false;
     const final = this.round >= this.playlist.length,
       ahead = (v) => (v[0] === v[1] ? -1 : +(v[1] > v[0])),
       best = ahead(round),
       top = Math.max(...rank.map((m) => m.score));
-    this.wait = solo ? Infinity : (final ? FINAL : RESULTS) * TICK;
+    this.wait = solo ? Infinity : RESULTS * TICK;
     this.last = {
       table,
       final,
@@ -661,6 +664,20 @@ export class Room {
     if (this.challenge) this.hooks.daily?.(m, this.challenge.date, time);
     else this.hooks.practice?.(m);
   }
+  // The replay is over for this player and the table is up. The last one to get
+  // there starts the countdown.
+  seen(m) {
+    if (this.phase !== "results" || this.solo || m.seen) return;
+    m.seen = true;
+    this.hurry();
+  }
+  hurry() {
+    const here = this.online();
+    if (this.phase !== "results" || !here.length || here.some((m) => !m.seen))
+      return;
+    this.wait = Math.min(this.wait, LOOK * TICK);
+    this.emit(null, "wait", { left: this.wait / TICK });
+  }
   // What everyone can vote for after the last round.
   ballot() {
     const { mode, weather } = this.settings,
@@ -706,22 +723,35 @@ export class Room {
     if (this.round < this.playlist.length) return this.nextRound();
     const count = this.count(),
       most = Math.max(...count);
-    if (!most || !this.online().length) return this.toLobby();
-    const pick =
-      this.last.vote[any(count.flatMap((n, i) => (n === most ? [i] : [])))];
+    // Nobody chose: on to another course, or another show. But a room where
+    // nobody plays any more goes back to the lobby.
+    if (!this.online().some((m) => most || m.moved)) return this.toLobby();
+    const list = most
+        ? count.flatMap((n, i) => (n === most ? [i] : []))
+        : this.settings.mode === "show"
+          ? [0]
+          : [1, 2],
+      pick = this.last.vote[any(list)];
     this.clear();
     if (pick.id === "show") this.settings.mode = "show";
     else Object.assign(this.settings, { mode: "single", map: pick.id });
     this.outlook = pick.weather;
     this.start();
   }
-  // Rooms for one can start over at any moment.
+  // Whoever plays alone, with or without bots, can start over at any moment: the
+  // same courses in the same weather.
   restart() {
-    if (!this.solo) return false;
-    this.settle();
+    if (this.phase === "lobby" || this.humans().length !== 1) return false;
+    const { playlist, weather } = this;
+    if (this.solo) this.settle();
     this.clear();
+    if (!this.solo) {
+      this.encore = playlist;
+      if (playlist.length === 1) this.outlook = weather;
+    }
     this.again = true;
     this.start();
+    this.again = false;
     return true;
   }
   clear() {

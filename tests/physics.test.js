@@ -193,3 +193,47 @@ test("nobody hangs on the post beside an open door", () => {
     }
   }
 });
+
+test("a jump or a dive through an open doorway never stops short", () => {
+  for (const seed of [1, 2]) {
+    const course = buildCourse("splinter", seed),
+      world = new World(course);
+    for (const door of course.parts.filter((q) => q.door && q.pass)) {
+      world.touched.clear();
+      world.touch(door, 0);
+      for (let off = -1.1; off <= 1.11; off += 0.2)
+        for (const angle of [-0.5, 0, 0.5])
+          for (const [jump, dive] of [
+            [0, 6],
+            [0, 14],
+            [0, 22],
+            [2, 0],
+            [10, 0],
+            [18, 0],
+            [2, 10],
+            [10, 18],
+            [14, 22],
+          ]) {
+            const p = newPlayer(course, 0),
+              z = door.p[2];
+            p.x = door.p[0] + off - Math.sin(angle) * 2.5;
+            p.z = z + 2.5;
+            if (Math.abs(p.x) > 6) continue;
+            const x = Math.sin(angle),
+              run = -Math.cos(angle);
+            let t = 1;
+            for (; t < 60 && p.z > z - 0.7; t++)
+              step(
+                world,
+                p,
+                { x, z: run, jump: t === jump, dive: t === dive },
+                t,
+              );
+            assert.ok(
+              t < 60 && !p.stun,
+              `seed ${seed}, off ${off.toFixed(1)}, angle ${angle}, jump ${jump}, dive ${dive}`,
+            );
+          }
+    }
+  }
+});

@@ -335,6 +335,7 @@ const favourites = () =>
     ]),
   );
 const retry = () => net.request("again");
+app.rematch = retry;
 
 // After a round: the funniest fall, then the table or the podium.
 function wrapUp(r) {
@@ -390,12 +391,14 @@ function celebrate(r) {
       }))
       .filter((w) => w.person);
     raised.then((ok) => {
-      if (!ok || app.results !== r || app.act !== "table") return;
+      if (app.results !== r) return;
+      net.socket.emit("seen");
+      if (!ok || app.act !== "table") return;
       podium.show(rows, { fx, audio });
       app.act = "podium";
     });
     audio.play("fanfare", 0.7);
-  }
+  } else net.socket.emit("seen");
   showResults(r, {
     share: () => share(r),
     again: retry,
@@ -643,6 +646,11 @@ S.on("shove", (d) => {
 S.on("emote", ({ id, e }) => people.get(id)?.play(e));
 S.on("chat", said);
 S.on("votes", onVotes);
+S.on(
+  "wait",
+  ({ left }) =>
+    app.results && (app.results.until = performance.now() + left * 1000),
+);
 S.on("gain", onGain);
 S.on("ranked", onRanked);
 S.on("results", (r) => {

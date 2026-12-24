@@ -689,7 +689,8 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
   }
 }
 // Which way round a door post: into an open doorway if there is one next to it,
-// otherwise the way they were going, or the shorter one.
+// otherwise the way they were going, or the shorter one. 2 instead of 1 means
+// that the way is open.
 function aside(world, part, p, tick) {
   const [left, right] = part.jamb,
     open = (id) =>
@@ -698,10 +699,12 @@ function aside(world, part, p, tick) {
       world.touchedAt(id, tick) !== undefined,
     a = open(left),
     b = open(right);
-  if (a !== b) return a ? -1 : 1;
+  if (a !== b) return a ? -2 : 2;
   if (left === undefined) return 1;
   if (right === undefined) return -1;
-  return (Math.abs(p.vx) > 1 ? p.vx : p.x - part.p[0]) < 0 ? -1 : 1;
+  return (
+    ((Math.abs(p.vx) > 1 ? p.vx : p.x - part.p[0]) < 0 ? -1 : 1) * (a ? 2 : 1)
+  );
 }
 function resolve(world, p, tick, dt, dry, probe) {
   const list = world.around(p.x, p.z);
@@ -782,6 +785,15 @@ function resolve(world, p, tick, dt, dry, probe) {
         if (part.motion?.k === "tile" && part.motion.at === undefined && !dry)
           world.onTouch?.(part, p);
       } else if (!probe) {
+        // Beside an open doorway a post only turns people aside: they keep their
+        // speed, dive or not, even when they lean on its far corner.
+        const side =
+          part.jamb && Math.abs(n[2]) > 0.2 && aside(world, part, p, tick);
+        if (Math.abs(side) === 2 && p.vz * n[2] < 0 && p.vx * side > -10) {
+          p.z += (n[2] < 0 ? -1 : 1) * depth;
+          p.vx = side * 2;
+          continue;
+        }
         p.x += n[0] * depth;
         p.y += n[1] * depth;
         p.z += n[2] * depth;
@@ -803,8 +815,8 @@ function resolve(world, p, tick, dt, dry, probe) {
         }
         // Nobody hangs on a door post: whoever leans on it slips past.
         const slips =
-          part.jamb && k === 0 && vn < 0 && Math.abs(n[2]) > 0.5
-            ? aside(world, part, p, tick)
+          vn < 0 && k === 0 && Math.abs(n[2]) > 0.5 && Math.abs(side) === 1
+            ? side
             : 0;
         if (vn < 0) {
           p.vx -= vn * n[0];

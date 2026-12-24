@@ -35,7 +35,13 @@ try {
     return page;
   };
   const on = (page, screen) =>
-    page.waitForFunction((s) => window.__hl?.screen === s, screen);
+    // The menu can only be used once the title is out of the way.
+    page.waitForFunction(
+      (s) =>
+        window.__hl?.screen === s &&
+        (s !== "home" || document.querySelector("#cover").className === "off"),
+      screen,
+    );
   const small = { viewport: { width: 480, height: 270 } };
 
   const host = await open("Host", small);

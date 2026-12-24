@@ -276,9 +276,11 @@ class Builder {
       panels = [];
     for (let i = 0; i <= count; i++)
       posts.push(
-        this.box(-w / 2 + i * gate, this.y + 1.7, z, 0.34, 3.4, 0.5, "post"),
+        this.box(-w / 2 + i * gate, this.y + 2.1, z, 0.34, 4.2, 0.5, "post"),
       );
-    this.box(0, this.y + 3.1, z, w, 0.7, 0.4, "beam");
+    // High enough for a jump and a dive: a head that catches on the beam would
+    // stop its owner dead in an open doorway.
+    this.box(0, this.y + 3.95, z, w, 0.7, 0.4, "beam");
     for (let i = 0; i < count; i++) {
       const x = -w / 2 + (i + 0.5) * gate,
         ok = order.indexOf(i) < real;

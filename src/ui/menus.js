@@ -256,7 +256,13 @@ export function help() {
 }
 
 export function settings() {
-  const { audio, input, lobby } = app;
+  const { audio, input, lobby } = app,
+    // Only bots around: nobody else minds starting over.
+    rematch =
+      app.screen === "play" &&
+      lobby &&
+      !["practice", "daily"].includes(lobby.settings.mode) &&
+      lobby.members.filter((m) => !m.bot).length === 1;
   modal(`<h2>Settings</h2><label>Graphics</label><div class="seg">${ORDER.map((q) => `<button data-q="${q}" class="${q === app.quality ? "on" : ""}">${q}</button>`).join("")}</div><p>Resolution adapts on its own to hold 60 fps.</p>
   ${[
     ["music", "Music", audio.vol.music, 1],
@@ -268,7 +274,7 @@ export function settings() {
         `<label for="r-${k}">${n}</label><input type="range" id="r-${k}" min="${k === "sens" ? 0.2 : 0}" max="${m}" step=".05" value="${v}">`,
     )
     .join("")}
-  <div class="phone">${phoneButtons()}</div><label class="check"><input type="checkbox" id="mute" ${store("mute") === "1" ? "checked" : ""}> Hide other players' chat</label><label class="check"><input type="checkbox" id="fps" ${store("fps") === "1" ? "checked" : ""}> Show frame rate</label>${lobby ? '<button id="quit">Leave match</button>' : ""}`);
+  <div class="phone">${phoneButtons()}</div><label class="check"><input type="checkbox" id="mute" ${store("mute") === "1" ? "checked" : ""}> Hide other players' chat</label><label class="check"><input type="checkbox" id="fps" ${store("fps") === "1" ? "checked" : ""}> Show frame rate</label>${rematch ? '<button id="rematch">Rematch</button>' : ""}${lobby ? '<button id="quit">Leave match</button>' : ""}`);
   $$("[data-q]").forEach(
     (b) =>
       (b.onclick = () => (store("quality", b.dataset.q), location.reload())),
@@ -285,5 +291,11 @@ export function settings() {
     document.body.classList.toggle("fps", e.target.checked)
   );
   bindPhone($("#modal"));
+  if (rematch)
+    $("#rematch").onclick = async () => {
+      closeModal();
+      if (!(await app.rematch()).ok)
+        toast("No rematch just now. Try again in a second.");
+    };
   if (lobby) $("#quit").onclick = app.leave;
 }

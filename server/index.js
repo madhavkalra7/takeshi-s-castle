@@ -404,6 +404,7 @@ io.on("connection", (socket) => {
   });
   // After a match: vote for the next one, or (host) go back to the lobby.
   on("vote", (d, reply, room, m) => reply({ ok: !!room?.vote(m, d?.i) }));
+  on("seen", (_d, _r, room, m) => room?.seen(m));
   on("lobby", (_d, reply, room, m) => {
     if (!room || room.host !== m.id || !room.last?.final || room.solo)
       return reply({ error: "Only the host can do that." });

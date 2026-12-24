@@ -63,7 +63,7 @@ test("tug of war draws two sides and always ends with one of them wet", () => {
       if (m.team !== side) assert.ok(m.p.out || m.p.down > 0, "still dry");
   }
 });
-test("after a match the vote picks the next one; without votes it is the lobby", () => {
+test("after a match the vote picks the next one; without players it is the lobby", () => {
   const { room, events, last } = make(),
     a = room.join("A", 1, "s1"),
     b = room.join("B", 2, "s2");
@@ -88,6 +88,48 @@ test("after a match the vote picks the next one; without votes it is the lobby",
   play(room, () => room.phase === "lobby");
   assert.ok(last("tolobby"));
   assert.deepEqual(room.members, [a, b]);
+});
+test("the next match starts five seconds after everyone sees the table", () => {
+  const { room, last } = make(),
+    a = room.join("A", 1, "s1"),
+    b = room.join("B", 2, "s2");
+  room.configure({ map: "splinter", bots: 3 });
+  room.start();
+  a.moved = true;
+  play(room, () => room.phase === "results");
+  const { vote } = last("results");
+  room.seen(a);
+  assert.equal(last("wait"), undefined, "B still watches the replay");
+  room.seen(b);
+  assert.equal(last("wait").left, 5);
+  for (let i = 1; i < 5 * TICK; i++) room.advance();
+  assert.equal(room.phase, "results");
+  room.advance();
+  // Nobody voted, but somebody plays: on to another course.
+  assert.equal(room.phase, "play");
+  assert.ok([vote[1].id, vote[2].id].includes(room.course.id));
+});
+test("rematch: the same match again, for one player among bots", () => {
+  const { room, last } = make(),
+    a = room.join("A", 1, "s1");
+  assert.equal(room.restart(), false, "nothing to repeat yet");
+  room.configure({ mode: "show", bots: 4 });
+  room.start();
+  const { playlist } = room;
+  play(room, () => room.round === 2 && room.phase === "play");
+  assert.ok(room.restart());
+  assert.deepEqual([room.round, room.playlist], [1, playlist]);
+  assert.equal(a.score, 0);
+  assert.equal(room.members.length, 5);
+  assert.equal(last("round").course, playlist[0]);
+  room.clear();
+  room.configure({ mode: "single", map: "random", weather: "storm" });
+  room.start();
+  const { id } = room.course;
+  assert.ok(room.restart());
+  assert.deepEqual([room.course.id, room.weather], [id, "storm"]);
+  room.join("B", 2, "s2");
+  assert.equal(room.restart(), false, "not over somebody else's head");
 });
 test("warm-up: one player, one volunteer, one reward, any number of tries", () => {
   const paid = [],

@@ -44,7 +44,14 @@ try {
     return page;
   };
   const on = (page, screen) =>
-      page.waitForFunction((s) => window.__hl?.app.screen === s, screen),
+      // The menu can only be used once the title is out of the way.
+      page.waitForFunction(
+        (s) =>
+          window.__hl?.app.screen === s &&
+          (s !== "home" ||
+            document.querySelector("#cover").className === "off"),
+        screen,
+      ),
     says = (page, where, text) =>
       page.waitForFunction(
         ([w, t]) => document.querySelector(w)?.textContent.includes(t),
@@ -231,6 +238,17 @@ try {
       __hl.net.me?.rope &&
       [...__hl.people.values()].filter((p) => p.body && p.root.visible)
         .length === 12,
+  );
+  // Alone among bots, the settings offer the same match again.
+  const seed = await three.evaluate(() => __hl.app.round.seed);
+  await three.click("#menu");
+  await three.click("#rematch");
+  await three.waitForFunction(
+    (old) =>
+      __hl.app.screen === "play" &&
+      __hl.app.round.seed !== old &&
+      __hl.net.course.id === "tug",
+    seed,
   );
   assert.deepEqual(problems, []);
   console.log("features test passed");

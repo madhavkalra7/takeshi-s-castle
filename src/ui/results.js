@@ -152,7 +152,11 @@ export async function onRanked({ date, time, profile }) {
 export function updateWait(now) {
   const el = $("#wait");
   if (!el || !app.results?.until) return;
-  const left = Math.max(0, Math.ceil((app.results.until - now) / 1000));
+  // While somebody still watches the replay, the count stands at five.
+  const left = Math.max(
+    0,
+    Math.min(5, Math.ceil((app.results.until - now) / 1000)),
+  );
   if (el.textContent !== String(left)) el.textContent = left;
 }
 export const nameOf = (id) => esc(member(id)?.name || "Someone");
