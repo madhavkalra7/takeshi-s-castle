@@ -156,7 +156,7 @@ try {
   await says(two, "#feed", PHRASES[0]);
   // Coins are for those who play, not for those who watch.
   await one.keyboard.down("KeyW");
-  // Two seconds later: the table, both sides, a podium, and the vote.
+  // A few seconds later: the table, both sides, a podium, and the vote.
   for (const p of [one, two]) await p.waitForSelector(".results.final");
   await one.keyboard.up("KeyW");
   assert.equal(await one.locator(".results .rows tr").count(), 12);

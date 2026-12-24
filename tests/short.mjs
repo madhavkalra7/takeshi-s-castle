@@ -1,7 +1,7 @@
 // The real server, with rounds of a few seconds, for tests that need to see
 // one end.
 import { COURSES } from "../shared/courses.js";
-for (const c of COURSES) c.time = 2;
+for (const c of COURSES) c.time = 5;
 // A Google that believes everyone: the code it is given says who comes.
 Object.assign(process.env, {
   GOOGLE_CLIENT_ID: "test",
