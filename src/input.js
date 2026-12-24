@@ -6,6 +6,15 @@ export class Input {
     this.pitch = 0.3;
     this.active = false;
     this.sens = parseFloat(localStorage.getItem("hl-sens")) || 1;
+    this.flip = localStorage.getItem("hl-flip") === "1";
+    this.buzz = localStorage.getItem("hl-buzz") !== "0";
+    // The camera turns after the runner while nobody turns it by hand. Players
+    // with a mouse have it off unless they ask for it.
+    this.touch = matchMedia("(pointer: coarse)").matches;
+    const auto = localStorage.getItem("hl-auto");
+    this.auto = auto === null ? this.touch : auto === "1";
+    this.follow = true;
+    this.idle = 9;
     this.stick = { x: 0, y: 0 };
     this.jump = this.dive = false;
     // Football: buttons that are held, and those pressed since the last tick.
@@ -13,7 +22,6 @@ export class Input {
     this.held = { kick: false, burst: false };
     this.pass = this.lob = false;
     this.steer = null;
-    this.touch = matchMedia("(pointer: coarse)").matches;
     this.onShove = this.onEmote = this.onNext = () => {};
     addEventListener("keydown", (e) => {
       if (e.target.closest?.("input")) return;
@@ -27,6 +35,7 @@ export class Input {
       )
         e.preventDefault();
       if (e.repeat) return;
+      this.onPad = null;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.code === "Space") this.jump = true;
       if (e.code === "KeyQ") this.dive = true;
@@ -94,7 +103,36 @@ export class Input {
     canvas.addEventListener("touchend", end);
     canvas.addEventListener("touchcancel", end);
   }
+  // Turns after the runner, gently, and never when they come towards it.
+  steerCamera(dt, p) {
+    this.idle += dt;
+    const pad = this.onPad;
+    if (!(this.auto || pad) || !this.follow || this.football || !this.active)
+      return;
+    if (!p || p.stun > 0 || p.down > 0 || this.idle < 0.9) return;
+    const v = Math.hypot(p.vx, p.vz);
+    if (v < 2.5) return;
+    const d = Math.atan2(p.vx, p.vz) - this.yaw,
+      off = Math.atan2(Math.sin(d), Math.cos(d));
+    if (Math.abs(off) > 2) return;
+    this.yaw += off * (1 - Math.exp(-dt * 0.9 * Math.min(1, v / 6)));
+  }
+  // A knock you can feel: strength 0 to 1, in milliseconds.
+  rumble(k, ms) {
+    if (!this.buzz) return;
+    if (this.onPad)
+      this.onPad.vibrationActuator
+        ?.playEffect?.("dual-rumble", {
+          duration: ms,
+          strongMagnitude: k,
+          weakMagnitude: k * 0.6,
+        })
+        ?.catch?.(() => {});
+    else if (this.touch) navigator.vibrate?.(Math.round(ms * 0.2));
+  }
   look(dx, dy) {
+    if (dx || dy) this.idle = 0;
+    if (this.flip) dy = -dy;
     this.yaw -= dx * 0.0024 * this.sens;
     this.pitch = Math.max(
       -0.25,
@@ -109,29 +147,66 @@ export class Input {
     const move = (e) => {
       e.preventDefault();
       const t = e.targetTouches[0],
-        b = pad.getBoundingClientRect(),
-        r = b.width / 2;
-      let x = (t.clientX - b.left - r) / r,
-        y = (t.clientY - b.top - r) / r;
+        r = pad.offsetWidth / 2;
+      let x = (t.clientX - home.x) / r,
+        y = (t.clientY - home.y) / r;
       const l = Math.hypot(x, y);
-      if (l > 1) ((x /= l), (y /= l));
-      this.stick = { x, y };
+      if (l > 1) {
+        // The ring comes along with a thumb that drifts away.
+        if (l > 1.35) {
+          home.x += (x - (x / l) * 1.35) * r;
+          home.y += (y - (y / l) * 1.35) * r;
+          put();
+        }
+        x /= l;
+        y /= l;
+      }
+      // Nothing in the very middle, and full speed before the very edge.
+      const m = Math.min(1, l),
+        k = m < 0.14 ? 0 : Math.min(1, (m - 0.14) / 0.66) / m;
+      this.stick = { x: x * k, y: y * k };
       knob.style.transform = `translate(${x * r * 0.6}px,${y * r * 0.6}px)`;
     };
-    pad.addEventListener("touchstart", move, { passive: false });
-    pad.addEventListener("touchmove", move, { passive: false });
-    const up = () => (
-      (this.stick = { x: 0, y: 0 }),
-      (knob.style.transform = "")
-    );
-    pad.addEventListener("touchend", up);
-    pad.addEventListener("touchcancel", up);
+    // The stick stands wherever the thumb lands in its corner of the screen.
+    const home = { x: 0, y: 0 },
+      put = () => {
+        pad.style.translate = "none";
+        const b = pad.getBoundingClientRect();
+        pad.style.translate = `${home.x - b.left - b.width / 2}px ${home.y - b.top - b.height / 2}px`;
+      },
+      zone = root.querySelector(".reach"),
+      down = (e) => {
+        const t = e.targetTouches[0];
+        home.x = t.clientX;
+        home.y = t.clientY;
+        put();
+        pad.classList.add("held");
+        move(e);
+      },
+      up = (e) => {
+        if (e.targetTouches.length) return;
+        this.stick = { x: 0, y: 0 };
+        knob.style.transform = "";
+        pad.style.translate = "";
+        pad.classList.remove("held");
+      };
+    for (const el of [zone, pad]) {
+      if (!el) continue;
+      el.addEventListener("touchstart", down, { passive: false });
+      el.addEventListener("touchmove", move, { passive: false });
+      el.addEventListener("touchend", up);
+      el.addEventListener("touchcancel", up);
+    }
     const hit = (s, fn) =>
       root
         .querySelector(s)
-        ?.addEventListener("touchstart", (e) => (e.preventDefault(), fn()), {
-          passive: false,
-        });
+        ?.addEventListener(
+          "touchstart",
+          (e) => (e.preventDefault(), this.rumble(0.2, 50), fn()),
+          {
+            passive: false,
+          },
+        );
     const hold = (s, k) => {
       const b = root.querySelector(s),
         set = (on) => ((this.held[k] = on), b.classList.toggle("held", on));
@@ -155,13 +230,22 @@ export class Input {
       s = on("KeyD", "ArrowRight") - on("KeyA", "ArrowLeft") + this.stick.x,
       jump = this.jump,
       dive = this.dive;
-    const g = navigator.getGamepads?.()[0];
+    const g = [...(navigator.getGamepads?.() || [])].find((x) => x?.connected);
     if (g) {
-      const dz = (v) => (Math.abs(v) > 0.18 ? v : 0),
+      // One round dead zone for both axes, so that slow turns stay smooth.
+      const stick = (x = 0, y = 0, curve = 1) => {
+          const l = Math.hypot(x, y);
+          if (l < 0.16) return [0, 0];
+          const m = Math.min(1, (l - 0.16) / 0.78) ** curve / l;
+          return [x * m, y * m];
+        },
+        [lx, ly] = stick(g.axes[0], g.axes[1]),
+        [rx, ry] = stick(g.axes[2], g.axes[3], 1.7),
         b = (i) => g.buttons[i]?.pressed;
-      f -= dz(g.axes[1]);
-      s += dz(g.axes[0]);
-      this.look(dz(g.axes[2]) * 13, dz(g.axes[3]) * 9);
+      f -= ly;
+      s += lx;
+      this.look(rx * 17, ry * 12);
+      if (lx || ly || g.buttons.some((x) => x.pressed)) this.onPad = g;
       if (b(0) && !this.g0) jump = true;
       if (b(1) && !this.g1) dive = true;
       if (b(2) && !this.g2) this.onShove();

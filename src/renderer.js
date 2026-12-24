@@ -7,8 +7,8 @@ THREE.ShaderChunk.tonemapping_pars_fragment =
     `vec3 CustomToneMapping( vec3 color ) {
       vec3 c = ACESFilmicToneMapping( color );
       float l = dot( c, vec3( .2126, .7152, .0722 ) );
-      c = max( mix( vec3( l ), c, 1.16 ), 0. );
-      c = mix( c, c * c * ( 3. - 2. * c ), .28 );
+      c = max( mix( vec3( l ), c, 1.12 ), 0. );
+      c = mix( c, c * c * ( 3. - 2. * c ), .2 );
       return c * mix( vec3( .97, 1., 1.05 ), vec3( 1.03, 1.005, .96 ), smoothstep( 0., .6, l ) );
     }`,
   );

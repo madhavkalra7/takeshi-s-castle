@@ -5,7 +5,8 @@
   overflow: hidden;
 }
 /* In this round there is one thing to do, so the other controls make way. */
-body:has(.tugview) :is(.stick, .keys, .t-dive, .t-shove, #track, #place),
+body:has(.tugview)
+  :is(.stick, .reach, .keys, .t-dive, .t-shove, #track, #place),
 body:has(.tugview:not(.on)) .t-jump {
   visibility: hidden;
 }

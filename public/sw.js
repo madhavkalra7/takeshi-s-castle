@@ -3,7 +3,7 @@
 // server: nothing here touches /socket.io or /health.
 const PAGE = "hl-page-1",
   CODE = "hl-code-1",
-  GAME = "hl-game-1";
+  GAME = "hl-game-2";
 const good = (r) => r && r.status === 200 && r.type === "basic";
 const put = async (name, key, res) => {
   try {

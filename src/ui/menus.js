@@ -280,6 +280,16 @@ export function settings() {
         `<label for="r-${k}">${n}</label><input type="range" id="r-${k}" min="${k === "sens" ? 0.2 : 0}" max="${m}" step=".05" value="${v}">`,
     )
     .join("")}
+  ${[
+    ["auto", "Camera turns with me", input.auto],
+    ["flip", "Turn up and down the other way", input.flip],
+    ...(input.touch || input.onPad ? [["buzz", "Vibration", input.buzz]] : []),
+  ]
+    .map(
+      ([k, n, on]) =>
+        `<label class="check"><input type="checkbox" id="${k}" ${on ? "checked" : ""}> ${n}</label>`,
+    )
+    .join("")}
   <div class="phone">${phoneButtons()}</div><label class="check"><input type="checkbox" id="mute" ${store("mute") === "1" ? "checked" : ""}> Hide other players' chat</label><label class="check"><input type="checkbox" id="fps" ${store("fps") === "1" ? "checked" : ""}> Show frame rate</label>${rematch ? '<button id="rematch">Rematch</button>' : ""}${lobby ? '<button id="quit">Leave match</button>' : ""}`);
   $$("[data-q]").forEach(
     (b) =>
@@ -291,6 +301,12 @@ export function settings() {
     (input.sens = +e.target.value),
     store("sens", input.sens)
   );
+  for (const k of ["auto", "flip", "buzz"])
+    if ($("#" + k))
+      $("#" + k).onchange = (e) => (
+        (input[k] = e.target.checked),
+        store(k, e.target.checked ? "1" : "0")
+      );
   $("#mute").onchange = (e) => store("mute", e.target.checked ? "1" : "0");
   $("#fps").onchange = (e) => (
     store("fps", e.target.checked ? "1" : "0"),

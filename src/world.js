@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { environment, texture } from "./assets.js";
 import { rng } from "../shared/courses.js";
+import { bunting } from "./bunting.js";
 
 const SKY = {
   lakeside: {
@@ -40,6 +41,23 @@ const SKY = {
     exposure: 1,
     az: 0.6,
   },
+};
+// The same four skies in other light: what makes one lake feel like many. Only
+// in clear weather.
+const MOOD = {
+  logdrive: { sun: 0xffe2b0, fog: 0xc9d8cf },
+  barrels: { water: 0x0d6670, fog: 0xc4e4e6, sun: 0xfff3d6, power: 4.8 },
+  broadside: { fog: 0xb9c4cc, sun: 0xfff0dc, power: 3.2 },
+  wrecking: { sun: 0xffdca6, fog: 0xd9c7a6, power: 3.6, near: 28, far: 360 },
+  slick: { sun: 0xffc089, fog: 0xe6bc98, power: 4.2, exposure: 1.12 },
+  springs: { water: 0x14607c, fog: 0xc2dcef, power: 4.8 },
+  punch: { sun: 0xf3ecff, fog: 0xc9c6dc, power: 3.2 },
+  fallthrough: { sun: 0xffe3dc, fog: 0xdfc9d9, near: 30, far: 380 },
+  crossfire: { sun: 0xffd9a8, fog: 0xcdbfac, power: 3.4, near: 22, far: 300 },
+  eggrun: { sun: 0xffedc0, fog: 0xd6e2c2, water: 0x1a5a58 },
+  hightide: { water: 0x0f5663, fog: 0xb4d6e2, power: 4.2, exposure: 1.1 },
+  tug: { sun: 0xffe4c4, fog: 0xc8ccd0, power: 3.2 },
+  longhaul: { sun: 0xffd49c, fog: 0xe4cda8, power: 4.4, exposure: 1.1 },
 };
 // Rain, night and storm bring their own sky and light to any course. `bank` is
 // the shore mirrored in the lake; `trees` and `crowd` tint what is unlit.
@@ -523,8 +541,11 @@ export class Environment {
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.envs = new Map();
   }
-  async sky(base, tier, az, kind = "clear") {
-    const cfg = { ...SKY[base], ...WEATHER[kind] },
+  async sky(base, tier, az, kind = "clear", id = "") {
+    const cfg = {
+        ...SKY[base],
+        ...(kind === "clear" ? MOOD[id] : WEATHER[kind]),
+      },
       name = cfg.pano || base;
     if (az !== undefined) cfg.az = az;
     let e = this.envs.get(name);
@@ -583,7 +604,7 @@ export class Environment {
       ? cfg.env
       : (cfg.soft ?? cfg.env);
     this.scene.environmentRotation.set(0, turn, 0);
-    this.scene.fog = new THREE.Fog(cfg.fog, cfg.near || 70, cfg.far || 620);
+    this.scene.fog = new THREE.Fog(cfg.fog, cfg.near || 42, cfg.far || 440);
     this.dir.set(
       Math.sin(cfg.az) * Math.cos(el),
       Math.sin(el),
@@ -591,7 +612,7 @@ export class Environment {
     );
     this.sun.color.set(cfg.sun);
     this.sun.intensity = cfg.power;
-    this.sun.shadow.intensity = cfg.shade ?? 1;
+    this.sun.shadow.intensity = cfg.shade ?? 0.86;
     // Matte materials ignore the environment map, so give them sky light.
     if (cfg.sky) this.fill.color.set(cfg.sky);
     else this.fill.color.set(cfg.fog).lerp(new THREE.Color(0x9fc4ee), 0.45);
@@ -599,7 +620,10 @@ export class Environment {
     this.fill.intensity = cfg.sky
       ? cfg.fill
       : tier.pbr
-        ? 0
+        ? // A little light from the open sky, so that no shadow is a black hole.
+          kind === "clear"
+          ? 1
+          : 0
         : (cfg.fill ?? cfg.env * 2.6);
     this.renderer.toneMappingExposure = cfg.exposure;
     return cfg;
@@ -637,7 +661,7 @@ export class Environment {
       night: !!course.night,
     });
     const { kind, wet, night } = now;
-    const cfg = await this.sky(course.sky, tier, course.az, kind);
+    const cfg = await this.sky(course.sky, tier, course.az, kind, course.id);
     this.dispose();
     const g = (this.group = new THREE.Group()),
       T = { max: tier.tex };
@@ -741,7 +765,9 @@ export class Environment {
           kind === "clear"
             ? `vec2 cw=vW.xz*.009+vec2(uTime*.012,uTime*.005);
         float cloud=sin(cw.x*1.7+sin(cw.y*2.3))*sin(cw.y*1.9+sin(cw.x*1.3+1.));
-        c*=1.-.42*smoothstep(-.05,.55,cloud);`
+        c*=1.-.3*smoothstep(-.05,.55,cloud);
+        // Summer, not autumn.
+        c*=mix(vec3(1.12,1.27,.97),vec3(1.16),max(steep,shore));`
             : ""
         }${wet ? "c*=.7;" : ""}
         diffuseColor.rgb=c;`,
@@ -857,6 +883,8 @@ export class Environment {
           0.62,
         );
     }
+    const flags = bunting(course);
+    if (flags) g.add(flags);
     // The weather puts its masts beside the stands and umbrellas into them.
     this.stands = stands;
     this.fans = fans;

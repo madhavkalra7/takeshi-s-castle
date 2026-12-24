@@ -353,7 +353,10 @@ export class Person {
     // tackle they stagger, away from what hit them.
     if (s.stun && !this.hurt) this.hurt = s.speed > 7.5 ? 2 : 1;
     else if (!s.stun) this.hurt = 0;
-    if (this.hurt) this.lean = this.hurt === 2 ? 0 : s.back ? -1 : 1;
+    if (this.hurt) {
+      this.lean = this.hurt === 2 ? 0 : s.back ? -1 : 1;
+      this.heavy = this.hurt === 2;
+    }
     if (this.hurt === 2) this.spin += dt * 9.5;
     else
       this.spin = ease(
@@ -367,11 +370,17 @@ export class Person {
       (this.hurt === 2
         ? -this.spin
         : this.spin * -1 * Math.min(1, w.stun + 0.4)) +
-      this.lean * w.stun * 0.5 +
+      this.lean * w.stun * 0.3 +
       w.move * w.run * 0.05;
     this.tilt.rotation.x = pitch;
     // Rotate around the hips rather than the feet.
-    const h = 0.9 * Math.max(w.dive * 0.75, w.stun);
+    const h =
+      0.9 *
+      Math.max(
+        w.dive * 0.75,
+        // Whoever staggers keeps their feet on the floor.
+        this.heavy ? w.stun : 0,
+      );
     this.tilt.position.set(
       0,
       h * (1 - Math.cos(pitch)) - w.dive * 0.45,

@@ -867,6 +867,7 @@ dt {
 }
 /* One button is all a rope needs. */
 .tug .stick,
+.tug .reach,
 .tug .t-dive,
 .tug .t-shove {
   display: none;
@@ -1072,6 +1073,8 @@ dt {
 }
 /* No thumb controls while the title is up or when only watching. */
 #intro.on ~ .stick,
+#intro.on ~ .reach,
+#watch:not(:empty) ~ .reach,
 #intro.on ~ .pads,
 #watch:not(:empty) ~ .stick,
 #watch:not(:empty) ~ .pads {
@@ -1097,6 +1100,24 @@ kbd {
 }
 kbd:first-child {
   margin-left: 0;
+}
+/* The corner in which the stick follows the thumb. */
+.reach {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 42%;
+  height: 58%;
+  pointer-events: auto;
+  touch-action: none;
+}
+.stick.held {
+  background: rgba(13, 27, 30, 0.52);
+}
+.pads button:active,
+.pads button.held {
+  transform: scale(0.93);
+  filter: brightness(1.2);
 }
 .stick {
   position: absolute;
@@ -1416,6 +1437,12 @@ kbd:first-child {
 }
 #tags {
   position: fixed;
+  /* The corners fall off a little, like in a camera. */
+  background: radial-gradient(
+    ellipse at 50% 46%,
+    transparent 58%,
+    rgba(8, 18, 24, 0.26)
+  );
   inset: 0;
   pointer-events: none;
   overflow: hidden;

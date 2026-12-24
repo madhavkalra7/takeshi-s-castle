@@ -18,7 +18,11 @@ From [ambientCG](https://ambientcg.com): Grass005 (the football pitch).
 
 Trees and spectators are sprites rendered from Poly Haven and Rocketbox models.
 
-## Sound and music (CC0)
+## Music
+
+Written for this game: the score is `tools/music.py`. It is played by the instruments of FluidR3 GM, Copyright (c) 2000-2002, 2008 Frank Wen, released under the MIT licence.
+
+## Sound (CC0)
 
 The kick, the goal post, the net and the referee's whistle were synthesised for this game.
 

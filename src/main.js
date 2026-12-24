@@ -247,12 +247,6 @@ const stageWorld = {
   touched: new Map(),
 };
 
-const MUSIC = {
-  survival: "survival",
-  tug: "survival",
-  climb: "final",
-  football: "race",
-};
 function tidyUp() {
   app.results = null;
   app.act = null;
@@ -316,15 +310,16 @@ async function startRound(info) {
   renderer.compile(scene, camera);
   for (const p of people.values()) p.play(null);
   input.yaw = Math.PI;
-  input.pitch = 0.3;
+  input.pitch = 0.25;
+  input.follow = !course.arena;
   input.active = true;
   pwa.awake(true);
   input.jump = input.dive = false;
   watching = watchNext = 0;
   app.screen = "play";
-  audio.music(
-    course.id === "longhaul" ? "final" : MUSIC[course.type] || "race",
-  );
+  // Every course has a tune of its own.
+  audio.music(course.id);
+  audio.dunk(0);
   audio.crowd(0.55);
   if (first && !same) audio.play("horn", 0.5);
   hud(course, {
@@ -409,7 +404,9 @@ function celebrate(r) {
       podium.show(rows, { fx, audio });
       app.act = "podium";
     });
-    audio.play("fanfare", 0.7);
+    audio.play("fanfare", 0.55);
+    audio.duck(2.5, 0.2);
+    audio.music("podium");
   } else net.socket.emit("seen");
   showResults(r, {
     share: () => share(r),
@@ -446,6 +443,7 @@ async function toMenu(kind) {
   giveEggs(false);
   app.round = null;
   audio.music("menu");
+  audio.dunk(0);
   audio.crowd(0.18);
   app.screen = kind;
   if (kind === "home") home();
@@ -842,7 +840,7 @@ function drawPerson(per, st, pos, dt, id, tick) {
     const at = per.root.position;
     audio.any(
       ["step", "wood01", "wood02", "wood03"],
-      id === net.id ? 0.22 : 0.16,
+      id === net.id ? 0.12 : 0.05,
       0.9 + Math.random() * 0.3,
       at,
     );
@@ -894,7 +892,13 @@ function myEvents(ev, me, p) {
       ? (audio.play("spring", 0.9), fx.dust(p, 5, 0xffffff))
       : audio.any(["woosh1", "woosh2"], 0.35);
   if (ev & EV.DIVE) audio.play("woosh1", 0.8, 0.8);
-  if (ev & EV.LAND) (audio.play("thud", 0.4), fx.dust(p, 5));
+  if (ev & EV.LAND) {
+    audio.play("thud", 0.3);
+    fx.dust(p, 9);
+    cam.dip = -0.16;
+  }
+  if (me.dive > 0.35 && me.dive < 0.72) fx.dust(p, 1, 0xf2ece0);
+  audio.dunk(me.down > 0 ? 1 : 0);
   // Shoves and tackles arrive from the server, hazards from prediction.
   const struck = me.stun > 0.2 && !(wasStun > 0);
   wasStun = me.stun;
@@ -902,11 +906,14 @@ function myEvents(ev, me, p) {
     (audio.any(["slam01", "slam02", "slam03"], 1),
       audio.play("crowd_ooh", 0.6),
       (cam.shake = 0.5),
+      input.rumble(0.8, 260),
+      audio.duck(0.5, 0.6),
       (uHype.value = 1.2),
       fx.dust(p, 9));
   if (ev & EV.SPLASH)
     (audio.any(["splash1", "splash2"], 1),
-      audio.play("crowd_ooh", 0.45),
+      audio.play("crowd_ooh", 0.35),
+      input.rumble(0.5, 200),
       fx.splash(p.x, p.z, sea));
   if (ev & EV.EGG)
     (audio.play("crowd_ooh", 0.5),
@@ -999,6 +1006,7 @@ function kickabout(dt, tick, list) {
   );
 }
 function playFrame(dt) {
+  input.steerCamera(dt, net.me);
   const ev = net.update(dt, sample),
     me = net.me,
     tick = net.tick + net.acc;
@@ -1047,8 +1055,13 @@ function playFrame(dt) {
       const q = net.course.parts[id];
       if (q.door)
         (audio.play("slam03", 1, 1.1, { x: q.p[0], y: q.p[1], z: q.p[2] }),
-          fx.dust({ x: q.p[0], y: q.p[1] - 0.8, z: q.p[2] }, 12, 0xb79a72));
+          fx.dust({ x: q.p[0], y: q.p[1] - 0.8, z: q.p[2] }, 12, 0xb79a72),
+          // Splinters fly.
+          fx.burst({ x: q.p[0], y: q.p[1], z: q.p[2] }, 18, 0xa67c4e, 6.5));
     }
+  // The last twenty seconds.
+  const rest = (net.endAt - net.serverTick) / TICK;
+  audio.hurry(!alone() && !pulling() && net.tick > 0 && rest < 20 && rest > 0);
   if (pitch) return kickabout(dt, tick, pitch);
   if (net.serverTick < -3 * TICK && !app.results) return flyover();
   if (pulling()) {
@@ -1081,6 +1094,8 @@ function playFrame(dt) {
       : { x: 0, y: net.course.topY, z: 0 };
   chase(focus, dt);
 }
+const CALM = matchMedia("(prefers-reduced-motion: reduce)").matches,
+  clamp01 = (x) => Math.max(0, Math.min(1, x));
 const label = (el, text) => el.textContent !== text && (el.textContent = text);
 // Before the start: round an arena, or from the finish back to the line.
 function flyover() {
@@ -1130,7 +1145,18 @@ function chase(f, dt) {
     cam.t.z - cz * cp * dist + sx * 0.35,
   );
   cam.shake = Math.max(0, cam.shake - dt * 1.4);
-  const s = cam.shake * cam.shake * 0.5;
+  cam.dip = damp(cam.dip || 0, 0, 8, dt);
+  // A dive, a belt or a spring pulls the view open for a moment.
+  const me = net.me,
+    fast = me && !me.out ? Math.hypot(me.vx, me.vz, Math.max(0, me.vy)) : 0;
+  cam.rush = damp(cam.rush || 0, CALM ? 0 : clamp01((fast - 6.6) / 3), 6, dt);
+  const fov = (view.w < view.h ? 78 : 62) + 7 * cam.rush;
+  if (Math.abs(camera.fov - fov) > 0.02) {
+    camera.fov = fov;
+    camera.updateProjectionMatrix();
+  }
+  if (!CALM) camera.position.y += cam.dip;
+  const s = CALM ? 0 : cam.shake * cam.shake * 0.5;
   v.set(
     cam.t.x - cz * 0.35 + (Math.random() - 0.5) * s,
     cam.t.y + 1.35 + (Math.random() - 0.5) * s,

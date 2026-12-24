@@ -119,7 +119,7 @@
   opacity: 1;
 }
 /* During the replay nobody can do anything. */
-.football:has(.reel.on) :is(.keys, .stick, .pads) {
+.football:has(.reel.on) :is(.keys, .stick, .reach, .pads) {
   visibility: hidden;
 }
 .football #place {

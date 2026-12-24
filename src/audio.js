@@ -1,4 +1,10 @@
-// Recorded CC0 samples through a small mixer: music, crowd and positional SFX.
+// Recorded samples and our own music (tools/music.py) through a small mixer:
+// music, crowd and positional effects.
+import { LOOPS } from "./music.js";
+// The crowd is a backdrop. It must never cover the music.
+const CROWD = 0.42,
+  // More voices than this at once are only noise.
+  VOICES = 22;
 const SFX = [
   "applause",
   "bell",
@@ -69,7 +75,9 @@ export class Audio {
     if (!Ctx) return;
     const c = (this.ctx = new Ctx({ latencyHint: "interactive" })),
       comp = c.createDynamicsCompressor();
-    comp.threshold.value = -14;
+    comp.threshold.value = -12;
+    comp.ratio.value = 4;
+    comp.knee.value = 12;
     this.out = c.createGain();
     this.out.gain.value = this.held ? 0 : 1;
     comp.connect(this.out).connect(c.destination);
@@ -77,11 +85,23 @@ export class Audio {
     for (const k of ["music", "sfx"]) {
       this.bus[k] = c.createGain();
       this.bus[k].gain.value = this.vol[k];
-      this.bus[k].connect(comp);
     }
+    // Under water the music sounds from far away; for a big moment it steps back.
+    this.veil = c.createBiquadFilter();
+    this.veil.type = "lowpass";
+    this.veil.frequency.value = 20000;
+    this.space = c.createGain();
+    this.bus.music.connect(this.veil).connect(this.space).connect(comp);
+    this.bus.sfx.connect(comp);
+    this.voices = 0;
+    this.lately = new Map();
     this.crowdGain = c.createGain();
-    this.crowdGain.gain.value = this.level || 0;
-    this.crowdGain.connect(this.bus.sfx);
+    this.crowdGain.gain.value = (this.level || 0) * CROWD;
+    // Voices from across the water: the shrill part does not carry.
+    const far = c.createBiquadFilter();
+    far.type = "lowpass";
+    far.frequency.value = 2600;
+    this.crowdGain.connect(far).connect(this.bus.sfx);
     Promise.all(SFX.map((n) => this.load(n).catch(() => {}))).then(() => {
       this.loop("crowd_loop", this.crowdGain, 0.5);
       this.loop("water_loop", this.crowdGain, 0.35);
@@ -154,13 +174,43 @@ export class Audio {
   }
   crowd(level) {
     this.level = level;
-    this.crowdGain?.gain.setTargetAtTime(level, this.ctx.currentTime, 0.6);
+    this.crowdGain?.gain.setTargetAtTime(
+      level * CROWD,
+      this.ctx.currentTime,
+      0.9,
+    );
   }
   set(k, v) {
     this.vol[k] = v;
     localStorage.setItem("hl-" + k, v);
     if (this.bus)
       this.bus[k].gain.setTargetAtTime(v, this.ctx.currentTime, 0.05);
+  }
+  // Steps back for a moment, so that a fanfare or a banner can be heard.
+  duck(seconds = 1.2, to = 0.45) {
+    if (!this.space) return;
+    const g = this.space.gain,
+      t = this.ctx.currentTime;
+    g.cancelScheduledValues(t);
+    g.setTargetAtTime(to, t, 0.06);
+    g.setTargetAtTime(1, t + seconds, 0.45);
+  }
+  // k: 0 in the open, 1 under water.
+  dunk(k) {
+    if (this.under === k) return;
+    this.under = k;
+    this.veil?.frequency.setTargetAtTime(
+      k ? 480 : 20000,
+      this.ctx.currentTime,
+      k ? 0.05 : 0.25,
+    );
+  }
+  // The last seconds of a round push on.
+  hurry(on) {
+    const rate = on ? 1.06 : 1;
+    if (!this.track || this.track.rate === rate) return;
+    this.track.rate = rate;
+    this.track.s.playbackRate.setTargetAtTime(rate, this.ctx.currentTime, 0.4);
   }
   play(n, gain = 1, rate = 1, at = null, delay = 0) {
     const b = this.buffers[n];
@@ -171,7 +221,7 @@ export class Audio {
         dz = at.z - this.listener.z,
         d = Math.hypot(dx, dz, at.y - this.listener.y);
       gain *= 1 / (1 + (d / 7) ** 1.6);
-      if (gain < 0.012) return;
+      if (gain < 0.02) return;
       pan =
         d < 0.5
           ? 0
@@ -185,9 +235,18 @@ export class Audio {
               ),
             );
     }
+    if (!delay) {
+      // Twelve people landing at once are one thud, not twelve.
+      const t = this.ctx.currentTime;
+      if (t - (this.lately.get(n) ?? -1) < 0.05) return;
+      if (this.voices > VOICES && gain < 0.5) return;
+      this.lately.set(n, t);
+    }
     const s = this.ctx.createBufferSource(),
       g = this.ctx.createGain(),
       p = this.ctx.createStereoPanner();
+    this.voices++;
+    s.onended = () => this.voices--;
     s.buffer = b;
     s.playbackRate.value = rate * (0.95 + Math.random() * 0.1);
     g.gain.value = gain;
@@ -214,12 +273,15 @@ export class Audio {
       g = c.createGain();
     s.buffer = b;
     s.loop = true;
-    s.loopStart = 0.05;
-    s.loopEnd = b.duration - 0.05;
+    // The file holds a little more than one time round; any stretch of exactly
+    // this length closes without a seam.
+    const long = LOOPS[name] || b.duration - 0.1;
+    s.loopStart = 0.1;
+    s.loopEnd = 0.1 + long;
     g.gain.value = 0;
-    g.gain.setTargetAtTime(0.8, t, 0.5);
+    g.gain.setTargetAtTime(1, t, 0.5);
     s.connect(g).connect(this.bus.music);
-    s.start();
-    this.track = { s, g };
+    s.start(0, 0.1);
+    this.track = { s, g, rate: 1 };
   }
 }
