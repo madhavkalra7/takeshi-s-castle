@@ -1689,7 +1689,7 @@ export class CourseMesh {
     matrixOf(p.p, p.rot, M4);
     if (t === undefined || !p.pass) return;
     // Burst: the panel folds away from the runner and settles flat.
-    const a = Math.min(1, (tick - t) / 22),
+    const a = Math.min(1, (tick - t) / 14),
       k = 1 - (1 - a) ** 3,
       h = p.s[1];
     E.set(-k * 1.53, 0, 0, "YXZ");

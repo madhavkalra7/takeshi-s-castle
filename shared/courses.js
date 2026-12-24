@@ -138,7 +138,7 @@ export const COURSES = [
     name: "Lake Football",
     type: "football",
     sky: "lakeside",
-    time: 120,
+    time: 150,
     blurb: "Two teams, two goals, no referee. Tackles are head first.",
   },
   {

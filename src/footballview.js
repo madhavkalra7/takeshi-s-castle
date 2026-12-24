@@ -275,7 +275,7 @@ export class FootballView {
         const run = hypot(o.st.vx, o.st.vz);
         if (!T.hands && run > 1.5) {
           const k =
-            0.13 * abs(sin((o.person?.phase ?? 0) * PI * 2)) * min(1, run / 6);
+            0.13 * abs(sin((o.person?.phase ?? 0) * PI * 2)) * min(1, run / 5);
           this.at.x += sin(o.person?.yaw ?? o.st.yaw) * k;
           this.at.z += cos(o.person?.yaw ?? o.st.yaw) * k;
         }
@@ -288,7 +288,7 @@ export class FootballView {
         if (
           !T.stop &&
           T.b.y < 1 &&
-          hypot(T.b.vx, T.b.vz) < 14 &&
+          hypot(T.b.vx, T.b.vz) < 11 &&
           now - (this.guess?.tick ?? s.hitAt) > 18 &&
           bodies.some((o) => hypot(o.x - T.b.x, o.z - T.b.z) < 0.5)
         )
@@ -462,7 +462,7 @@ export class FootballView {
       V.set(dz / d, 0, -dx / d);
       o.quaternion.premultiply(Q.setFromAxisAngle(V, d / RADIUS));
     }
-    const fast = speed > 15 && !this.calm;
+    const fast = speed > 13 && !this.calm;
     for (let i = this.trail.length - 1; i >= 0; i--) {
       const t = this.trail[i];
       if (i) t.position.copy(this.trail[i - 1].position);

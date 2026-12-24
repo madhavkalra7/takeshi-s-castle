@@ -1,8 +1,9 @@
 // How bots play football: a keeper, one or two on the ball, the rest in shape.
-import { TICK } from "../shared/sim.js";
+import { RUN, TICK } from "../shared/sim.js";
 import {
   BOX,
   GOAL,
+  JOG,
   LONG,
   PHASE,
   WIDE,
@@ -13,6 +14,8 @@ import {
   toward,
 } from "../shared/football.js";
 
+// How fast somebody gets to a ball, sprinting part of the way.
+const STRIDE = RUN * JOG * 1.05;
 const { abs, sign, min, max, hypot, floor } = Math,
   clamp = (v, a, b) => max(a, min(b, v));
 // pace: share of full speed; think: seconds between ideas; react: seconds a
@@ -75,7 +78,7 @@ function hunt(game, t) {
         .map((p) => ({
           p,
           bot: game.bots.has(p.slot),
-          to: meet(p, path, 6.2),
+          to: meet(p, path, STRIDE),
         }))
         .sort((a, b) => a.to[0] - b.to[0]),
     );
@@ -145,7 +148,7 @@ function keep(game, p, f, t, L, think) {
     };
   }
   // A ball on its way in: where does it cross the line, and when?
-  const quick = game.owner < 0 && b.vx * k > 5;
+  const quick = game.owner < 0 && b.vx * k > 4;
   if (quick) {
     if (f.shot !== game.kickedAt) {
       f.shot = game.kickedAt;
@@ -155,21 +158,21 @@ function keep(game, p, f, t, L, think) {
       const line = p.x * k + 0.2,
         s = (line - b.x * k) / (b.vx * k),
         z = b.z + b.vz * s;
-      if (s > 0 && s < 1.1 && abs(z) < GOAL.half + 0.9) {
+      if (s > 0 && s < 1.4 && abs(z) < GOAL.half + 0.9) {
         const dz = z - p.z;
-        if (abs(dz) > 0.75 && s < 0.42 && p.diveCd <= 0)
+        if (abs(dz) > 0.75 && s < 0.5 && p.diveCd <= 0)
           return { x: 0, z: sign(dz), dive: true };
         return go(p, p.x, z, 1, 0.08);
       }
     }
   }
   // A loose ball in the box is theirs when they get there first.
-  const [when, x, z] = meet(p, path, 6);
+  const [when, x, z] = meet(p, path, STRIDE);
   if (
     game.owner < 0 &&
     x * k > LONG - BOX.deep + 0.6 &&
     abs(z) < BOX.half - 0.4 &&
-    abs(b.vx) < 12
+    abs(b.vx) < 10
   ) {
     const rival = hunt(game, t)[1 - team][0];
     if (!rival || when < rival.to[0] + 0.1) return go(p, x, z, 1, 0.05);
@@ -235,7 +238,7 @@ function carry(game, p, f, t, L, think) {
     dist = hypot(gx - p.x, p.z),
     close = min(...field.map((q) => hypot(q.x - p.x, q.z - p.z)), 20);
   f.held = f.held || t;
-  if (think && t > f.held + 0.25 * TICK) {
+  if (think && t > f.held + 0.45 * TICK) {
     // A narrow angle is no chance at all.
     const open = abs(gx - p.x) > 1.6 || abs(p.z) < GOAL.half,
       keeper = game.at(guard),
@@ -324,7 +327,7 @@ function run(game, p, f, t, L, think) {
         const ahead =
           d < 2.3 &&
           d > 0.9 &&
-          ((b.x - p.x) * p.vx + (b.z - p.z) * p.vz) / (d * 6) > 0.75;
+          ((b.x - p.x) * p.vx + (b.z - p.z) * p.vz) / (d * 5) > 0.75;
         if (
           think &&
           ahead &&

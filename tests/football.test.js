@@ -153,9 +153,33 @@ test("holding the button charges a shot; sprinting costs breath", () => {
   p.ball = 0;
   const run = { x: 1, z: 0, burst: true };
   footwork(p, run);
-  assert.ok(p.pace > 1.2);
+  const sprint = p.pace;
   for (let t = 0; t < 4 * TICK; t++) footwork(p, run);
-  assert.ok(p.pace <= 1, "sprinted for ever");
+  assert.ok(p.pace < sprint * 0.85, "sprinted for ever");
+});
+test("football is played at a pace people can follow", () => {
+  const m = match(line(6, 6), { seed: 4 });
+  let fast = 0,
+    changes = 0,
+    last = -1,
+    play = 0;
+  for (let i = 0; i < 90 * TICK; i++) {
+    m.tick();
+    if (m.game.phase !== PHASE.PLAY) continue;
+    play++;
+    if (m.game.owner >= 0 && m.game.owner !== last) {
+      changes++;
+      last = m.game.owner;
+    }
+    for (const p of m.players)
+      if (p.ground && !p.dive && !p.stun)
+        fast = Math.max(fast, Math.hypot(p.vx, p.vz));
+  }
+  // Bumping into somebody adds a little to a sprint.
+  assert.ok(fast < 7.5, `somebody ran at ${fast} m/s`);
+  assert.ok(play / TICK / changes > 1.2, "the ball never stays with anybody");
+  const top = shotOf({ slot: 0, x: 8, z: 0, yaw: Math.PI / 2 }, idle, 1);
+  assert.ok(Math.hypot(top.vx, top.vz) <= 20.01);
 });
 test("a person can take the ball from the kick-off to a goal", () => {
   const m = match([0, 1, 2, 6, 7], {

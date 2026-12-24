@@ -204,6 +204,7 @@ export class Person {
     this.time = Math.random() * 9;
     this.w = { move: 0, run: 0, air: 0, dive: 0, stun: 0, act: 0 };
     this.spin = 0;
+    this.hurt = this.lean = 0;
     this.act = this.last = null;
     blobMat ||= new THREE.MeshBasicMaterial({
       map: shadowTex(),
@@ -278,7 +279,7 @@ export class Person {
     if (name && this.clips && (!this.clips[name] || !coming[this.sex]))
       if (DANCES.includes(name)) dances(this.sex, true);
   }
-  // s: {speed, air, vy, dive, stun, spinDir}
+  // s: {speed, air, vy, dive, stun, back}
   update(dt, s) {
     if (!this.bones) return;
     const C = this.clips,
@@ -348,7 +349,12 @@ export class Person {
         .normalize();
     this.bones[0].position.set(pos[0], pos[1], pos[2]);
     if (this.kickT > 0) this.swing(dt);
-    if (s.stun) this.spin += dt * 9.5;
+    // Only a real blow sends people head over heels. After a door, a shove or a
+    // tackle they stagger, away from what hit them.
+    if (s.stun && !this.hurt) this.hurt = s.speed > 7.5 ? 2 : 1;
+    else if (!s.stun) this.hurt = 0;
+    if (this.hurt) this.lean = this.hurt === 2 ? 0 : s.back ? -1 : 1;
+    if (this.hurt === 2) this.spin += dt * 9.5;
     else
       this.spin = ease(
         this.spin > Math.PI ? this.spin - Math.PI * 2 : this.spin,
@@ -358,7 +364,10 @@ export class Person {
       );
     const pitch =
       w.dive * 1.35 +
-      (s.stun ? -this.spin : this.spin * -1 * Math.min(1, w.stun + 0.4)) +
+      (this.hurt === 2
+        ? -this.spin
+        : this.spin * -1 * Math.min(1, w.stun + 0.4)) +
+      this.lean * w.stun * 0.5 +
       w.move * w.run * 0.05;
     this.tilt.rotation.x = pitch;
     // Rotate around the hips rather than the feet.

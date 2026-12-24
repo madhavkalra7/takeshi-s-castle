@@ -237,3 +237,30 @@ test("a jump or a dive through an open doorway never stops short", () => {
     }
   }
 });
+
+test("a closed door that gives lets people through wherever they hit it", () => {
+  let runs = 0,
+    slow = 0;
+  for (const seed of [1, 2, 3]) {
+    const course = buildCourse("splinter", seed),
+      world = new World(course);
+    let tick = 0;
+    world.onTouch = (q) => q.pass && world.touch(q, tick);
+    for (const door of course.parts.filter((q) => q.door && q.pass))
+      for (let off = -1.1; off <= 1.11; off += 0.05) {
+        world.touched.clear();
+        const p = newPlayer(course, 0),
+          z = door.p[2];
+        Object.assign(p, { x: door.p[0] + off, z: z + 2.5, vz: -6.3 });
+        let least = 9;
+        for (tick = 1; tick < 60 && p.z > z - 0.8; tick++) {
+          step(world, p, north, tick);
+          least = Math.min(least, -p.vz);
+        }
+        assert.ok(tick < 60 && !p.stun, `seed ${seed}, off ${off.toFixed(2)}`);
+        runs++;
+        if (least < 3) slow++;
+      }
+  }
+  assert.equal(slow, 0, `${slow} of ${runs} were stopped by a post`);
+});

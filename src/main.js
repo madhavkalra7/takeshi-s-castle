@@ -828,6 +828,7 @@ function drawPerson(per, st, pos, dt, id, tick) {
       vy: st.vy,
       dive: st.dive > 0,
       stun: st.stun > 0.05,
+      back: rx * Math.sin(st.yaw) + rz * Math.cos(st.yaw) < 0,
     });
     per.owed = 0;
   }

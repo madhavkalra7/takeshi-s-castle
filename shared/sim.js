@@ -10,6 +10,10 @@ export const RUN = 6.3,
   GRAVITY = 20,
   // Grip on rain-wet boards (46 when dry, 11 on grease).
   WET = 20,
+  // Footballers weigh something: they need a stride or two to get going, to
+  // stop and to turn. A dive after the ball is shorter than one on a course.
+  TURF = 22,
+  LUNGE = 7,
   // Landing faster than this breaks an egg: about a metre's drop from a jump.
   EGG_DROP = -9.8;
 const SPHERES = [RADIUS, 0.9, HEIGHT - RADIUS];
@@ -240,6 +244,13 @@ export class World {
     this.cells = new Map();
     this.grid = new Map();
     this.colliders = course.parts.filter((p) => !p.deco);
+    // Door posts, wall by wall, for `usher`.
+    this.walls = new Map();
+    for (const p of this.colliders)
+      if (p.jamb) {
+        if (!this.walls.has(p.p[2])) this.walls.set(p.p[2], []);
+        this.walls.get(p.p[2]).push(p);
+      }
     for (const part of this.colliders) {
       part.br = boundRadius(part);
       const [x, y, z] = part.p;
@@ -594,7 +605,9 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
         ? 11
         : course.wet
           ? WET
-          : 46
+          : course.type === "football"
+            ? TURF
+            : 46
       : il > 0.1
         ? 17
         : 4;
@@ -630,8 +643,9 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
   if (free && input.dive && p.diveCd <= 0) {
     const dx = il > 0.1 ? ix / Math.max(il, 1) : Math.sin(p.yaw),
       dz = il > 0.1 ? iz / Math.max(il, 1) : Math.cos(p.yaw);
-    p.vx = dx * 8.6 + bx;
-    p.vz = dz * 8.6 + bz;
+    const leap = course.type === "football" ? LUNGE : 8.6;
+    p.vx = dx * leap + bx;
+    p.vz = dz * leap + bz;
     p.vy = Math.max(p.vy, 3.4);
     p.dive = 0.75;
     p.diveCd = 1.5;
@@ -640,6 +654,7 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
     p.ev |= EV.DIVE;
     crack(p);
   }
+  if (world.walls.size && p.stun <= 0) usher(world, p, tick, dt);
   const was = p.ground > 0;
   p.vy -= GRAVITY * dt;
   if (p.vy < -24) p.vy = -24;
@@ -688,6 +703,43 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
       p.ev |= EV.CP;
     }
     if (p.z < course.finishZ) p.done = tick;
+  }
+}
+// Shoulders past a door post: whoever is about to run into one drifts into the
+// doorway on their side during the last strides, instead of being stopped by it
+// and thrown sideways. It treats every closed door alike, so it gives nothing
+// away about which of them are real.
+const USHER = 1.7;
+function usher(world, p, tick, dt) {
+  if (Math.abs(p.vz) < 2) return;
+  for (const [z, posts] of world.walls) {
+    const gap = (p.z - z) * -Math.sign(p.vz);
+    if (gap < -0.3 || gap > USHER) continue;
+    for (const post of posts) {
+      if (Math.abs(p.y - post.p[1]) > post.s[1] + 0.5) continue;
+      const dx = p.x - post.p[0],
+        room = post.s[0] + RADIUS + 0.03;
+      if (Math.abs(dx) >= room) continue;
+      // Until the front of the body is level with the post.
+      const left = Math.max(0.04, (gap - post.s[2] - RADIUS) / Math.abs(p.vz)),
+        way = aside(world, post, p, tick),
+        [, right] = post.jamb,
+        // Where they would pass the post if nobody helped.
+        own = dx + p.vx * left < 0 ? -1 : 1,
+        ends = post.jamb.includes(undefined),
+        // Into the open doorway while that is still within reach.
+        side = ends
+          ? right === undefined
+            ? -1
+            : 1
+          : Math.abs(way) === 2 && (room - dx * Math.sign(way)) / left < 10
+            ? Math.sign(way)
+            : own,
+        want = Math.min(5, (room - dx * side) / left);
+      if (p.vx * side < want)
+        p.vx += side * Math.min(want - p.vx * side, 75 * dt);
+      return;
+    }
   }
 }
 // Which way round a door post: into an open doorway if there is one next to it,

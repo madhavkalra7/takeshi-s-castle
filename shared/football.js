@@ -13,6 +13,10 @@ export const SIDE = 6,
   // The keeper may use their hands this far out.
   BOX = { deep: 5, half: 5.6 },
   RADIUS = 0.16,
+  // Shares of the speed on a course: a jog, a sprint, and what the ball costs.
+  JOG = 0.78,
+  SPRINT = 1.02,
+  DRIBBLE = 0.9,
   POST = 0.07;
 export const PHASE = { KICKOFF: 0, PLAY: 1, GOAL: 2, OVER: 3 };
 // What just happened to the ball, for the view to show and sound.
@@ -181,7 +185,7 @@ export function footwork(p, i, still = false, dt = DT) {
     p.charge = 0;
   }
   const armed = p.ball && p.charge > 6;
-  p.pace = (run ? 1.3 : 1) * (p.ball ? 0.93 : 1) * (armed ? 0.72 : 1);
+  p.pace = (run ? SPRINT : JOG) * (p.ball ? DRIBBLE : 1) * (armed ? 0.75 : 1);
   return {
     x: i.x,
     z: i.z,
@@ -197,7 +201,7 @@ export function heading(p, i) {
     : [Math.sin(p.yaw), Math.cos(p.yaw), false];
 }
 // Speed for a pass along the ground that arrives with some pace left.
-const roll = (d) => clamp(5.4 + 0.62 * d, 7.5, 19);
+const roll = (d) => clamp(4.2 + 0.58 * d, 5.5, 15);
 // The velocity of a shot. `power` runs 0..1; past nine tenths it goes over.
 // `to` is the spot between the posts (-1..1), or null to read the steering.
 export function shotOf(p, i, power, to = null) {
@@ -219,7 +223,7 @@ export function shotOf(p, i, power, to = null) {
     z = hz * 14;
   }
   const d = max(1.5, hypot(x, z)),
-    v = 14.5 + 11.5 * power,
+    v = 12 + 8 * power,
     t = d / (v * 0.96),
     high = power > 0.9 ? 1.9 + (power - 0.9) * 14 : 0.3 + power * 1.55;
   return {
@@ -277,7 +281,7 @@ export function passOf(p, i, q, lob = false) {
     x = q.x - p.x;
     z = q.z - p.z;
     // Into their stride.
-    const t = lob ? 0.95 : hypot(x, z) / (roll(hypot(x, z)) * 0.8);
+    const t = lob ? 1.15 : hypot(x, z) / (roll(hypot(x, z)) * 0.8);
     x = clamp(q.x + (q.vx || 0) * t * 0.8, -LONG + 0.8, LONG - 0.8) - p.x;
     z = clamp(q.z + (q.vz || 0) * t * 0.8, -WIDE + 0.8, WIDE - 0.8) - p.z;
   }
@@ -286,7 +290,7 @@ export function passOf(p, i, q, lob = false) {
     const v = roll(d);
     return { vx: (x / d) * v, vz: (z / d) * v, vy: 0.6 };
   }
-  const t = 0.6 + d * 0.036;
+  const t = 0.75 + d * 0.042;
   return { vx: x / t, vz: z / t, vy: (G * t) / 2 };
 }
 // Where the ball is while somebody runs with it: just ahead of their feet, or
@@ -570,7 +574,7 @@ export class Football {
     if (p.shot) return this.shoot(p, i, p.shot / FULL, t);
     if (i?.pass) return this.pass(p, i, t);
     if (i?.lob) return this.pass(p, i, t, true);
-    if (this.hands || t < this.gotAt + 24) return;
+    if (this.hands || t < this.gotAt + 36) return;
     // A rival who stays on the ball for a moment has it.
     for (const q of this.players) {
       if (teamOf(q.slot) === teamOf(p.slot) || !this.on(q)) continue;
@@ -581,7 +585,7 @@ export class Football {
         const v = hypot(q.vx, q.vz) || 1;
         this.say(HIT.TACKLE, t);
         this.loose(
-          { vx: (q.vx / v) * 8.5, vy: 2.2, vz: (q.vz / v) * 8.5 },
+          { vx: (q.vx / v) * 6.5, vy: 2, vz: (q.vz / v) * 6.5 },
           t,
           0.55,
         );
@@ -589,9 +593,9 @@ export class Football {
         return;
       }
       const n =
-        d < HOLD ? (this.duel.get(q.slot) || 0) + (p.pace > 1.1 ? 1.5 : 1) : 0;
+        d < HOLD ? (this.duel.get(q.slot) || 0) + (p.pace > JOG ? 1.5 : 1) : 0;
       this.duel.set(q.slot, n);
-      if (n > 21) {
+      if (n > 32) {
         this.say(HIT.TACKLE, t);
         this.barred.set(p.slot, t + 0.6 * TICK);
         this.give(q, t);
@@ -624,7 +628,7 @@ export class Football {
           up < 1.75 &&
           p.ground &&
           hypot(toward(team) * LONG - p.x, p.z) > 9 &&
-          hypot(b.vx - p.vx, b.vz - p.vz) < 15
+          hypot(b.vx - p.vx, b.vz - p.vz) < 12.5
             ? 1
             : 2;
       if (k && d < near) ((near = d), (best = p), (how = k));
@@ -638,13 +642,13 @@ export class Football {
       saves =
         this.shooter >= 0 &&
         teamOf(this.shooter) !== team &&
-        b.vx * -toward(team) > 6;
+        b.vx * -toward(team) > 5;
     if (how === 4) {
       if (saves) this.tally.get(p.slot).saves++;
       this.shooter = -1;
       this.say(HIT.SAVE, t);
       // Too hot to hold: off to the side it goes.
-      if (pace > 19.5 && (p.dive > 0 || this.random() < 0.35)) {
+      if (pace > 16 && (p.dive > 0 || this.random() < 0.35)) {
         this.touched(p.slot);
         const s = sign(b.z - p.z) || 1;
         b.vx = toward(team) * (3 + this.random() * 3);
@@ -668,7 +672,7 @@ export class Football {
       if (saves) this.tally.get(p.slot).saves++;
       const dx = on ? gx / far : p.vx / v,
         dz = on ? clamp(gz + p.vz * 0.3, -9, 9) / far : p.vz / v;
-      Object.assign(b, { vx: dx * 16, vz: dz * 16, vy: 1.8 });
+      Object.assign(b, { vx: dx * 12.5, vz: dz * 12.5, vy: 1.8 });
       this.shooter = on ? p.slot : -1;
       this.kickedAt = t;
       this.barred.set(p.slot, t + 0.5 * TICK);
@@ -683,7 +687,7 @@ export class Football {
           ? clamp(p.vz * 0.5, -1, 1) * 1.8 - p.z
           : p.vz * 1.5 - p.z * 0.2,
         d = hypot(gx, z) || 1,
-        v = near ? 14 : 9.5;
+        v = near ? 11.5 : 8;
       this.touched(p.slot);
       Object.assign(b, {
         vx: (gx / d) * v,
@@ -696,7 +700,7 @@ export class Football {
       return this.say(HIT.HEAD, t);
     }
     // A hard ball only bounces off someone it was not meant for.
-    if (pace > (own ? 24 : 15.5)) {
+    if (pace > (own ? 18.5 : 12.5)) {
       this.touched(p.slot);
       if (saves) this.tally.get(p.slot).saves++;
       this.shooter = -1;
