@@ -26,7 +26,8 @@ try {
     await page.addInitScript(
       (n) => (
         localStorage.setItem("hl-name", n),
-        localStorage.setItem("hl-quality", "low")
+        localStorage.setItem("hl-quality", "low"),
+        sessionStorage.setItem("hl-film", "1") // straight to the menu
       ),
       name,
     );
@@ -107,6 +108,65 @@ try {
   await phone.click("#modal [data-map=sweep]");
   await on(phone, "play");
   assert.ok(await phone.isVisible(".t-jump"), "touch buttons are shown");
+  // The opening film: plays once per tab, with a button when the browser holds
+  // the sound back, ends on the title, and any key or tap cuts it short.
+  const opening = async () => {
+    const page = await (await browser.newContext(small)).newPage();
+    page.on("pageerror", (e) => problems.push("film: " + e.message));
+    await page.addInitScript(() => localStorage.setItem("hl-quality", "low"));
+    await page.goto(url, { waitUntil: "commit" });
+    return page;
+  };
+  const act = (page, name) =>
+      page.waitForSelector(`#cover[data-act=${name}]`, { state: "attached" }),
+    lifted = (page) =>
+      page.waitForFunction(
+        () => document.querySelector("#cover").className === "off",
+      );
+  const film = await opening();
+  // Chromium without the H.264 codec goes to the title at once.
+  if (
+    await film.evaluate(() =>
+      document
+        .createElement("video")
+        .canPlayType('video/mp4; codecs="avc1.640028, mp4a.40.2"'),
+    )
+  ) {
+    await act(film, "film");
+    const video = (f) =>
+      film.evaluate((k) => document.querySelector("#cover video")[k], f);
+    if (await video("muted")) {
+      await film.press("#loud", "Enter");
+      assert.equal(await video("muted"), false);
+      assert.equal(await film.getAttribute("#cover", "data-act"), "film");
+    }
+    await act(film, "title");
+    assert.ok((await video("currentTime")) >= 3.7, "the title came early");
+    await lifted(film);
+    await on(film, "home");
+    await film.waitForSelector("#cover video", { state: "detached" });
+
+    const hasty = await opening();
+    await act(hasty, "film");
+    await hasty.click("#skip");
+    assert.equal(await hasty.getAttribute("#cover", "data-act"), "title");
+    await lifted(hasty);
+    await hasty.context().close();
+  }
+  await film.reload();
+  await lifted(film);
+  assert.equal(await film.getAttribute("#cover", "data-act"), "title");
+  assert.equal(await film.locator("#cover video").count(), 0);
+  // A round that resumes while the film still runs must not stay covered.
+  await film.click("#practice");
+  await on(film, "play");
+  await lifted(film);
+  await film.evaluate(() => sessionStorage.removeItem("hl-film"));
+  await film.reload();
+  await on(film, "play");
+  await lifted(film);
+  await film.context().close();
+
   assert.deepEqual(problems, []);
   console.log("browser test passed");
 } finally {

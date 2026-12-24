@@ -18,7 +18,10 @@ const open = async (options, path = "") => {
   const context = await browser.newContext({ ...phone, ...options });
   const page = await context.newPage();
   page.setDefaultTimeout(60000);
-  await page.addInitScript(() => localStorage.setItem("hl-quality", "low"));
+  await page.addInitScript(() => {
+    localStorage.setItem("hl-quality", "low");
+    sessionStorage.setItem("hl-film", "1"); // straight to the menu
+  });
   await page.goto(url + path);
   return page;
 };

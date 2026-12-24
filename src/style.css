@@ -136,36 +136,392 @@ input:not([type="range"], [type="checkbox"]) {
 #ui section {
   pointer-events: auto;
 }
+/* The opening of the game, and the title card before every round. */
 #cover {
   position: fixed;
   inset: 0;
-  background: var(--ink);
+  z-index: 20;
+  overflow: hidden;
+  background: #050c0f;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 18px;
-  z-index: 20;
-  transition: opacity 0.45s;
+  justify-content: flex-end;
+  gap: clamp(16px, 4vh, 40px);
+  padding: calc(var(--t) + 24px) calc(var(--r) + clamp(20px, 5vw, 80px))
+    calc(var(--b) + clamp(18px, 5vh, 52px))
+    calc(var(--l) + clamp(20px, 5vw, 80px));
 }
 #cover.off {
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
+  transform: scale(1.14);
+  transition:
+    opacity 0.32s ease-in,
+    transform 0.4s cubic-bezier(0.5, 0, 0.9, 0.5),
+    visibility 0s 0.4s;
 }
-#cover b {
-  font: italic 900 64px var(--head);
+#cover.off .show,
+#cover.off .load {
+  opacity: 0;
+  transition: opacity 0.12s;
 }
-#cover i {
-  width: 220px;
-  height: 4px;
-  background: #24444a;
+#cover.off * {
+  animation-play-state: paused;
 }
-#cover s {
+#cover .slides,
+#cover .slides img,
+#cover .slides video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+#cover .slides img,
+#cover .slides video {
+  object-fit: cover;
+}
+#cover .slides img {
+  animation: drift 12s cubic-bezier(0.1, 0.7, 0.3, 1) both;
+}
+/* The opening: black bars and the film, then the title lands on the last shot. */
+#cover:not([data-kind]) {
+  justify-content: center;
+  text-align: center;
+}
+#cover:not([data-kind])::before,
+#cover:not([data-kind])::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  height: clamp(20px, 7vh, 72px);
+  background: #000;
+}
+#cover:not([data-kind])::before {
+  top: 0;
+}
+#cover:not([data-kind])::after {
+  bottom: 0;
+}
+#cover:not([data-act="title"]) .show,
+#cover:not([data-act="title"]) .load > :not(.track),
+#cover:not([data-act="title"]) .sparks {
+  display: none;
+}
+#cover[data-act="wait"] .slides {
+  filter: brightness(0.5);
+}
+#cover:not([data-act="title"]) .slides::after {
+  opacity: 0;
+}
+#cover:not([data-kind])[data-act="title"] .slides {
+  animation: quake 0.5s linear both;
+}
+#cover:not([data-kind]) .load {
+  position: absolute;
+  left: calc(var(--l) + clamp(20px, 5vw, 80px));
+  right: calc(var(--r) + clamp(20px, 5vw, 80px));
+  bottom: calc(var(--b) + clamp(28px, 9vh, 92px));
+  text-align: left;
+}
+#cover:not([data-act="title"]) .load {
+  left: 0;
+  right: 0;
+  bottom: 0;
+}
+#cover:not([data-act="title"]) .track {
+  height: 3px;
+  transform: none;
+}
+#cover .film {
+  position: absolute;
+  z-index: 3;
+  right: calc(var(--r) + 16px);
+  bottom: calc(var(--b) + clamp(28px, 9vh, 92px));
+  display: flex;
+  gap: 10px;
+}
+#cover .film[hidden],
+#cover[data-act="title"] .film,
+#cover .film button[hidden] {
+  display: none;
+}
+#cover .film button {
+  min-height: 44px;
+  padding: 0 18px;
+  font: 700 15px/1 "DM Sans";
+  color: #f3efe6;
+  background: rgba(5, 12, 15, 0.6);
+  border: 0;
+  cursor: pointer;
+}
+#cover .slides .soft {
+  filter: blur(14px) brightness(0.7);
+}
+/* Dark where the words are, and a warm glow like the floodlights. */
+#cover .slides::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  background:
+    linear-gradient(
+      0deg,
+      #050c0f 2%,
+      rgba(5, 12, 15, 0.82) 24%,
+      transparent 62%
+    ),
+    linear-gradient(90deg, rgba(5, 12, 15, 0.66), transparent 58%),
+    radial-gradient(circle at 78% 18%, rgba(232, 98, 42, 0.2), transparent 46%);
+}
+#cover .show,
+#cover .load {
+  position: relative;
+  z-index: 2;
+}
+#cover .show small {
+  display: block;
+  font: 700 clamp(13px, 1.5vw, 18px) / 1.2 "DM Sans";
+  color: #ffb48f;
+  animation: rise 0.25s ease-out both;
+}
+#cover h1 {
+  font: italic 900 clamp(58px, min(16vw, 30vh), 210px) / 0.86 var(--head);
+  letter-spacing: -0.012em;
+  margin: 0.06em 0 0.12em -0.03em;
+  padding-right: 0.08em;
+  text-wrap: balance;
+  text-shadow: 0 6px 44px rgba(0, 0, 0, 0.55);
+  animation: rush 0.32s cubic-bezier(0.1, 0.9, 0.2, 1) both;
+}
+#cover:not([data-kind]) .show p {
+  margin: 1.1em auto 0;
+  text-wrap: balance;
+}
+#cover:not([data-kind]) .slides::after {
+  background: linear-gradient(
+    0deg,
+    #050c0f 4%,
+    rgba(5, 12, 15, 0.45) 38%,
+    rgba(5, 12, 15, 0.12)
+  );
+}
+/* One hit: the title drops on the picture, which shakes under it. */
+#cover h1.logo {
+  font-size: clamp(64px, min(23.5vw, 46vh), 340px);
+  margin: 0;
+  padding: 0;
+  text-transform: uppercase;
+  animation: slam 0.34s cubic-bezier(0.5, 0, 0.75, 0.4) both;
+}
+#cover .show p {
+  font-size: clamp(15px, 1.7vw, 22px);
+  line-height: 1.4;
+  max-width: 34em;
+  animation: rise 0.3s 0.3s ease-out both;
+}
+#cover .load {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 9px 18px;
+}
+#cover .load b {
+  grid-row: 1;
+  grid-column: 2;
+  font: italic 900 clamp(26px, 3.4vw, 44px) / 0.9 var(--head);
+  font-variant-numeric: tabular-nums;
+}
+#tip {
+  min-height: 1.4em;
+  font-size: clamp(13px, 1.3vw, 16px);
+  line-height: 1.4;
+  color: #c3d0d0;
+}
+#cover .track {
+  grid-column: 1 / -1;
+  height: 7px;
+  overflow: hidden;
+  transform: skewX(-24deg);
+  background: rgba(243, 239, 230, 0.16);
+}
+#bar {
   display: block;
   height: 100%;
-  width: 0;
-  background: var(--orange);
-  transition: width 0.2s;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  background: linear-gradient(90deg, #c2410f, var(--orange) 60%, #ffc48a);
+  transition: transform 0.35s ease-out;
+}
+/* Light that runs along the bar, so that a slow file does not look stuck. */
+#cover .track::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  width: 26%;
+  background: linear-gradient(
+    90deg,
+    transparent,
+    rgba(255, 255, 255, 0.5),
+    transparent
+  );
+  animation: run 1.7s ease-in-out infinite;
+}
+#cover .sparks {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+#cover[data-kind] .sparks {
+  display: none;
+}
+#cover .sparks i {
+  position: absolute;
+  bottom: -12px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #ffb066;
+  box-shadow: 0 0 12px 3px rgba(255, 130, 50, 0.55);
+  opacity: 0;
+  animation: spark 6.5s linear infinite;
+}
+#cover .sparks i:nth-child(1) {
+  left: 6%;
+  animation-delay: 0s;
+  scale: 1;
+}
+#cover .sparks i:nth-child(2) {
+  left: 15%;
+  animation-delay: -3.1s;
+  scale: 0.6;
+}
+#cover .sparks i:nth-child(3) {
+  left: 27%;
+  animation-delay: -1.4s;
+  scale: 0.8;
+}
+#cover .sparks i:nth-child(4) {
+  left: 36%;
+  animation-delay: -5s;
+  scale: 0.5;
+}
+#cover .sparks i:nth-child(5) {
+  left: 48%;
+  animation-delay: -2.3s;
+  scale: 1;
+}
+#cover .sparks i:nth-child(6) {
+  left: 57%;
+  animation-delay: -4.2s;
+  scale: 0.7;
+}
+#cover .sparks i:nth-child(7) {
+  left: 66%;
+  animation-delay: -0.8s;
+  scale: 0.55;
+}
+#cover .sparks i:nth-child(8) {
+  left: 75%;
+  animation-delay: -3.7s;
+  scale: 0.9;
+}
+#cover .sparks i:nth-child(9) {
+  left: 85%;
+  animation-delay: -5.6s;
+  scale: 0.6;
+}
+#cover .sparks i:nth-child(10) {
+  left: 94%;
+  animation-delay: -2s;
+  scale: 0.8;
+}
+@keyframes drift {
+  from {
+    transform: scale(1.14) translate(1.6%, -1%);
+  }
+  to {
+    transform: scale(1.02);
+  }
+}
+@keyframes slam {
+  from {
+    opacity: 0;
+    transform: scale(3.4);
+  }
+  62% {
+    opacity: 1;
+    transform: scale(0.96);
+  }
+  80% {
+    transform: scale(1.025);
+  }
+}
+@keyframes quake {
+  0%,
+  38%,
+  100% {
+    transform: none;
+  }
+  44% {
+    transform: translate(-14px, 11px) scale(1.05);
+  }
+  54% {
+    transform: translate(12px, -9px) scale(1.045);
+  }
+  66% {
+    transform: translate(-8px, -6px) scale(1.035);
+  }
+  80% {
+    transform: translate(5px, 4px) scale(1.02);
+  }
+}
+@keyframes rush {
+  from {
+    opacity: 0;
+    transform: translateX(-0.7em) skewX(-14deg);
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+@keyframes run {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(420%);
+  }
+}
+@keyframes spark {
+  0% {
+    opacity: 0;
+    transform: none;
+  }
+  12% {
+    opacity: 0.9;
+  }
+  60% {
+    opacity: 0.6;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(9vw, -82vh);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #cover.off {
+    transform: none;
+  }
+  #cover *,
+  #cover .track::after {
+    animation: none !important;
+  }
 }
 .home:before {
   content: "";

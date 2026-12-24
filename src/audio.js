@@ -65,7 +65,9 @@ export class Audio {
     const c = (this.ctx = new Ctx({ latencyHint: "interactive" })),
       comp = c.createDynamicsCompressor();
     comp.threshold.value = -14;
-    comp.connect(c.destination);
+    this.out = c.createGain();
+    this.out.gain.value = this.held ? 0 : 1;
+    comp.connect(this.out).connect(c.destination);
     this.bus = {};
     for (const k of ["music", "sfx"]) {
       this.bus[k] = c.createGain();
@@ -85,6 +87,11 @@ export class Audio {
       this.want = null;
       this.music(w);
     }
+  }
+  // Silence while something else, the opening film, makes the sound.
+  hold(on) {
+    this.held = on;
+    this.out?.gain.setTargetAtTime(on ? 0 : 1, this.ctx.currentTime, 0.25);
   }
   async load(n) {
     return (this.buffers[n] ||= await this.ctx.decodeAudioData(

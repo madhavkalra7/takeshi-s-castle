@@ -35,6 +35,7 @@ try {
       (all) => {
         if (sessionStorage.getItem("seen")) return;
         sessionStorage.setItem("seen", "1");
+        sessionStorage.setItem("hl-film", "1"); // straight to the menu
         for (const k in all) localStorage.setItem("hl-" + k, all[k]);
       },
       { name, quality: "low", ...saved },

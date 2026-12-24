@@ -39,8 +39,32 @@
     <main id="ui"></main>
     <div id="modal"></div>
     <div id="toast" role="status" aria-live="polite"></div>
-    <div id="cover">
-      <b>HEADLONG</b><i><s id="bar"></s></i>
+    <div id="cover" data-act="wait">
+      <div class="slides">
+        <picture>
+          <source
+            media="(orientation: portrait)"
+            srcset="/game/intro/1-tall.webp"
+          />
+          <img src="/game/intro/1-wide.webp" alt="" fetchpriority="high" />
+        </picture>
+      </div>
+      <div class="sparks" aria-hidden="true">
+        <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+      </div>
+      <div class="show">
+        <h1 class="logo">Headlong</h1>
+        <p>Twelve contestants. 17 courses. One very cold lake.</p>
+      </div>
+      <div class="load">
+        <p id="tip"></p>
+        <div class="track"><s id="bar"></s></div>
+        <b><span id="percent">0</span>%</b>
+      </div>
+      <div class="film">
+        <button id="loud" hidden>Sound on</button>
+        <button id="skip" hidden>Skip</button>
+      </div>
     </div>
     <script type="module" src="/src/main.js"></script>
   </body>

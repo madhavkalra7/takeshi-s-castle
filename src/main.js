@@ -9,7 +9,7 @@ import { EV, TICK } from "../shared/sim.js";
 import { readState } from "../shared/tug.js";
 import { TEAMS } from "../shared/catalog.js";
 import { TIERS, ORDER, detect } from "./quality.js";
-import { progress } from "./assets.js";
+import { lift, opened, raise, rolling } from "./ui/intro.js";
 import { Environment, uTime, uHype } from "./world.js";
 import { CourseMesh } from "./coursemesh.js";
 import { Weather } from "./weather.js";
@@ -52,14 +52,17 @@ import { stageView } from "./ui/wardrobe.js";
 const { audio, input, net, people } = app,
   tags = $("#tags"),
   canvas = $("#view");
+audio.hold(true);
+opened.then(() => audio.hold(false));
 let tier = TIERS[(app.quality = detect())];
 
 let renderer;
 try {
   renderer = createRenderer(canvas, tier);
 } catch (e) {
+  $("#cover").dataset.act = "title";
   $("#cover").innerHTML =
-    "<b>HEADLONG</b><p>This browser could not start WebGL 2. Turn on hardware acceleration, then reload.</p>";
+    '<div class="show"><h1>HEADLONG</h1><p>This browser could not start WebGL 2. Turn on hardware acceleration, then reload.</p></div>';
   throw e;
 }
 const scene = new THREE.Scene(),
@@ -142,8 +145,6 @@ let building = 0,
   // Height of the water around the players; only High Tide moves it.
   sea = 0;
 const alone = () => ["practice", "daily"].includes(app.lobby?.settings.mode);
-progress.on = (v) => ($("#bar").style.width = v * 100 + "%");
-const cover = (on) => ($("#cover").className = on ? "" : "off");
 
 // The team colour someone wears right now, or null for their own clothes.
 const colours = (m) =>
@@ -283,7 +284,7 @@ async function startRound(info) {
   app.screen = "loading";
   closeModal();
   const first = info.round === 1;
-  if (!same) cover(true);
+  if (!same) raise(info);
   document.exitPointerLock?.();
   const course = net.begin(info);
   // Before the first snapshot, which may well arrive while assets load.
@@ -323,7 +324,7 @@ async function startRound(info) {
   });
   if (course.type === "tug") rope.hud($("#rope"));
   if (app.results) (net.freeze(), (input.active = false), wrapUp(app.results));
-  cover(false);
+  lift();
 }
 // Whose falls are the most fun to see again.
 const favourites = () =>
@@ -434,11 +435,13 @@ async function toMenu(kind) {
   app.screen = kind;
   if (kind === "home") home();
   else lobbyUI();
+  await rolling;
+  if (app.screen !== kind) return;
   await showStage();
   if (app.screen !== kind) return;
   for (const p of people.values()) p.play(null);
   await cast();
-  if (app.screen === kind) cover(false);
+  if (app.screen === kind) lift();
 }
 // The line-up on the menu stage.
 let trying = null;
@@ -526,7 +529,7 @@ function accept(r, direct) {
     building++;
     stage = null;
     app.screen = "loading";
-    return cover(true);
+    return raise();
   }
   toMenu("lobby");
   // Back in the middle of the results: the vote is still open.

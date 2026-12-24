@@ -1,10 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { World, newPlayer, step, separate, pose, TICK } from "../shared/sim.js";
-import { COURSES, buildCourse } from "../shared/courses.js";
+import { COURSES, buildCourse, rng } from "../shared/courses.js";
 import { newBrain, botInput } from "../server/bots.js";
 import { Recorder, Replay } from "../src/replay.js";
 import { podiumSpot } from "../src/podium.js";
+
+// Bots draw their habits from here: the same rounds on every run.
+Math.random = rng(1);
 
 const r2 = (v) => Math.round(v * 100) / 100,
   snap = (t, ps) => ({
