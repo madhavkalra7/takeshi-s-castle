@@ -154,7 +154,17 @@ try {
 
     const hasty = await opening();
     await act(hasty, "film");
-    await hasty.click("#skip");
+    // Straight away: with two games on one processor a careful click may take
+    // longer than the film.
+    assert.ok(
+      await hasty.evaluate(() => {
+        const b = document.querySelector("#skip"),
+          seen = b.offsetWidth > 0;
+        b.click();
+        return seen;
+      }),
+      "there is a button to skip the film",
+    );
     assert.equal(await hasty.getAttribute("#cover", "data-act"), "title");
     await lifted(hasty);
     await hasty.context().close();
