@@ -10,7 +10,7 @@ Characters and motion capture come from the [Microsoft Rocketbox library](https:
 
 From [Poly Haven](https://polyhaven.com):
 
-- Skies: lakeside, lakeside_sunrise, montorfano, shudu_lake
+- Skies: lakeside, lakeside_sunrise, montorfano, overcast_soil_puresky, qwantani_moonrise_puresky, shudu_lake
 - Textures: blue_metal_plate, brown_mud_02, concrete_floor_worn_001, fabric_pattern_05, forest_ground_04, leather_red_02, leather_white, metal_plate, pine_bark, plywood, rock_face, rocky_terrain_02, rubber_tiles, rusty_painted_metal, weathered_planks
 - Models: Barrel_01, cannon_01, lifebuoy, namaqualand_boulder_03, ocean_buoy, old_tyre, rock_07, wooden_crate_01
 
@@ -22,6 +22,8 @@ Edited from these [OpenGameArt](https://opengameart.org) entries, each listed th
 
 - [10-fanfares](https://opengameart.org/content/10-fanfares)
 - [100-cc0-sfx](https://opengameart.org/content/100-cc0-sfx)
+- [100-cc0-sfx-2](https://opengameart.org/content/100-cc0-sfx-2)
+- [15-vocal-male-strainhurtpainjump-sounds](https://opengameart.org/content/15-vocal-male-strainhurtpainjump-sounds)
 - [25-sounds-from-avalanche-minigame](https://opengameart.org/content/25-sounds-from-avalanche-minigame)
 - [40-cc0-water-splash-slime-sfx](https://opengameart.org/content/40-cc0-water-splash-slime-sfx)
 - [applause-in-a-large-hall-or-church](https://opengameart.org/content/applause-in-a-large-hall-or-church)
@@ -30,13 +32,16 @@ Edited from these [OpenGameArt](https://opengameart.org) entries, each listed th
 - [bravery-cheer](https://opengameart.org/content/bravery-cheer)
 - [cinematic-percussion-loop](https://opengameart.org/content/cinematic-percussion-loop)
 - [crowd-shoutingspeaking-ambience](https://opengameart.org/content/crowd-shoutingspeaking-ambience)
+- [female-hurt-grunts-groans](https://opengameart.org/content/female-hurt-grunts-groans)
 - [fever-stadium](https://opengameart.org/content/fever-stadium)
 - [heros-reprise](https://opengameart.org/content/heros-reprise)
 - [horde-war-drums-loop](https://opengameart.org/content/horde-war-drums-loop)
 - [idwsp-fac](https://opengameart.org/content/idwsp-fac)
 - [just-a-random-fanfare](https://opengameart.org/content/just-a-random-fanfare)
+- [male-gruntyelling-sounds](https://opengameart.org/content/male-gruntyelling-sounds)
 - [march-of-the-southern-felines](https://opengameart.org/content/march-of-the-southern-felines)
 - [oooooooooooooo](https://opengameart.org/content/oooooooooooooo)
+- [rain-loopable](https://opengameart.org/content/rain-loopable)
 - [tribal](https://opengameart.org/content/tribal)
 - [war-horns](https://opengameart.org/content/war-horns)
 - [water-splash-and-sand-footsteps](https://opengameart.org/content/water-splash-and-sand-footsteps)

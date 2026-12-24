@@ -28,6 +28,13 @@ const SFX = [
   "wood03",
   "woosh1",
   "woosh2",
+  "rain_loop",
+  "thunder",
+  "drum",
+  "heave",
+  "crack",
+  "coin",
+  "level",
 ];
 const num = (k, d) => {
   const v = parseFloat(localStorage.getItem(k));
@@ -71,6 +78,7 @@ export class Audio {
     Promise.all(SFX.map((n) => this.load(n).catch(() => {}))).then(() => {
       this.loop("crowd_loop", this.crowdGain, 0.5);
       this.loop("water_loop", this.crowdGain, 0.35);
+      if (this.bed) this.ambient(this.bed.name, this.bed.level);
     });
     if (this.want) {
       const w = this.want;
@@ -82,6 +90,15 @@ export class Audio {
     return (this.buffers[n] ||= await this.ctx.decodeAudioData(
       await (await fetch(`/game/audio/${n}.mp3`)).arrayBuffer(),
     ));
+  }
+  // Music is long: a decoded track takes tens of megabytes. So only the one
+  // that plays is kept, at a rate that suits a phone's memory.
+  async score(name) {
+    const r = await fetch(`/game/audio/music_${name}.mp3`);
+    if (!r.ok) throw new Error(name);
+    return new OfflineAudioContext(2, 1, 32000).decodeAudioData(
+      await r.arrayBuffer(),
+    );
   }
   loop(n, out, gain) {
     const b = this.buffers[n];
@@ -96,6 +113,32 @@ export class Audio {
     s.loopEnd = b.duration - 0.06;
     s.connect(g).connect(out);
     s.start();
+  }
+  // One looped bed at a time (rain, for one). null fades it out.
+  ambient(name, level = 0.5) {
+    this.bed = name && { name, level };
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (this.air?.name === name)
+      return void (name && this.air.g.gain.setTargetAtTime(level, t, 0.5));
+    if (this.air) {
+      this.air.g.gain.setTargetAtTime(0, t, 0.5);
+      this.air.s.stop(t + 3);
+      this.air = null;
+    }
+    const b = name && this.buffers[name];
+    if (!b) return;
+    const s = this.ctx.createBufferSource(),
+      g = this.ctx.createGain();
+    s.buffer = b;
+    s.loop = true;
+    s.loopStart = 0.06;
+    s.loopEnd = b.duration - 0.06;
+    g.gain.value = 0;
+    g.gain.setTargetAtTime(level, t, 0.5);
+    s.connect(g).connect(this.bus.sfx);
+    s.start();
+    this.air = { name, s, g };
   }
   crowd(level) {
     this.level = level;
@@ -147,7 +190,7 @@ export class Audio {
     if (this.want === name) return;
     this.want = name;
     if (!this.ctx) return;
-    const b = await this.load("music_" + name).catch(() => null);
+    const b = await this.score(name).catch(() => null);
     if (!b || this.want !== name) return;
     const c = this.ctx,
       t = c.currentTime;

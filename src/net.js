@@ -29,6 +29,9 @@ const FIELDS = [
   "gy",
   "gz",
   "slot",
+  "egg",
+  "lost",
+  "rope",
 ];
 export class Net {
   constructor() {
@@ -38,10 +41,10 @@ export class Net {
     this.reset();
     setInterval(() => this.probe(), 1500);
   }
-  request(event, data = {}) {
+  request(event, data = {}, patience = 8000) {
     return new Promise((res) =>
       this.socket
-        .timeout(8000)
+        .timeout(patience)
         .emit(event, data, (err, r) =>
           res(
             err
@@ -72,14 +75,17 @@ export class Net {
     this.endAt = 0;
     this.recent = [];
     this.latest = null;
+    this.game = null;
+    this.over = false;
   }
   // The round is over and snapshots stop: rivals must not run on blindly.
   freeze() {
+    this.over = true;
     for (const g of this.ghosts.values()) g.input = { x: 0, z: 0 };
   }
   begin(info) {
     this.reset();
-    this.course = buildCourse(info.course, info.seed);
+    this.course = buildCourse(info.course, info.seed, info.weather);
     this.world = new World(this.course);
     this.world.onTouch = (part) =>
       part.pass && this.world.touch(part, this.tick);
@@ -96,6 +102,9 @@ export class Net {
     this.offsets.push(s.t - (performance.now() / 1000) * TICK);
     if (this.offsets.length > 40) this.offsets.shift();
     this.endAt = s.e;
+    // The rope, in a tug of war.
+    if (s.g) this.game = s.g;
+    this.onSnapshot?.(s);
     for (const [id, t] of s.x || []) this.world.setTouched(id, t);
     // A slow device may receive several at once: only the newest matters.
     if (!this.latest || s.t > this.latest.t) this.latest = s;
@@ -150,6 +159,9 @@ export class Net {
       down: f & 8 ? 1 : 0,
       out: f & 16,
       done: f & 32,
+      egg: f & 64 ? 1 : 0,
+      lost: f & 128 ? 1 : 0,
+      rope: f & 256 ? 1 : 0,
       jumped: f & 1 ? 0 : 1,
       safe: 1,
     });
@@ -189,6 +201,8 @@ export class Net {
       h.down > 0 === srv.down > 0 &&
       h.stun > 0 === srv.stun > 0 &&
       !h.out === !srv.out &&
+      h.lost > 0 === srv.lost > 0 &&
+      h.rope === srv.rope &&
       h.cp === srv.cp
     )
       return;
@@ -218,6 +232,8 @@ export class Net {
       down: p.down,
       stun: p.stun,
       out: p.out,
+      lost: p.lost,
+      rope: p.rope,
       cp: p.cp,
     });
   }
@@ -250,12 +266,13 @@ export class Net {
           else step(this.world, this.me, { x: 0, z: 0 }, this.tick);
           ev |= this.me.ev;
           this.record(this.tick, input);
-          this.pending.push([
-            this.tick,
-            +input.x.toFixed(3),
-            +input.z.toFixed(3),
-            (input.jump ? 1 : 0) | (input.dive ? 2 : 0),
-          ]);
+          if (!this.over)
+            this.pending.push([
+              this.tick,
+              +input.x.toFixed(3),
+              +input.z.toFixed(3),
+              (input.jump ? 1 : 0) | (input.dive ? 2 : 0),
+            ]);
         }
       } else sample();
       if (live)

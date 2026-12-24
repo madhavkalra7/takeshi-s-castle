@@ -1,0 +1,77 @@
+import { COURSES, courseInfo } from "../../shared/courses.js";
+import { clock, store } from "./kit.js";
+// Words and small pictures that several screens share.
+export const WEATHER = {
+  clear: "Clear",
+  rain: "Rain",
+  night: "Night",
+  storm: "Storm",
+  mixed: "Surprise",
+};
+export const KIND = {
+  race: "Race",
+  survival: "Last one standing",
+  climb: "Climb",
+  tug: "Two teams",
+  practice: "Warm-up",
+};
+export const SPECIAL = {
+  show: {
+    id: "show",
+    name: "Full show",
+    kind: "5 rounds, points add up",
+    blurb: "Two races, a special game, a survival round and the finale.",
+  },
+  random: {
+    id: "random",
+    name: "Random course",
+    kind: "Surprise",
+    blurb: "Let the draw decide.",
+  },
+};
+export const course = (id) => SPECIAL[id] || courseInfo(id);
+export const LEVELS = ["easy", "normal", "hard"];
+
+const best = (id) => +store("best-" + id);
+const art = (id) =>
+  SPECIAL[id]
+    ? `<i class="art">${id === "show" ? "5" : "?"}</i>`
+    : `<img src="/game/shots/${id}.webp" alt="" loading="lazy">`;
+export function card(c, on) {
+  const kind = c.kind || (c.egg ? "Egg race" : KIND[c.type]);
+  return `<button class="card${on ? " on" : ""}" data-map="${c.id}">${art(c.id)}<b>${c.name}</b><small>${kind}${best(c.id) ? ` · best ${clock(best(c.id))}` : ""}</small><p>${c.blurb}</p></button>`;
+}
+export const grid = (current) =>
+  `<div class="grid">${[SPECIAL.show, SPECIAL.random, ...COURSES].map((c) => card(c, c.id === current)).join("")}</div>`;
+export const picture = art;
+
+// Line icons, drawn to match the type.
+const icon = (d, box = 24) =>
+  `<svg viewBox="0 0 ${box} ${box}" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+export const ICON = {
+  talk: icon(
+    '<path d="M4 5h16v11H11l-5 4v-4H4z"/><path d="M8 9.5h8M8 12.5h5"/>',
+  ),
+  again: icon('<path d="M5 12a7 7 0 1 0 2.3-5.2"/><path d="M4.5 4v4.2h4.2"/>'),
+  menu: icon('<path d="M4 7h16M4 12h16M4 17h16"/>'),
+  share: icon(
+    '<path d="M12 15V4M8 7.5 12 3.5l4 4"/><path d="M6 11H5v9h14v-9h-1"/>',
+  ),
+};
+// A segmented control. `list` holds [value, label].
+export const seg = (name, list, now, label) =>
+  `<div class="seg" role="group" aria-label="${label}">${list.map(([v, text]) => `<button data-${name}="${v}" class="${v === now ? "on" : ""}" aria-pressed="${v === now}">${text}</button>`).join("")}</div>`;
+export const levels = (now) =>
+  seg(
+    "level",
+    LEVELS.map((d) => [d, d]),
+    now,
+    "Bot difficulty",
+  );
+export const skies = (now) =>
+  seg(
+    "sky",
+    ["mixed", "clear", "rain", "night", "storm"].map((w) => [w, WEATHER[w]]),
+    now,
+    "Weather",
+  );

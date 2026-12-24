@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
-import { model, json } from "./assets.js";
+import { model, json, progress } from "./assets.js";
+import { Outfit } from "./outfits.js";
 
 export const AVATARS = [
   "Sports_Male_04",
@@ -48,8 +49,13 @@ const N = BONES.length,
         : 0,
   );
 const sets = {};
-async function clips(sex) {
-  if (sets[sex]) return sets[sex];
+// One set for everybody, also when twelve people load at the same time.
+const clips = (sex) =>
+  (sets[sex] ||= readClips(sex).catch((e) => {
+    sets[sex] = null;
+    throw e;
+  }));
+async function readClips(sex) {
   const raw = await json(`anim/${sex}.json`),
     out = {};
   for (const [name, c] of Object.entries(raw.clips)) {
@@ -63,14 +69,48 @@ async function clips(sex) {
     });
     out[name] = { d: c.d, n: c.n, q, p, speed: c.speed };
   }
-  return (sets[sex] = out);
+  return out;
 }
+// The dances come later, when nothing else is waiting for the network, or at once when
+// somebody wants to dance.
+const DANCES = ["groove", "cool", "silly", "fierce"],
+  coming = {};
+const quiet = async () => {
+  do await new Promise((ok) => setTimeout(ok, 700));
+  while (progress.done < progress.total);
+};
+async function dances(sex, now) {
+  if (!now) await quiet();
+  return (coming[sex] ||= (async () => {
+    const out = await clips(sex);
+    try {
+      const raw = await (await fetch(`/game/anim/${sex}_dance.json`)).json();
+      for (const [name, c] of Object.entries(raw.clips))
+        out[name] = {
+          d: c.d,
+          n: c.n,
+          p: unpack(c.p, 1e4),
+          q: unpack(c.q, 32767),
+        };
+    } catch {
+      // Better a cheer than nothing; the next dance tries again.
+      for (const name of DANCES) out[name] ??= out.cheer;
+      coming[sex] = null;
+    }
+  })());
+}
+const unpack = (text, k) =>
+  Float32Array.from(
+    new Int16Array(Uint8Array.from(atob(text), (c) => c.charCodeAt(0)).buffer),
+    (v) => v / k,
+  );
 const flat = new Map();
 function matted(m) {
   if (!flat.has(m))
     flat.set(
       m,
       new THREE.MeshLambertMaterial({
+        name: m.name,
         map: m.map,
         color: m.color,
         side: m.side,
@@ -161,7 +201,7 @@ export class Person {
     this.time = Math.random() * 9;
     this.w = { move: 0, run: 0, air: 0, dive: 0, stun: 0, act: 0 };
     this.spin = 0;
-    this.act = null;
+    this.act = this.last = null;
     blobMat ||= new THREE.MeshBasicMaterial({
       map: shadowTex(),
       transparent: true,
@@ -174,14 +214,28 @@ export class Person {
     this.blob = new THREE.Mesh(blobGeo, blobMat);
     scene.add(this.root, this.blob);
     this.avatar = avatar;
+    this.outfit = new Outfit(avatar, AVATARS[avatar], this.tilt);
+    this.head = this.outfit.crown;
+  }
+  // look: { colour, hat } from the catalog; a team (0 or 1) replaces the colour.
+  dress(look, team = null) {
+    this.outfit.dress(look, team);
+  }
+  // Something that stands on the head instead of the hat, or null.
+  topper(object) {
+    this.outfit.topper(object);
   }
   async load(level, shadows, matte) {
     const name = AVATARS[this.avatar],
       sex = /Female/.test(name) ? "f" : "m";
+    this.outfit.plan(level, matte, shadows);
     const [g, c] = await Promise.all([
       model(`chars/${name}.${level}.glb`),
       clips(sex),
+      this.outfit.ready(),
     ]);
+    // They may have been told what to wear in the meantime.
+    await this.outfit.ready();
     if (this.dead) return this;
     this.clips = c;
     this.lit = shadows;
@@ -193,16 +247,33 @@ export class Person {
         o.receiveShadow = shadows;
         o.frustumCulled = false;
         if (matte) o.material = matted(o.material);
+        else if (/opacity/.test(o.material.name)) {
+          // Hair cards: fuller tufts, and no shine like plastic.
+          o.material.alphaTest = 0.2;
+          o.material.roughness = 1;
+        }
       }
     });
     this.tilt.add(this.body);
+    this.outfit.wear(this.body, g.scene);
+    this.sex = sex;
+    dances(sex, this.act && !c[this.act.name]);
     this.bones = BONES.map((b) => this.body.getObjectByName(b));
     this.armsUp = armsFrame(c.cheer, this.bones, this.body);
     return this;
   }
   play(name, loop = false) {
-    if (this.act?.name === name) return;
+    if (this.act?.name === name) {
+      if (loop) this.act.loop = true;
+      return;
+    }
+    // What they were doing fades out under what comes next.
+    if (this.act && this.w.act > 0.01)
+      this.last = { ...this.act, w: this.w.act };
+    this.w.act = 0;
     this.act = name ? { name, t: 0, loop } : null;
+    if (name && this.clips && (!this.clips[name] || !coming[this.sex]))
+      if (DANCES.includes(name)) dances(this.sex, true);
   }
   // s: {speed, air, vy, dive, stun, spinDir}
   update(dt, s) {
@@ -232,7 +303,16 @@ export class Person {
     add(C.idle, this.time / C.idle.d, Math.max(0.001, 1 - w.move));
     add(C.walk, this.phase, w.move * (1 - w.run));
     add(C.run, this.phase, w.move * w.run);
-    if (this.act) {
+    if (this.last) {
+      const l = this.last,
+        c = C[l.name];
+      l.t += dt;
+      l.w = ease(l.w, 0, this.act ? 5 : 8, dt);
+      if (c && l.w > 0.01) blend(c, l.t / c.d, l.w);
+      else this.last = null;
+    }
+    // A dance that is still on its way starts when it arrives.
+    if (this.act && C[this.act.name]) {
       const c = C[this.act.name];
       this.act.t += dt;
       const end = !this.act.loop && this.act.t > c.d;
@@ -302,6 +382,8 @@ export class Person {
   dispose() {
     this.dead = true;
     this.scene.remove(this.root, this.blob);
+    this.outfit.topper(null);
+    this.outfit.strip();
     this.body?.traverse((o) => o.skeleton?.dispose());
   }
 }

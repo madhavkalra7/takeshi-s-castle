@@ -1,10 +1,28 @@
 import { spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { io } from "socket.io-client";
-export async function startServer(port, args = ["--production"], env = {}) {
-  const child = spawn(process.execPath, ["server/index.js", ...args], {
-    env: { ...process.env, PORT: String(port), ...env },
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+// Accounts go into a folder of their own, never into a real database.
+export async function startServer(port, entry = "server/index.js") {
+  const data = mkdtempSync(join(tmpdir(), "headlong-")),
+    child = spawn(process.execPath, [entry, "--production"], {
+      env: {
+        ...process.env,
+        PORT: String(port),
+        DATA_DIR: data,
+        // Whoever runs this may have real settings.
+        ENV_FILE: "",
+        DATABASE_URL: "",
+        MONGODB_URI: "",
+        GOOGLE_CLIENT_ID: "",
+        GOOGLE_CLIENT_SECRET: "",
+      },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+  child.once("exit", () =>
+    rmSync(data, { recursive: true, force: true, maxRetries: 5 }),
+  );
   const s = {
     child,
     url: `http://127.0.0.1:${port}`,

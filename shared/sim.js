@@ -7,7 +7,11 @@ export const RADIUS = 0.36,
   HEIGHT = 1.78;
 export const RUN = 6.3,
   JUMP = 7.4,
-  GRAVITY = 20;
+  GRAVITY = 20,
+  // Grip on rain-wet boards (46 when dry, 11 on grease).
+  WET = 20,
+  // Landing faster than this breaks an egg: about a metre's drop from a jump.
+  EGG_DROP = -9.8;
 const SPHERES = [RADIUS, 0.9, HEIGHT - RADIUS];
 const mod = (a, b) => ((a % b) + b) % b;
 
@@ -109,6 +113,19 @@ export function pose(part, t, touched) {
       o.m = mul(rotX(total / m.r), part.m);
       break;
     }
+    case "orbit": {
+      // Round a level axle along X, always the right way up.
+      const a = spinAngle(m, t);
+      o.y = p[1] + m.r * Math.sin(a);
+      o.z = p[2] + m.r * Math.cos(a);
+      break;
+    }
+    case "float": {
+      // Rests on its stand until the tide lifts it, up to its stop.
+      const lift = Math.min(m.stop, tideAt(m.tide, t) + m.trim) - p[1];
+      if (lift > 0) o.y += lift + Math.sin(t * 1.5 + m.ph) * m.bob;
+      break;
+    }
     case "shot": {
       const k = mod(t + m.ph, m.per);
       // Only shots fired after the start count, so none appear in mid-air.
@@ -151,12 +168,65 @@ export function pose(part, t, touched) {
   return o;
 }
 
+// Height of rising water, t seconds after GO: a pause, then ever faster.
+export function tideAt(m, t) {
+  const k = Math.max(0, t - m.wait);
+  return Math.min(m.top, m.v * k + 0.5 * m.acc * k * k);
+}
+// The clear walls of the tank. The only way out is over the far one.
+function contain(p, { x, z0, z1 }) {
+  if (p.z < z1) return;
+  if (Math.abs(p.x) > x - RADIUS) {
+    p.x = Math.sign(p.x) * (x - RADIUS);
+    p.vx = 0;
+  }
+  if (p.z > z0 - RADIUS) {
+    p.z = z0 - RADIUS;
+    p.vz = 0;
+  }
+}
 export function boundRadius(part) {
   return part.shape === "box"
     ? Math.hypot(...part.s)
     : part.shape === "cyl"
       ? Math.hypot(part.r, part.h / 2)
       : part.r;
+}
+
+// The box around a part that stays where it is (tiles only bob and logs only
+// turn), grown by the size of a body. Nobody outside it can touch the part.
+function fence(part) {
+  const { motion, m, p } = part;
+  if (
+    motion &&
+    !(motion.k === "tile" || (motion.k === "log" && part.shape === "cyl"))
+  )
+    return null;
+  const s =
+      part.shape === "box"
+        ? part.s
+        : part.shape === "cyl"
+          ? [part.r, part.h / 2, part.r]
+          : null,
+    grow = RADIUS + 1e-6,
+    half = (r) =>
+      (s
+        ? Math.abs(m[r]) * s[0] +
+          Math.abs(m[r + 1]) * s[1] +
+          Math.abs(m[r + 2]) * s[2]
+        : part.r) + grow,
+    x = half(0),
+    y = half(3),
+    z = half(6);
+  return {
+    x0: p[0] - x,
+    x1: p[0] + x,
+    z0: p[2] - z,
+    z1: p[2] + z,
+    // Measured at the feet: the lowest and highest ball of a body.
+    y0: motion ? -Infinity : p[1] - y - SPHERES[2],
+    y1: motion ? Infinity : p[1] + y - SPHERES[0],
+  };
 }
 
 const CELL = 5,
@@ -184,7 +254,10 @@ export class World {
         const bob = part.motion.bob || 0;
         low -= bob + 0.6;
         high += bob;
-      } else if (part.motion)
+      } else if (part.motion?.k === "float")
+        // The tide may take a minute or more to reach it.
+        high = Math.max(y, part.motion.stop) + part.motion.bob;
+      else if (part.motion)
         for (let t = 0; t < 40; t += 0.1) {
           const o = pose(part, t);
           if (!o.on) continue;
@@ -196,18 +269,17 @@ export class World {
           high = Math.max(high, o.y);
         }
       const room = part.br + (part.motion ? 2.5 : 1.5);
+      part.fence = fence(part);
       part.low = low - room - 0.9;
       part.high = high + room;
-      for (
-        let i = Math.floor((left - room) / GRID);
-        i <= Math.floor((right + room) / GRID);
-        i++
-      )
-        for (
-          let j = Math.floor((lo - room) / GRID);
-          j <= Math.floor((hi + room) / GRID);
-          j++
-        ) {
+      const f = part.fence,
+        spare = 0.5,
+        x0 = f ? f.x0 - spare : left - room,
+        x1 = f ? f.x1 + spare : right + room,
+        z0 = f ? f.z0 - spare : lo - room,
+        z1 = f ? f.z1 + spare : hi + room;
+      for (let i = Math.floor(x0 / GRID); i <= Math.floor(x1 / GRID); i++)
+        for (let j = Math.floor(z0 / GRID); j <= Math.floor(z1 / GRID); j++) {
           const key = i * 4096 + j;
           if (!this.grid.has(key)) this.grid.set(key, []);
           this.grid.get(key).push(part);
@@ -222,6 +294,11 @@ export class World {
       }
     }
   }
+  // The surface people splash into. Only High Tide's ever moves.
+  water(tick) {
+    const { tide } = this.course;
+    return tide ? tideAt(tide, tick * DT) : 0;
+  }
   near(z) {
     return this.cells.get(Math.floor(z / CELL)) || [];
   }
@@ -234,14 +311,12 @@ export class World {
   poseAt(part, tick) {
     if (!part.motion) return (part.still ||= pose(part, 0));
     let row = this.cache.get(tick);
-    if (!row) this.cache.set(tick, (row = new Map()));
-    let o = row.get(part.id);
-    if (!o)
-      row.set(
-        part.id,
-        (o = pose(part, tick * DT, this.touchedAt(part.id, tick))),
-      );
-    return o;
+    if (!row) this.cache.set(tick, (row = []));
+    return (row[part.id] ||= pose(
+      part,
+      tick * DT,
+      this.touchedAt(part.id, tick),
+    ));
   }
   touchedAt(id, tick) {
     const t = this.touched.get(id);
@@ -258,15 +333,15 @@ export class World {
   }
   setTouched(id, tick) {
     this.touched.set(id, tick);
-    for (const [k, row] of this.cache) if (k >= tick) row.delete(id);
+    for (const [k, row] of this.cache) if (k >= tick) row[id] = undefined;
   }
   prune(tick) {
     for (const k of this.cache.keys()) if (k < tick) this.cache.delete(k);
   }
 }
 
-export function newPlayer(course, slot) {
-  const s = spawnPoint(course, 0, slot);
+export function newPlayer(course, slot, cp = 0) {
+  const s = spawnPoint(course, cp, slot);
   return {
     x: s[0],
     y: s[1],
@@ -283,16 +358,47 @@ export function newPlayer(course, slot) {
     diveCd: 0,
     jumpBuf: 0,
     down: 0,
-    cp: 0,
+    cp,
     done: 0,
     out: 0,
+    egg: course.egg ? 1 : 0,
+    lost: 0,
+    rope: 0,
     slot,
     ev: 0,
+    // Velocity and grip of the floor underfoot.
+    gx: 0,
+    gy: 0,
+    gz: 0,
+    slip: 0,
+    jumped: 0,
   };
+}
+function respawn(course, p) {
+  const s = spawnPoint(course, p.cp, p.slot);
+  p.x = s[0];
+  p.y = s[1];
+  p.z = s[2];
+  p.vx = p.vy = p.vz = 0;
+  p.yaw = Math.PI;
+  p.down = p.stun = p.dive = p.jumpBuf = p.lost = 0;
+  p.gx = p.gy = p.gz = p.slip = p.air = p.jumped = 0;
+  p.safe = 1.5;
+  p.ground = 1;
+  p.egg = course.egg ? 1 : 0;
+}
+// Egg Run: the egg breaks, and after a moment of regret its carrier starts
+// again from the last nest with a new one.
+export function crack(p) {
+  if (!p.egg || p.done) return;
+  p.egg = 0;
+  p.lost = 1.5;
+  p.ev |= EV.EGG;
 }
 export function spawnPoint(course, cp, slot) {
   const c = course.checkpoints[cp],
     cols = c.cols || 4;
+  if (c.spots) return [...c.spots[slot % c.spots.length]];
   if (c.ring) {
     const a = (slot / 12) * Math.PI * 2;
     return [
@@ -308,8 +414,18 @@ export function spawnPoint(course, cp, slot) {
     c.p[2] + Math.floor(slot / cols) * 1.5,
   ];
 }
-export const EV = { JUMP: 1, HIT: 2, SPLASH: 4, LAND: 8, DIVE: 16, CP: 32 };
+export const EV = {
+  JUMP: 1,
+  HIT: 2,
+  SPLASH: 4,
+  LAND: 8,
+  DIVE: 16,
+  CP: 32,
+  EGG: 64,
+};
 
+// Math.hypot is many times slower than this.
+const len = (x, y, z = 0) => Math.sqrt(x * x + y * y + z * z);
 const lp = [0, 0, 0],
   cp = [0, 0, 0];
 // Closest point on a part to a sphere centre. Returns penetration depth and
@@ -323,7 +439,7 @@ function contact(part, o, x, y, z) {
     reach = part.br + RADIUS + 0.05;
   if (dx * dx + dy * dy + dz * dz > reach * reach) return 0;
   if (part.shape === "sphere") {
-    const d = Math.hypot(dx, dy, dz) || 1e-6;
+    const d = len(dx, dy, dz) || 1e-6;
     n[0] = dx / d;
     n[1] = dy / d;
     n[2] = dz / d;
@@ -346,7 +462,7 @@ function contact(part, o, x, y, z) {
     nx = lp[0] - cp[0];
     ny = lp[1] - cp[1];
     nz = lp[2] - cp[2];
-    d = Math.hypot(nx, ny, nz);
+    d = len(nx, ny, nz);
     if (d > RADIUS) return 0;
     if (d < 1e-6) {
       let best = 0,
@@ -370,7 +486,7 @@ function contact(part, o, x, y, z) {
     }
   } else {
     const hh = part.h / 2,
-      rad = Math.hypot(lp[0], lp[2]) || 1e-6,
+      rad = len(lp[0], lp[2]) || 1e-6,
       ux = lp[0] / rad,
       uz = lp[2] / rad;
     const cr = Math.min(rad, part.r),
@@ -380,7 +496,7 @@ function contact(part, o, x, y, z) {
     cp[2] = uz * cr;
     const er = rad - cr,
       ey = lp[1] - cy;
-    d = Math.hypot(er, ey);
+    d = len(er, ey);
     if (d > RADIUS) return 0;
     if (d < 1e-6) {
       if (part.r - rad < hh - Math.abs(lp[1])) {
@@ -427,7 +543,7 @@ function surfaceVelocity(world, part, o, tick) {
   sv[0] = (w[0] - q.x - b[0] * lx - b[1] * ly - b[2] * lz) * TICK;
   sv[1] = (w[1] - q.y - b[3] * lx - b[4] * ly - b[5] * lz) * TICK;
   sv[2] = (w[2] - q.z - b[6] * lx - b[7] * ly - b[8] * lz) * TICK;
-  if (Math.hypot(...sv) > 45) sv[0] = sv[1] = sv[2] = 0;
+  if (len(sv[0], sv[1], sv[2]) > 45) sv[0] = sv[1] = sv[2] = 0;
 }
 
 // Advance one player by one tick. input: {x, z, jump, dive} with x/z in world
@@ -435,36 +551,33 @@ function surfaceVelocity(world, part, o, tick) {
 export function step(world, p, input, tick, dt = DT, dry = false) {
   const course = world.course;
   p.ev = 0;
-  if (p.out) return;
+  // Someone holding the tug-of-war rope goes where the rope goes.
+  if (p.out || p.rope) return;
   if (p.down > 0) {
     p.down -= dt;
     if (p.down <= 0) {
-      if (course.survival) {
-        p.out = tick;
-        return;
-      }
-      const s = spawnPoint(course, p.cp, p.slot);
-      p.x = s[0];
-      p.y = s[1];
-      p.z = s[2];
-      p.vx = p.vy = p.vz = 0;
-      p.yaw = Math.PI;
-      p.down = p.stun = p.dive = p.jumpBuf = 0;
-      p.gx = p.gy = p.gz = p.slip = p.air = p.jumped = 0;
-      p.safe = 1.5;
-      p.ground = 1;
+      // A flooded checkpoint is no use to anyone: that climber is out. So is
+      // whoever the rope dragged in.
+      const flooded =
+        course.tide && course.checkpoints[p.cp].p[1] < world.water(tick) + 0.4;
+      if (course.arena || flooded) p.out = tick;
+      else respawn(course, p);
     }
     return;
+  }
+  if (p.lost > 0) {
+    p.lost -= dt;
+    if (p.lost <= 0) return respawn(course, p);
   }
   p.stun = Math.max(0, p.stun - dt);
   p.safe = Math.max(0, p.safe - dt);
   p.diveCd = Math.max(0, p.diveCd - dt);
   p.dive = Math.max(0, p.dive - dt);
   p.jumpBuf = input.jump ? 0.12 : Math.max(0, p.jumpBuf - dt);
-  const free = p.stun <= 0 && p.dive <= 0;
+  const free = p.stun <= 0 && p.dive <= 0 && !(p.lost > 0);
   let ix = free ? input.x : 0,
     iz = free ? input.z : 0;
-  const il = Math.hypot(ix, iz);
+  const il = len(ix, iz);
   if (il > 1) {
     ix /= il;
     iz /= il;
@@ -479,7 +592,9 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
     : grounded
       ? slip
         ? 11
-        : 46
+        : course.wet
+          ? WET
+          : 46
       : il > 0.1
         ? 17
         : 4;
@@ -490,7 +605,7 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
   let ax = tx - p.vx,
     az = tz - p.vz;
   if (!free && !grounded) ax = az = 0;
-  const al = Math.hypot(ax, az),
+  const al = len(ax, az),
     mx = acc * dt;
   if (al > mx) {
     ax *= mx / al;
@@ -521,6 +636,7 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
     p.ground = 0;
     p.jumped = 1;
     p.ev |= EV.DIVE;
+    crack(p);
   }
   const was = p.ground > 0;
   p.vy -= GRAVITY * dt;
@@ -544,6 +660,7 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
   }
   if (p.ground) {
     if (!was && fall < -4) p.ev |= EV.LAND;
+    if (fall < EGG_DROP) crack(p);
     p.air = 0;
     if (p.vy <= 0.5 + Math.max(0, p.gy || 0)) p.jumped = 0;
   } else {
@@ -555,13 +672,14 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
       p.gz = (p.gz || 0) * k;
     }
   }
-  if (p.y < course.killY) {
+  if (course.tide) contain(p, course.tide);
+  if (p.y < world.water(tick) + course.killY) {
     p.down = 1.3;
     p.ev |= EV.SPLASH;
     p.vx = p.vz = 0;
     return;
   }
-  if (!course.survival && p.ground && !p.done) {
+  if (!course.survival && p.ground && !p.done && !(p.lost > 0)) {
     const next = course.checkpoints[p.cp + 1];
     if (next && p.z < next.at) {
       p.cp++;
@@ -570,11 +688,37 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
     if (p.z < course.finishZ) p.done = tick;
   }
 }
+// Which way round a door post: into an open doorway if there is one next to it,
+// otherwise the way they were going, or the shorter one.
+function aside(world, part, p, tick) {
+  const [left, right] = part.jamb,
+    open = (id) =>
+      id !== undefined &&
+      world.course.parts[id].pass &&
+      world.touchedAt(id, tick) !== undefined,
+    a = open(left),
+    b = open(right);
+  if (a !== b) return a ? -1 : 1;
+  if (left === undefined) return 1;
+  if (right === undefined) return -1;
+  return (Math.abs(p.vx) > 1 ? p.vx : p.x - part.p[0]) < 0 ? -1 : 1;
+}
 function resolve(world, p, tick, dt, dry, probe) {
   const list = world.around(p.x, p.z);
   for (let i = 0; i < list.length; i++) {
     const part = list[i];
     if ((probe && part.hit) || p.y < part.low || p.y > part.high) continue;
+    const f = part.fence;
+    if (
+      f &&
+      (p.x < f.x0 ||
+        p.x > f.x1 ||
+        p.z < f.z0 ||
+        p.z > f.z1 ||
+        p.y < f.y0 ||
+        p.y > f.y1)
+    )
+      continue;
     const o = world.poseAt(part, tick);
     if (!o.on) continue;
     const ry = p.y + 0.9 - o.y,
@@ -590,9 +734,9 @@ function resolve(world, p, tick, dt, dry, probe) {
         break;
       }
       surfaceVelocity(world, part, o, tick);
-      const sp = Math.hypot(sv[0], sv[2]);
+      const sp = len(sv[0], sv[2]);
       if (part.hit && p.safe <= 0 && (sp > 1.2 || part.always)) {
-        const nh = Math.hypot(n[0], n[2]) || 1;
+        const nh = len(n[0], n[2]) || 1;
         let hx = n[0] / nh,
           hz = n[2] / nh;
         if (sp > 1.2) {
@@ -608,6 +752,7 @@ function resolve(world, p, tick, dt, dry, probe) {
         p.ground = 0;
         p.jumped = 1;
         p.ev |= EV.HIT;
+        crack(p);
         p.x += n[0] * depth;
         p.y += Math.max(0, n[1]) * depth;
         p.z += n[2] * depth;
@@ -653,12 +798,20 @@ function resolve(world, p, tick, dt, dry, probe) {
           p.ground = 0;
           p.jumped = 1;
           p.ev |= EV.HIT;
+          crack(p);
           return;
         }
+        // Nobody hangs on a door post: whoever leans on it slips past.
+        const slips =
+          part.jamb && k === 0 && vn < 0 && Math.abs(n[2]) > 0.5
+            ? aside(world, part, p, tick)
+            : 0;
         if (vn < 0) {
           p.vx -= vn * n[0];
           p.vy -= vn * n[1];
           p.vz -= vn * n[2];
+          // A step to the side, so that they do not lean straight back on it.
+          if (slips) p.vx = slips * 4;
         }
       }
     }
@@ -671,13 +824,14 @@ const BODY = 0.66;
 export function separate(players) {
   for (let i = 0; i < players.length; i++) {
     const a = players[i];
-    if (a.out || a.down > 0 || a.gone) continue;
+    if (a.out || a.down > 0 || a.gone || a.rope) continue;
     for (let j = i + 1; j < players.length; j++) {
       const b = players[j];
-      if (b.out || b.down > 0 || b.gone || Math.abs(a.y - b.y) > 1.5) continue;
+      if (b.out || b.down > 0 || b.gone || b.rope) continue;
+      if (Math.abs(a.y - b.y) > 1.5) continue;
       const dx = b.x - a.x,
         dz = b.z - a.z,
-        d = Math.hypot(dx, dz);
+        d = len(dx, dz);
       if (d > BODY) continue;
       const ux = d > 0.01 ? dx / d : 1,
         uz = d > 0.01 ? dz / d : 0,
@@ -698,7 +852,10 @@ export function separate(players) {
     }
   }
 }
+// Team mates never knock each other about.
+const mates = (a, b) => a.team !== undefined && a.team === b.team;
 function tackle(a, b, ux, uz) {
+  if (mates(a, b)) return false;
   if (a.dive < 0.1 || b.safe > 0 || b.done || a.vx * ux + a.vz * uz < 4)
     return false;
   b.vx = a.vx * 0.75;
@@ -709,19 +866,21 @@ function tackle(a, b, ux, uz) {
   b.dive = 0;
   b.ground = 0;
   b.jumped = 1;
+  crack(b);
   a.vx *= 0.45;
   a.vz *= 0.45;
   return true;
 }
 export function shove(players, a) {
-  if (a.stun > 0 || a.down > 0 || a.out) return null;
+  if (a.stun > 0 || a.down > 0 || a.out || a.rope || a.lost > 0) return null;
   let best = null,
     bd = 1.9;
   for (const b of players) {
-    if (b === a || b.out || b.down > 0 || b.gone || b.safe > 0) continue;
+    if (b === a || b.out || b.down > 0 || b.gone || b.safe > 0 || mates(a, b))
+      continue;
     const dx = b.x - a.x,
       dz = b.z - a.z,
-      d = Math.hypot(dx, dz);
+      d = len(dx, dz);
     if (d < bd && Math.abs(b.y - a.y) < 1.2) {
       const f = (dx * Math.sin(a.yaw) + dz * Math.cos(a.yaw)) / (d || 1);
       if (f > 0.3) {
@@ -738,5 +897,6 @@ export function shove(players, a) {
   best.jumped = 1;
   best.stun = Math.max(best.stun, 0.4);
   best.ev |= EV.HIT;
+  crack(best);
   return best;
 }

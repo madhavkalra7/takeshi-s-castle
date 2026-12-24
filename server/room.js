@@ -6,48 +6,86 @@ import {
   separate,
   shove,
   TICK,
-  EV,
 } from "../shared/sim.js";
-import { COURSES, buildCourse, courseInfo } from "../shared/courses.js";
+import {
+  COURSES,
+  WEATHERS,
+  buildCourse,
+  courseInfo,
+} from "../shared/courses.js";
+import { CATALOG, PLAIN, POINTS } from "../shared/catalog.js";
+import { dailyChallenge, dayOf } from "../shared/daily.js";
+import { Tug, botPress } from "../shared/tug.js";
 import { newBrain, botInput, BOT_NAMES } from "./bots.js";
+import { cleanName, publicName } from "./names.js";
 
 export const MAX_PLAYERS = 12,
   AVATARS = 15;
-const POINTS = [15, 12, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+const SIDE = MAX_PLAYERS / 2,
+  TUG_POINTS = [10, 3];
 const INTRO = 5 * TICK,
   COUNT = 3 * TICK,
-  RESULTS = 9,
+  // Long enough for the replay and a look at the table.
+  RESULTS = 14,
+  // The replay, the podium and the vote for the next course.
+  FINAL = 28,
   GRACE = 20,
   // Long enough to switch apps and send a friend the room code.
   LOBBY_GRACE = 120;
 const SHOVY = { easy: 0, normal: 0.12, hard: 0.3 };
 const DIFFICULTY = ["easy", "normal", "hard"];
-export const cleanName = (n) =>
-  (typeof n === "string" &&
-    n
-      .trim()
-      .replace(/[\x00-\x1f<>]/g, "")
-      .slice(0, 16)) ||
-  "Player";
+// Rooms for one: started, restarted and left as the player likes.
+const SOLO = ["practice", "daily"];
+const any = (list) => list[randomInt(list.length)];
+const shuffled = (list) =>
+  list
+    .map((v) => [Math.random(), v])
+    .sort((a, b) => a[0] - b[0])
+    .map((x) => x[1]);
+const special = (c) => c.egg || c.type === "climb" || c.type === "tug";
+// Mostly fair weather, so that rain and night stay an event.
+const forecast = (last) => {
+  const w = any(["clear", "clear", "clear", "clear", "rain", "night", "storm"]);
+  return w === last && w !== "clear" ? "clear" : w;
+};
+const costume = () => ({
+  ...PLAIN,
+  colour: Math.random() < 0.55 ? any(CATALOG.colour).id : "own",
+  hat: Math.random() < 0.4 ? any(CATALOG.hat).id : "none",
+  dance: any(CATALOG.dance).id,
+});
 
 export class Room {
-  constructor(code, { isPublic = false } = {}, emit = () => {}) {
+  // emit(memberId | null, event, data) reaches one member or everybody.
+  // hooks.round, .practice and .daily pay out coins.
+  constructor(
+    code,
+    { isPublic = false, mode = "single" } = {},
+    emit = () => {},
+    hooks = {},
+  ) {
     this.code = code;
     this.isPublic = isPublic;
-    this.emit = emit; // (memberId|null, event, data)
+    this.emit = emit;
+    this.hooks = hooks;
     this.members = [];
-    this.host = null;
+    this.host = this.owner = null;
     this.settings = {
-      mode: "single",
+      mode,
       map: "splinter",
       bots: 11,
       difficulty: "normal",
+      teams: false,
+      weather: "mixed",
     };
+    this.solo = SOLO.includes(mode);
     this.phase = "lobby";
     this.nextId = 1;
     this.emptySince = 0;
     this.playlist = [];
     this.round = 0;
+    this.teamScore = [0, 0];
+    this.votes = new Map();
   }
   humans() {
     return this.members.filter((m) => !m.bot);
@@ -55,13 +93,18 @@ export class Room {
   online() {
     return this.members.filter((m) => m.socket);
   }
-  join(name, avatar, socket) {
-    if (this.humans().length >= MAX_PLAYERS) return null;
+  join(name, avatar, socket, extra = {}) {
+    if (this.humans().length >= (this.solo ? 1 : MAX_PLAYERS)) return null;
     // Mid-round arrivals watch first; nextRound() frees a bot seat for them.
     const m = {
       id: this.nextId++,
-      name: cleanName(name),
+      name: this.named(name),
       avatar: clampAvatar(avatar),
+      look: PLAIN,
+      level: 0,
+      side: null,
+      team: null,
+      ...extra,
       socket,
       token: randomBytes(24).toString("hex"),
       bot: false,
@@ -70,25 +113,41 @@ export class Room {
       last: { x: 0, z: 0 },
     };
     this.members.push(m);
-    if (this.host === null) this.host = this.owner = m.id;
+    this.owner ??= m.id;
+    this.appoint();
     this.emptySince = 0;
     this.sync();
     return m;
   }
+  // The host is always someone who is here, if anybody is.
+  appoint() {
+    if (!this.members.find((x) => x.id === this.host)?.socket)
+      this.host = this.online()[0]?.id ?? this.humans()[0]?.id ?? null;
+  }
+  // Strangers meet in public rooms, so rude names stay outside.
+  named(name) {
+    return this.isPublic ? publicName(name) : cleanName(name);
+  }
   leave(m, now, hard = false) {
+    // Pay for a run they just finished still reaches them.
+    m.last = m.socket;
     m.socket = null;
     m.goneAt = now;
+    if (this.solo) this.settle();
     if (hard) this.remove(m);
-    if (this.host === m.id) this.host = this.online()[0]?.id ?? this.host;
+    this.appoint();
     if (!this.online().length) this.emptySince = now;
+    this.tally();
     this.sync();
   }
   remove(m) {
+    this.votes.delete(m.id);
     if (m.p && this.phase !== "lobby") {
       m.bot = true;
       m.brain = newBrain(this.settings.difficulty);
       m.temp = true;
       m.token = null;
+      m.who = null;
     } else this.members = this.members.filter((x) => x !== m);
   }
   resume(token, socket) {
@@ -107,13 +166,26 @@ export class Room {
     return { m, old };
   }
   configure(s) {
-    if (this.phase !== "lobby" || !s || typeof s !== "object") return false;
+    if (this.phase !== "lobby" || this.solo || !s || typeof s !== "object")
+      return false;
     const t = this.settings;
     if (s.mode === "single" || s.mode === "show") t.mode = s.mode;
-    if (courseInfo(s.map) || s.map === "random") t.map = s.map;
+    if (s.map === "random" || COURSES.some((c) => c.id === s.map))
+      t.map = s.map;
     if (Number.isInteger(s.bots)) t.bots = Math.max(0, Math.min(11, s.bots));
     if (DIFFICULTY.includes(s.difficulty)) t.difficulty = s.difficulty;
+    if (typeof s.teams === "boolean") t.teams = s.teams;
+    if (s.weather === "mixed" || WEATHERS.includes(s.weather))
+      t.weather = s.weather;
     if (typeof s.isPublic === "boolean") this.isPublic = s.isPublic;
+    for (const m of this.humans()) m.name = this.named(m.name);
+    this.sync();
+    return true;
+  }
+  // Which side someone wants to play on; null leaves it to the draw.
+  pick(m, side) {
+    if (this.phase !== "lobby" || !this.settings.teams) return false;
+    m.side = side === 0 || side === 1 ? side : null;
     this.sync();
     return true;
   }
@@ -130,9 +202,13 @@ export class Room {
         id: m.id,
         name: m.name,
         avatar: m.avatar,
+        look: m.look,
+        level: m.level,
         bot: !!m.bot,
         online: !!m.socket || !!m.bot,
         score: m.score,
+        side: m.side,
+        team: m.team,
         slot: m.p ? m.p.slot : -1,
       })),
     };
@@ -142,78 +218,168 @@ export class Room {
   }
   start() {
     if (this.phase !== "lobby") return "The match already started.";
-    const s = this.settings;
-    const pick = (list, n) => {
-      const a = [...list];
-      return Array.from(
-        { length: n },
-        () => a.splice(randomInt(a.length), 1)[0].id,
-      );
-    };
-    const races = COURSES.filter(
-        (c) => c.type === "race" && c.id !== "longhaul",
-      ),
-      surv = COURSES.filter((c) => c.type === "survival");
-    if (s.mode === "show") {
-      const r = pick(races, 3);
-      this.playlist = [r[0], r[1], pick(surv, 1)[0], r[2], "longhaul"];
-    } else
-      this.playlist = [
-        s.map === "random" ? COURSES[randomInt(COURSES.length)].id : s.map,
-      ];
-    const free = BOT_NAMES.filter(
-      (n) => !this.members.some((m) => m.name === n),
-    );
-    const want = Math.min(MAX_PLAYERS, this.members.length + s.bots);
-    // Cast bots from bodies nobody else is wearing.
-    const bodies = Array.from({ length: AVATARS }, (_, i) => i)
-      .filter((i) => !this.members.some((m) => m.avatar === i))
-      .sort(() => Math.random() - 0.5);
-    while (this.members.length < want)
-      this.members.push({
-        id: this.nextId++,
-        name: free.shift() || "Bot",
-        avatar: bodies.pop() ?? randomInt(AVATARS),
-        bot: true,
-        temp: true,
-        score: 0,
-        brain: newBrain(s.difficulty),
-      });
-    for (const m of this.members) m.score = 0;
+    this.playlist = this.draw();
+    this.fill();
+    this.seats = this.members.length;
+    for (const m of this.members) {
+      m.score = 0;
+      m.late = !m.bot && !m.socket;
+    }
+    this.teamScore = [0, 0];
     this.round = 0;
     this.nextRound();
     return null;
   }
+  // The courses of this match.
+  draw() {
+    const s = this.settings;
+    this.challenge = null;
+    if (s.mode === "practice") return ["practice"];
+    if (s.mode === "daily") {
+      this.challenge = dailyChallenge(dayOf(Date.now()));
+      return [this.challenge.course];
+    }
+    if (s.mode === "single")
+      return [s.map === "random" ? any(COURSES).id : s.map];
+    const races = shuffled(
+      COURSES.filter(
+        (c) => c.type === "race" && !special(c) && c.id !== "longhaul",
+      ),
+    );
+    return [
+      races[0].id,
+      any(COURSES.filter(special)).id,
+      any(COURSES.filter((c) => c.type === "survival")).id,
+      races[1].id,
+      "longhaul",
+    ];
+  }
+  // Bots take the empty places.
+  fill() {
+    const s = this.settings,
+      n = this.members.length;
+    if (this.solo) {
+      if (s.mode === "practice")
+        this.members.push(this.bot("Volunteer", { stooge: true }));
+      return;
+    }
+    let want = Math.min(MAX_PLAYERS, n + s.bots);
+    // A rope has two ends.
+    if (s.teams || this.playlist.includes("tug")) want = Math.max(want, 2);
+    if (s.teams) {
+      // Equal sides, however the humans have split up.
+      const on = [0, 1].map((t) =>
+        Math.min(SIDE, this.members.filter((m) => m.side === t).length),
+      );
+      want = Math.min(
+        MAX_PLAYERS,
+        2 * Math.max(...on, Math.ceil(want / 2), Math.ceil(n / 2)),
+      );
+    }
+    const names = BOT_NAMES.filter(
+      (name) => !this.members.some((m) => m.name === name),
+    );
+    // Cast bots from bodies nobody else is wearing.
+    const bodies = shuffled(
+      Array.from({ length: AVATARS }, (_, i) => i).filter(
+        (i) => !this.members.some((m) => m.avatar === i),
+      ),
+    );
+    while (this.members.length < want)
+      this.members.push(
+        this.bot(names.shift() || "Bot", { avatar: bodies.pop() }),
+      );
+  }
+  bot(name, extra) {
+    return {
+      id: this.nextId++,
+      name,
+      bot: true,
+      temp: true,
+      score: 0,
+      side: null,
+      team: null,
+      look: costume(),
+      level: 0,
+      brain: newBrain(this.settings.difficulty),
+      ...extra,
+      avatar: extra?.avatar ?? randomInt(AVATARS),
+    };
+  }
+  // Two sides: own choice first, then whoever makes them even.
+  split(choice) {
+    const size = [0, 0],
+      put = (m, t) => ((m.team = t), size[t]++),
+      rest = [];
+    for (const m of this.members) {
+      const want = choice ? (m.team ?? m.side) : null;
+      if (want !== null && size[want] < SIDE) put(m, want);
+      else rest.push(m);
+    }
+    rest.sort((a, b) => !!a.bot - !!b.bot);
+    for (const m of rest)
+      put(m, size[0] === size[1] ? randomInt(2) : size[0] < size[1] ? 0 : 1);
+  }
   nextRound() {
-    while (this.members.length > MAX_PLAYERS) {
+    // With sides, a newcomer always replaces a bot so that they stay even.
+    const seats = this.settings.teams ? this.seats : MAX_PLAYERS;
+    while (this.members.length > seats && this.members.some((m) => m.bot)) {
       // A human always takes priority over a bot seat; the weakest bot goes.
       const bots = this.members.filter((m) => m.bot);
       const out = bots.reduce((a, b) => (b.score <= a.score ? b : a));
       this.members = this.members.filter((m) => m !== out);
+      const late = this.members.find((m) => !m.bot && m.team === null);
+      if (late) late.team = out.team;
     }
-    const id = this.playlist[this.round++];
-    this.seed = randomInt(1 << 30);
-    this.course = buildCourse(id, this.seed);
+    const id = this.playlist[this.round++],
+      rope = courseInfo(id).type === "tug",
+      set = this.settings.weather;
+    this.seed = this.challenge?.seed ?? randomInt(1 << 30);
+    this.weather =
+      this.challenge?.weather ??
+      this.outlook ??
+      (this.solo ? "clear" : set === "mixed" ? forecast(this.weather) : set);
+    this.outlook = null;
+    this.course = buildCourse(id, this.seed, this.weather);
     this.world = new World(this.course);
     this.world.onTouch = (part) => {
       if (this.world.touch(part, this.tick))
         this.touches.push([part.id, this.tick]);
     };
     this.touches = [];
-    this.tick = -INTRO - COUNT;
+    // A retry skips the flight over the course.
+    this.tick = -COUNT - (this.again ? 0 : INTRO);
     this.phase = "play";
     this.finishOrder = [];
+    this.votes.clear();
+    this.last = null;
     this.endAt = this.course.time * TICK;
-    const slots = this.members.map((_, i) => i).sort(() => Math.random() - 0.5);
-    this.members.forEach((m, i) => {
-      m.p = newPlayer(this.course, slots[i]);
+    if (this.settings.teams) this.split(true);
+    else if (rope) this.split(false);
+    else for (const m of this.members) m.team = null;
+    const slots = rope
+      ? null
+      : shuffled(this.members.map((_, i) => i)).values();
+    const line = [0, SIDE];
+    // On the rope, slots 0-5 are the left side and 6-11 the right.
+    for (const m of rope ? shuffled(this.members) : this.members) {
+      const slot = this.solo
+        ? +!!m.bot
+        : rope
+          ? line[m.team]++
+          : slots.next().value;
+      m.p = newPlayer(this.course, slot, m.stooge ? this.course.stooge : 0);
+      if (m.team !== null) m.p.team = m.team;
       m.inputs = new Map();
       m.last = { x: 0, z: 0 };
       m.shoveAt = 0;
       m.gained = 0;
+      m.moved = m.outSent = m.settled = false;
+      m.tapped = 0;
       if (m.bot) m.brain = newBrain(this.settings.difficulty);
-    });
+    }
     this.players = this.members.map((m) => m.p);
+    this.tug = rope ? new Tug(this.course, this.players) : null;
     this.sync();
     this.emit(null, "round", this.roundInfo());
   }
@@ -221,6 +387,10 @@ export class Room {
     return {
       course: this.course.id,
       seed: this.seed,
+      weather: this.weather,
+      mode: this.settings.mode,
+      date: this.challenge?.date,
+      teams: this.settings.teams,
       tick: this.tick,
       round: this.round,
       rounds: this.playlist.length,
@@ -232,13 +402,15 @@ export class Room {
     for (const i of list.slice(-12)) {
       if (!Array.isArray(i) || !Number.isInteger(i[0])) continue;
       const [tick, x, z, flags] = i;
-      if (
-        tick <= this.tick ||
-        tick > this.tick + 60 ||
-        !Number.isFinite(x) ||
-        !Number.isFinite(z)
-      )
+      if (tick <= this.tick) {
+        // On the rope a tap counts for the beat it was made on, even when it
+        // arrives late.
+        if (this.tug && flags & 1 && tick > this.tick - 20) this.tap(m, tick);
         continue;
+      }
+      if (tick > this.tick + 60 || !Number.isFinite(x) || !Number.isFinite(z))
+        continue;
+      if (x || z || flags) m.moved = true;
       m.inputs.set(tick, {
         x: Math.max(-1, Math.min(1, x)),
         z: Math.max(-1, Math.min(1, z)),
@@ -247,11 +419,19 @@ export class Room {
       });
     }
   }
+  // Packets repeat recent input, so each tap is counted once.
+  tap(m, tick) {
+    if (tick <= m.tapped || !m.p.rope) return;
+    m.tapped = tick;
+    m.moved = true;
+    this.tug.press(m.p, tick);
+  }
   shove(m, quiet = false) {
     if (
       this.phase !== "play" ||
       this.tick < 0 ||
       !m.p ||
+      this.tug ||
       this.tick < (m.shoveAt || 0)
     )
       return;
@@ -263,10 +443,7 @@ export class Room {
   }
   advance() {
     if (this.phase === "results") {
-      if (--this.wait <= 0) {
-        if (this.round < this.playlist.length) this.nextRound();
-        else this.toLobby();
-      }
+      if (--this.wait <= 0) this.proceed();
       return;
     }
     if (this.phase !== "play") return;
@@ -277,7 +454,14 @@ export class Room {
       const p = m.p;
       if (!p) continue;
       let inp;
-      if (m.bot) inp = botInput(this.world, p, m.brain, t);
+      if (m.stooge) {
+        // Stands in the way and looks at whoever is coming.
+        inp = { x: 0, z: 0 };
+        p.yaw = 0;
+      } else if (m.bot)
+        inp = p.rope
+          ? { jump: botPress(p, t, this.settings.difficulty, Math.random) }
+          : botInput(this.world, p, m.brain, t);
       else {
         inp = m.inputs.get(t);
         m.inputs.delete(t);
@@ -293,9 +477,14 @@ export class Room {
               : { x: 0, z: 0 };
         }
       }
+      if (p.rope) {
+        if (inp.jump) this.tap(m, t);
+        continue;
+      }
       // Rivals shove back when someone is right in front of them.
       if (
         m.bot &&
+        !m.stooge &&
         (t + p.slot * 7) % 40 === 0 &&
         !p.done &&
         Math.random() < SHOVY[this.settings.difficulty]
@@ -304,94 +493,258 @@ export class Room {
       const done = p.done;
       if (done && t > done + 40) inp = { x: 0, z: 0 };
       step(this.world, p, inp, t);
-      if (p.done && !done) {
-        this.finishOrder.push(m.id);
-        this.emit(null, "finish", {
-          id: m.id,
-          place: this.finishOrder.length,
-          time: +(p.done / TICK).toFixed(2),
-        });
-        // The clock tightens once the podium is filled.
-        if (this.finishOrder.length === Math.min(3, this.players.length))
-          this.endAt = Math.min(this.endAt, t + 30 * TICK);
-      }
+      if (p.done && !done) this.crossed(m, t);
       if (p.out && !m.outSent) {
         m.outSent = true;
-        this.emit(null, "out", {
-          id: m.id,
-          left: this.players.filter((q) => !q.out).length,
-        });
+        if (!this.tug)
+          this.emit(null, "out", {
+            id: m.id,
+            left: this.players.filter((q) => !q.out).length,
+          });
       }
       if (m.inputs?.size > 90) m.inputs.clear();
     }
+    const { tug } = this;
+    if (tug) {
+      tug.step(t);
+      if (t >= this.endAt && tug.winner === null) tug.timeUp();
+    }
     separate(this.players);
     this.world.prune(t - 3);
-    const active = this.players.filter((p) => !p.done && !p.out),
-      over = this.course.survival
-        ? active.length <= (this.players.length > 1 ? 1 : 0)
-        : !active.length;
-    if (over || t >= this.endAt) this.finishRound();
+    if (this.over(t)) this.finishRound();
+  }
+  crossed(m, t) {
+    this.finishOrder.push(m.id);
+    this.emit(null, "finish", {
+      id: m.id,
+      place: this.finishOrder.length,
+      time: +(m.p.done / TICK).toFixed(2),
+    });
+    // The clock tightens once the podium is filled.
+    if (this.finishOrder.length === Math.min(3, this.players.length))
+      this.endAt = Math.min(this.endAt, t + 30 * TICK);
+  }
+  over(t) {
+    const { tug } = this;
+    // Time enough to see the losing side go in.
+    if (tug) return tug.winner !== null && t > tug.wonAt + 2.8 * TICK;
+    if (t >= this.endAt) return true;
+    if (this.solo) {
+      const p = this.humans()[0]?.p;
+      return !p || (p.done && t > p.done + 1.5 * TICK);
+    }
+    const active = this.players.filter((p) => !p.done && !p.out);
+    if (!this.course.survival) return !active.length;
+    // Survival ends when only one contestant, or one side, is left.
+    return this.settings.teams
+      ? new Set(active.map((p) => p.team)).size < 2
+      : active.length <= (this.players.length > 1 ? 1 : 0);
   }
   finishRound() {
-    const c = this.course;
-    const rank = this.members.filter((m) => m.p);
+    const { course: c, tug, solo } = this,
+      { teams, difficulty } = this.settings,
+      // Someone in the water when time runs out did not survive it.
+      stayed = (p) => p.out || (c.survival && p.down > 0 ? this.tick : 1e9),
+      crossed = (m) => this.finishOrder.indexOf(m.id),
+      rank = this.members.filter((m) => m.p && !m.stooge);
     rank.sort((a, b) => {
-      if (c.survival) return (b.p.out || 1e9) - (a.p.out || 1e9);
+      const p = a.p,
+        q = b.p;
+      if (tug) return (q.team === tug.winner) - (p.team === tug.winner);
+      if (c.survival) return stayed(q) - stayed(p);
       return (
-        (a.p.done || 1e9) - (b.p.done || 1e9) ||
-        b.p.cp - a.p.cp ||
-        a.p.z - b.p.z
+        (p.done || 1e9) - (q.done || 1e9) ||
+        (p.done && crossed(a) - crossed(b)) ||
+        stayed(q) - stayed(p) ||
+        q.cp - p.cp ||
+        p.z - q.z
       );
     });
-    const table = rank.map((m, i) => {
-      const finished = c.survival || m.p.done;
-      m.gained = finished ? POINTS[i] || 1 : 0;
-      m.score += m.gained;
-      return {
-        id: m.id,
-        name: m.name,
-        avatar: m.avatar,
-        bot: !!m.bot,
-        time: c.survival
-          ? m.p.out
-            ? +(m.p.out / TICK).toFixed(1)
-            : null
-          : m.p.done
-            ? +(m.p.done / TICK).toFixed(2)
-            : null,
-        gained: m.gained,
-        score: m.score,
-      };
+    // Whoever lasted equally long in a survival round shares the place.
+    rank.forEach((m, i) => {
+      const above = rank[i - 1];
+      m.place =
+        i && c.survival && !tug && stayed(above.p) === stayed(m.p)
+          ? above.place
+          : i + 1;
     });
-    for (const m of this.members) m.outSent = false;
+    const round = [0, 0];
+    rank.forEach((m) => {
+      const scored = c.survival || c.type === "climb" || m.p.done;
+      m.gained = solo
+        ? 0
+        : tug
+          ? TUG_POINTS[+(m.team !== tug.winner)]
+          : scored
+            ? POINTS[m.place - 1] || 1
+            : 0;
+      m.score += m.gained;
+      if (teams) round[m.team] += m.gained;
+    });
+    this.teamScore = this.teamScore.map((v, i) => v + round[i]);
+    const seconds = (ticks) => +(ticks / TICK).toFixed(c.survival ? 1 : 2);
+    const table = rank.map((m) => ({
+      id: m.id,
+      name: m.name,
+      avatar: m.avatar,
+      bot: !!m.bot,
+      team: m.team,
+      place: m.place,
+      time: m.p.done
+        ? seconds(m.p.done)
+        : m.p.out && !tug
+          ? seconds(m.p.out)
+          : null,
+      done: !!m.p.done,
+      out: !!m.p.out,
+      gained: m.gained,
+      score: m.score,
+    }));
     this.phase = "results";
-    const final = this.round >= this.playlist.length;
-    this.wait = (final ? RESULTS + 5 : RESULTS) * TICK;
-    this.emit(null, "results", {
+    const final = this.round >= this.playlist.length,
+      ahead = (v) => (v[0] === v[1] ? -1 : +(v[1] > v[0])),
+      best = ahead(round),
+      top = Math.max(...rank.map((m) => m.score));
+    this.wait = solo ? Infinity : (final ? FINAL : RESULTS) * TICK;
+    this.last = {
       table,
       final,
+      type: c.type,
       survival: c.survival,
+      mode: this.settings.mode,
+      date: this.challenge?.date,
       round: this.round,
       rounds: this.playlist.length,
       course: c.id,
-      wait: this.wait / TICK,
-    });
+      weather: this.weather,
+      wait: solo ? null : this.wait / TICK,
+      side: tug ? tug.winner : null,
+      teams: teams ? { round, total: this.teamScore } : null,
+      vote: solo ? null : final ? this.ballot() : [{ id: "next" }],
+    };
+    this.emit(null, "results", this.last);
     this.sync();
+    // Coins, for those who played rather than watched. An account that is here
+    // twice is paid once, for its better place.
+    const paid = new Set();
+    for (const m of rank) {
+      if (m.bot || !m.who || !m.moved || paid.has(m.who)) continue;
+      paid.add(m.who);
+      if (solo) this.settle();
+      else {
+        const others = rank.filter((x) => x.who !== m.who);
+        this.hooks.round?.(m, {
+          points: m.gained,
+          won: tug
+            ? m.team === tug.winner
+            : teams
+              ? m.team === best
+              : m.place === 1,
+          // Only bots are easy or hard, and nobody is their own rival.
+          difficulty: others.some((x) => x.bot) ? difficulty : "normal",
+          rivals: others.length,
+          show:
+            final &&
+            this.playlist.length > 1 &&
+            (teams ? m.team === ahead(this.teamScore) : m.score === top),
+        });
+      }
+    }
   }
-  toLobby() {
+  // Rooms for one: file a finished run, also when its runner leaves or starts
+  // again before the results are up.
+  settle() {
+    const m = this.humans()[0];
+    if (!m?.p?.done || !m.who || !m.moved || m.settled) return;
+    m.settled = true;
+    const time = +(m.p.done / TICK).toFixed(2);
+    if (this.challenge) this.hooks.daily?.(m, this.challenge.date, time);
+    else this.hooks.practice?.(m);
+  }
+  // What everyone can vote for after the last round.
+  ballot() {
+    const { mode, weather } = this.settings,
+      now = mode === "show" ? "show" : this.course.id,
+      sky = () => (weather === "mixed" ? forecast() : weather),
+      more = shuffled(COURSES.filter((c) => c.id !== now)).map((c) => ({
+        id: c.id,
+        weather: sky(),
+      }));
+    return [
+      { id: now, again: true, weather: mode === "show" ? null : sky() },
+      ...more.slice(0, mode === "show" ? 3 : 2),
+      ...(mode === "show" ? [] : [{ id: "show", weather: null }]),
+    ];
+  }
+  vote(m, i) {
+    if (
+      this.phase !== "results" ||
+      !Number.isInteger(i) ||
+      !this.last?.vote?.[i]
+    )
+      return false;
+    this.votes.set(m.id, i);
+    this.tally();
+    return true;
+  }
+  // Votes for each choice, of those who are still here.
+  count() {
+    return this.last.vote.map(
+      (_, i) => this.online().filter((m) => this.votes.get(m.id) === i).length,
+    );
+  }
+  tally() {
+    if (this.phase !== "results" || !this.votes.size) return;
+    const list = this.count(),
+      voters = this.online().length;
+    this.emit(null, "votes", { list, voters });
+    // Everyone has decided: no reason to wait.
+    if (voters && list.reduce((a, b) => a + b) >= voters)
+      this.wait = Math.min(this.wait, 1.2 * TICK);
+  }
+  proceed() {
+    if (this.round < this.playlist.length) return this.nextRound();
+    const count = this.count(),
+      most = Math.max(...count);
+    if (!most || !this.online().length) return this.toLobby();
+    const pick =
+      this.last.vote[any(count.flatMap((n, i) => (n === most ? [i] : [])))];
+    this.clear();
+    if (pick.id === "show") this.settings.mode = "show";
+    else Object.assign(this.settings, { mode: "single", map: pick.id });
+    this.outlook = pick.weather;
+    this.start();
+  }
+  // Rooms for one can start over at any moment.
+  restart() {
+    if (!this.solo) return false;
+    this.settle();
+    this.clear();
+    this.again = true;
+    this.start();
+    return true;
+  }
+  clear() {
     this.phase = "lobby";
     this.members = this.members.filter((m) => !m.bot);
-    for (const m of this.members) m.p = null;
-    if (!this.members.some((m) => m.id === this.host))
-      this.host = this.members[0]?.id ?? null;
+    for (const m of this.members) m.p = m.team = null;
+    this.votes.clear();
+    this.appoint();
+  }
+  toLobby() {
+    this.clear();
     this.sync();
     this.emit(null, "tolobby", {});
   }
   housekeeping(now) {
     const grace = this.phase === "lobby" ? LOBBY_GRACE : GRACE;
-    for (const m of [...this.members])
+    for (const m of [...this.members]) {
+      // Away since the lobby: their time to come back starts with the match.
+      if (m.late && !m.socket) m.goneAt = now;
+      m.late = false;
       if (!m.bot && !m.socket && m.goneAt && now - m.goneAt > grace)
-        (this.remove(m), this.sync());
+        (this.remove(m), this.appoint(), this.sync());
+    }
     return this.emptySince && now - this.emptySince > grace;
   }
   // Compact public state; each human also gets their full physics state.
@@ -415,10 +768,14 @@ export class Room {
           (p.dive > 0 ? 4 : 0) |
           (p.down > 0 ? 8 : 0) |
           (p.out ? 16 : 0) |
-          (p.done ? 32 : 0),
+          (p.done ? 32 : 0) |
+          (p.egg ? 64 : 0) |
+          (p.lost > 0 ? 128 : 0) |
+          (p.rope ? 256 : 0),
       ]);
     }
     const s = { t: this.tick, p: list, e: this.endAt };
+    if (this.tug) s.g = this.tug.state().map((v) => Math.round(v * 1e3) / 1e3);
     if (this.touches.length) {
       s.x = this.touches;
       this.touches = [];
@@ -428,4 +785,3 @@ export class Room {
 }
 export const clampAvatar = (a) =>
   Number.isInteger(a) && a >= 0 && a < AVATARS ? a : randomInt(AVATARS);
-export { EV };

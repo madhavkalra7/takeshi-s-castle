@@ -156,3 +156,40 @@ test("letting go of the stick keeps momentum in the air", () => {
   for (let t = 32; t <= 50; t++) step(world, p, { x: 0, z: 0 }, t);
   assert.ok(p.vz < -4.5, `speed ${p.vz}`);
 });
+
+test("nobody hangs on the post beside an open door", () => {
+  for (const seed of [1, 2, 3]) {
+    const course = buildCourse("splinter", seed),
+      world = new World(course);
+    for (const door of course.parts.filter((q) => q.door && q.pass)) {
+      world.touched.clear();
+      world.touch(door, 0);
+      for (let off = -1.3; off <= 1.31; off += 0.1)
+        for (const angle of [-0.6, -0.3, 0, 0.3, 0.6])
+          for (const jump of [false, true]) {
+            const p = newPlayer(course, 0),
+              z = door.p[2];
+            p.x = door.p[0] + off - Math.sin(angle) * 2.5;
+            p.z = z + 2.5;
+            if (Math.abs(p.x) > 6) continue;
+            let t = 1;
+            for (; t < 120 && p.z > z - 0.7 && !p.stun; t++)
+              step(
+                world,
+                p,
+                {
+                  x: Math.sin(angle),
+                  z: -Math.cos(angle),
+                  jump: jump && t === 8,
+                },
+                t,
+              );
+            // A wide run may still end at the locked door next to it.
+            assert.ok(
+              t < 120,
+              `stuck: seed ${seed}, ${off.toFixed(1)}, ${angle}`,
+            );
+          }
+    }
+  }
+});

@@ -1,0 +1,289 @@
+import { app, isHost, member, touch } from "../app.js";
+import { account } from "../account.js";
+import { $, $$, closeModal, esc, modal, store, toast } from "./kit.js";
+import { ICON, WEATHER, course, grid, levels, skies } from "./labels.js";
+import { bindTalk, talkButton } from "./talk.js";
+import { copy, invite } from "./share.js";
+import { GOOGLE } from "./icons.js";
+import { chip } from "./rewards.js";
+import { openAccount } from "./account.js";
+import { openDaily } from "./daily.js";
+import { openWardrobe } from "./wardrobe.js";
+import { pwa } from "../pwa.js";
+import { AVATARS } from "../people.js";
+import { ORDER } from "../quality.js";
+import { COURSES } from "../../shared/courses.js";
+import { TEAMS } from "../../shared/catalog.js";
+import { dailyChallenge, dayOf } from "../../shared/daily.js";
+
+// Buttons that depend on the phone: shown only where they really work.
+const phoneButtons = () =>
+  (pwa.canInstall ? '<button class="install">Install</button>' : "") +
+  (pwa.canFill
+    ? `<button class="fill">${pwa.full ? "Exit full screen" : "Full screen"}</button>`
+    : "");
+function bindPhone(root = document) {
+  $$(".fill", root).forEach((b) => (b.onclick = () => pwa.toggleFull()));
+  $$(".install", root).forEach(
+    (b) =>
+      (b.onclick = async () => {
+        if (await pwa.install()) return;
+        modal(
+          "<h2>Install HEADLONG</h2><p>On iPhone and iPad this puts the game on your home screen, where it opens without the browser bars.</p><dl><dt>1</dt><dd>Tap the Share button in Safari.</dd><dt>2</dt><dd>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</dd><dt>3</dt><dd>Open HEADLONG from the home screen and turn the phone sideways.</dd></dl>",
+        );
+      }),
+  );
+}
+pwa.onChange(() => {
+  $$(".phone").forEach((e) => (e.innerHTML = phoneButtons()));
+  bindPhone();
+});
+// Marks the chosen button of a segmented control and reports its value.
+const pick = (root, name, done) =>
+  $$(`[data-${name}]`, root).forEach(
+    (b) =>
+      (b.onclick = () => {
+        $$(`[data-${name}]`, root).forEach((x) => {
+          x.classList.toggle("on", x === b);
+          x.setAttribute("aria-pressed", x === b);
+        });
+        done(b.dataset[name]);
+      }),
+  );
+const chosen = (id) =>
+  id === "show" ? { mode: "show" } : { mode: "single", map: id };
+
+const who = () => `<u>Contestant </u>${app.avatar + 1} of ${AVATARS.length}`;
+export function home() {
+  const code = new URLSearchParams(location.search).get("room") || "",
+    day = dailyChallenge(dayOf(Date.now())),
+    rookie = !account.profile?.practiced && store("practiced") !== "1",
+    ui = $("#ui");
+  ui.className = "home";
+  ui.innerHTML = `<section class="hero"><h1>HEADLONG</h1><p>Twelve contestants. ${COURSES.length} obstacle courses. One very cold lake.</p>
+  <label for="name">Your name</label><input id="name" maxlength="16" autocomplete="nickname" value="${esc(store("name") || "")}" placeholder="Player">
+  <div class="row"><button class="${code ? "" : "go"}" id="solo">Play vs bots</button><button id="quick">Quick match</button></div>
+  <div class="row"><button id="create">Create room</button><form id="join"><input id="code" maxlength="5" placeholder="CODE" aria-label="Room code" value="${esc(code)}"><button class="${code ? "go" : ""}">Join</button></form></div>
+  <div class="row"><button id="daily" class="two">Daily challenge<small>${course(day.course).name}</small></button><button id="practice" class="two${rookie ? " new" : ""}">Warm-up<small>${rookie ? "New here? Start with this" : "Learn the moves"}</small></button></div></section>
+  <section class="wardrobe"><button id="prev" aria-label="Previous contestant">‹</button><span>${who()}</span><button id="next" aria-label="Next contestant">›</button><button id="outfit">Outfit</button></section>
+  <nav><button id="account" aria-label="Your account">${chip(app.panel)}</button><button id="signin" aria-label="Sign in with Google" hidden>${GOOGLE}<span>Sign in</span></button><button id="help">How to play</button><button id="settings">Settings</button><span class="phone">${phoneButtons()}</span></nav>`;
+  bindPhone(ui);
+  $("#solo").onclick = soloDialog;
+  $("#quick").onclick = () => app.enter("quick");
+  $("#create").onclick = () => app.enter("create");
+  $("#join").onsubmit = (e) => (
+    e.preventDefault(),
+    app.enter("join", { code: $("#code").value })
+  );
+  $("#daily").onclick = () => openDaily(app.panel);
+  $("#practice").onclick = () => app.enter("practice");
+  $("#outfit").onclick = () => openWardrobe(app.panel);
+  $("#account").onclick = () => openAccount(app.panel);
+  $("#signin").onclick = account.signIn;
+  refreshChip();
+  $("#help").onclick = help;
+  $("#settings").onclick = settings;
+  const turn = (d) => {
+    app.avatar = (app.avatar + d + AVATARS.length) % AVATARS.length;
+    store("avatar", app.avatar);
+    app.audio.play("click", 0.5);
+    $(".wardrobe span").innerHTML = who();
+    app.cast().then(() => [...app.people.values()][0]?.play("wave"));
+  };
+  $("#prev").onclick = () => turn(-1);
+  $("#next").onclick = () => turn(1);
+}
+export function refreshChip() {
+  const el = $("#account");
+  if (!el) return;
+  el.innerHTML = chip(app.panel);
+  if ($("#signin")) $("#signin").hidden = !account.google || !!account.signedIn;
+}
+
+export function soloDialog() {
+  let difficulty = store("level") || "normal",
+    weather = store("weather") || "mixed";
+  const sheet = modal(
+    `<h2>Play vs bots</h2><div class="options">${levels(difficulty)}${skies(weather)}<label class="check"><input type="checkbox" id="teams" ${store("teams") === "1" ? "checked" : ""}> Teams, 6 against 6</label></div>${grid()}`,
+  );
+  pick(sheet, "level", (v) => store("level", (difficulty = v)));
+  pick(sheet, "sky", (v) => store("weather", (weather = v)));
+  $("#teams").onchange = (e) => store("teams", e.target.checked ? "1" : "0");
+  $$("[data-map]", sheet).forEach(
+    (b) =>
+      (b.onclick = () =>
+        app.enter("solo", {
+          settings: {
+            ...chosen(b.dataset.map),
+            bots: 11,
+            difficulty,
+            weather,
+            teams: $("#teams").checked,
+          },
+        })),
+  );
+}
+
+const send = (d) =>
+  app.net.request("settings", d).then((r) => r.error && toast(r.error));
+const room = () => app.lobby.settings;
+const now = () => (room().mode === "show" ? "show" : room().map);
+const bots = () => Math.min(room().bots, 12 - app.lobby.members.length);
+
+export function lobbyUI() {
+  const { lobby } = app,
+    s = room(),
+    host = isHost(),
+    humans = lobby.members.length,
+    ui = $("#ui"),
+    mine = member(app.net.id)?.side ?? null;
+  ui.className = "lobby";
+  ui.innerHTML = `<header><button id="leave">Leave</button><button id="copy" title="Copy invite link"><small>Room code · tap to copy invite</small>${lobby.code}</button><div class="corner"><button id="invite">Invite</button>${talkButton()}<button id="settings" aria-label="Settings">${ICON.menu}</button></div></header>
+  <aside><h2>${course(now()).name}</h2><p>${course(now()).blurb}</p>
+  ${
+    s.teams
+      ? `<div class="seg pickside" role="group" aria-label="Your team">${TEAMS.map((t, i) => `<button data-side="${i}" class="${mine === i ? "on" : ""}" aria-pressed="${mine === i}" style="--c:${t.css}">${t.name} <b>${lobby.members.filter((m) => m.side === i).length}</b></button>`).join("")}</div>`
+      : ""
+  }
+  <small class="sum">${humans} of 12 players${bots() ? `, ${bots()} ${s.difficulty} bots` : ""} · ${s.weather === "mixed" ? "any weather" : WEATHER[s.weather].toLowerCase()}</small>
+  ${
+    host
+      ? '<div class="row"><button id="pick">Course</button><button id="match">Match options</button></div><button class="go" id="start">Start</button>'
+      : `<p class="host">${esc(member(lobby.host)?.name || "The host")} picks the course and starts the match.</p>`
+  }</aside>`;
+  $("#leave").onclick = app.leave;
+  $("#settings").onclick = settings;
+  $("#invite").onclick = invite;
+  $("#copy").onclick = async () => {
+    if (
+      !(await copy(location.origin + "/?room=" + lobby.code, "Invite copied."))
+    )
+      toast("Share this code: " + lobby.code);
+  };
+  bindTalk();
+  $$("[data-side]", ui).forEach(
+    (b) =>
+      (b.onclick = () => {
+        const side = +b.dataset.side;
+        app.net.request("team", { team: mine === side ? null : side });
+      }),
+  );
+  if (!host) return;
+  $("#pick").onclick = () => {
+    const sheet = modal(`<h2>Choose a course</h2>${grid(now())}`);
+    $$("[data-map]", sheet).forEach(
+      (b) => (b.onclick = () => (send(chosen(b.dataset.map)), closeModal())),
+    );
+  };
+  $("#match").onclick = matchOptions;
+  $("#start").onclick = async (e) => {
+    e.target.disabled = true;
+    app.audio.play("gong", 0.5);
+    const r = await app.net.request("start");
+    if (r.error) (toast(r.error), (e.target.disabled = false));
+  };
+}
+function matchOptions() {
+  const s = room(),
+    sheet =
+      modal(`<h2>Match options</h2><div class="line"><span>Bots</span><button data-b="-1" aria-label="Fewer bots">−</button><b id="bots">${bots()}</b><button data-b="1" aria-label="More bots">+</button></div>
+  ${levels(s.difficulty)}<label>Weather</label>${skies(s.weather)}
+  <label class="check"><input type="checkbox" id="teams" ${s.teams ? "checked" : ""}> Two teams, points added up</label>
+  <label class="check"><input type="checkbox" id="pub" ${app.lobby.isPublic ? "checked" : ""}> Let anyone join through Quick match</label>
+  <button class="go" id="done">Done</button>`);
+  let n = bots();
+  $$("[data-b]", sheet).forEach(
+    (b) =>
+      (b.onclick = () => {
+        n = Math.max(
+          0,
+          Math.min(12 - app.lobby.members.length, n + +b.dataset.b),
+        );
+        $("#bots").textContent = n;
+        send({ bots: n });
+      }),
+  );
+  pick(sheet, "level", (difficulty) => send({ difficulty }));
+  pick(sheet, "sky", (weather) => send({ weather }));
+  $("#teams").onchange = (e) => send({ teams: e.target.checked });
+  $("#pub").onchange = (e) => send({ isPublic: e.target.checked });
+  $("#done").onclick = closeModal;
+}
+
+export function help() {
+  const keys = [
+      ["Move", "WASD or arrow keys. The mouse turns the camera."],
+      ["Jump", "Space"],
+      [
+        "Dive",
+        "Q or right click. A dive stretches a jump and tackles anyone it hits, but you slide on landing.",
+      ],
+      ["Shove", "F or left click, when a rival is right in front of you."],
+      ["Chat, wave", "C opens quick chat and dances, T waves."],
+      ["Watch others", "Tab, once you have finished or been knocked out."],
+    ],
+    thumbs = [
+      ["Move", "Left thumb stick. Drag anywhere else to turn the camera."],
+      [
+        "Jump, dive, shove",
+        "The buttons on the right. A dive stretches a jump and tackles anyone it hits. Shove works when a rival is right in front of you.",
+      ],
+      ["Chat", "The speech bubble opens quick chat and dances."],
+      ["Watch others", "Tap the name, once you have finished."],
+    ],
+    games = [
+      ["Races", "Fall in and you restart from your last checkpoint."],
+      ["Survival", "One splash and you are out."],
+      [
+        "Egg Run",
+        "Hard knocks, dives and long drops break the egg. Then it is back to the last nest.",
+      ],
+      [
+        "High Tide",
+        "The water rises. If it covers your checkpoint, the next fall is your last.",
+      ],
+      [
+        "Tug of War",
+        `${touch() ? "Tap Pull" : "Press Space"} on every beat of the drum.`,
+      ],
+      ["Rain", "Wet boards are slippery. Brake early."],
+    ],
+    list = (l) =>
+      `<dl>${l.map(([t, d]) => `<dt>${t}</dt><dd>${d}</dd>`).join("")}</dl>`;
+  modal(
+    `<h2>How to play</h2>${list(touch() ? thumbs : keys)}${list(games)}<p>Every round pays coins for outfits and dances. Gamepads work too.</p>`,
+  );
+}
+
+export function settings() {
+  const { audio, input, lobby } = app;
+  modal(`<h2>Settings</h2><label>Graphics</label><div class="seg">${ORDER.map((q) => `<button data-q="${q}" class="${q === app.quality ? "on" : ""}">${q}</button>`).join("")}</div><p>Resolution adapts on its own to hold 60 fps.</p>
+  ${[
+    ["music", "Music", audio.vol.music, 1],
+    ["sfx", "Sound effects", audio.vol.sfx, 1],
+    ["sens", "Camera speed", input.sens, 2.5],
+  ]
+    .map(
+      ([k, n, v, m]) =>
+        `<label for="r-${k}">${n}</label><input type="range" id="r-${k}" min="${k === "sens" ? 0.2 : 0}" max="${m}" step=".05" value="${v}">`,
+    )
+    .join("")}
+  <div class="phone">${phoneButtons()}</div><label class="check"><input type="checkbox" id="mute" ${store("mute") === "1" ? "checked" : ""}> Hide other players' chat</label><label class="check"><input type="checkbox" id="fps" ${store("fps") === "1" ? "checked" : ""}> Show frame rate</label>${lobby ? '<button id="quit">Leave match</button>' : ""}`);
+  $$("[data-q]").forEach(
+    (b) =>
+      (b.onclick = () => (store("quality", b.dataset.q), location.reload())),
+  );
+  $("#r-music").oninput = (e) => audio.set("music", +e.target.value);
+  $("#r-sfx").oninput = (e) => audio.set("sfx", +e.target.value);
+  $("#r-sens").oninput = (e) => (
+    (input.sens = +e.target.value),
+    store("sens", input.sens)
+  );
+  $("#mute").onchange = (e) => store("mute", e.target.checked ? "1" : "0");
+  $("#fps").onchange = (e) => (
+    store("fps", e.target.checked ? "1" : "0"),
+    document.body.classList.toggle("fps", e.target.checked)
+  );
+  bindPhone($("#modal"));
+  if (lobby) $("#quit").onclick = app.leave;
+}

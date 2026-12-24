@@ -1,0 +1,29 @@
+// The real server, with rounds of a few seconds, for tests that need to see
+// one end.
+import { COURSES } from "../shared/courses.js";
+for (const c of COURSES) c.time = 2;
+// A Google that believes everyone: the code it is given says who comes.
+Object.assign(process.env, {
+  GOOGLE_CLIENT_ID: "test",
+  GOOGLE_CLIENT_SECRET: "test",
+  AUTH_SECRET: "only for these tests",
+});
+const { fetch } = globalThis;
+globalThis.fetch = (url, options) => {
+  if (url !== "https://oauth2.googleapis.com/token") return fetch(url, options);
+  const [sub, nonce] = options.body.get("code").split("."),
+    claims = {
+      iss: "https://accounts.google.com",
+      aud: "test",
+      exp: Date.now() / 1000 + 60,
+      sub,
+      nonce,
+      email: sub + "@example.com",
+    };
+  return Promise.resolve(
+    Response.json({
+      id_token: `x.${Buffer.from(JSON.stringify(claims)).toString("base64url")}.y`,
+    }),
+  );
+};
+await import("../server/index.js");

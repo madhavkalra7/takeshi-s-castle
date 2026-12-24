@@ -4,69 +4,74 @@ import "@fontsource/barlow-condensed/latin-900-italic.css";
 import "@fontsource/dm-sans/latin-400.css";
 import "@fontsource/dm-sans/latin-700.css";
 import "./style.css";
-import { COURSES, buildCourse, courseInfo } from "../shared/courses.js";
+import { buildCourse, courseInfo } from "../shared/courses.js";
 import { EV, TICK } from "../shared/sim.js";
+import { readState } from "../shared/tug.js";
+import { TEAMS } from "../shared/catalog.js";
 import { TIERS, ORDER, detect } from "./quality.js";
 import { progress } from "./assets.js";
 import { Environment, uTime, uHype } from "./world.js";
 import { CourseMesh } from "./coursemesh.js";
-import { Person, AVATARS } from "./people.js";
+import { Weather } from "./weather.js";
+import { Person } from "./people.js";
+import { makeEgg } from "./egg.js";
+import { TugView } from "./tugview.js";
+import { Recorder, Replay } from "./replay.js";
+import { Podium, podiumSpot } from "./podium.js";
 import { Fx } from "./fx.js";
-import { Audio } from "./audio.js";
-import { Input } from "./input.js";
-import { Net } from "./net.js";
 import { pwa } from "./pwa.js";
+import { createRenderer, applyShadows } from "./renderer.js";
+import { app, member } from "./app.js";
+import { account } from "./account.js";
+import { $, clock, closeModal, esc, store, toast } from "./ui/kit.js";
+import { banner, hud, placeBanner, say, updateHud } from "./ui/hud.js";
+import { closeTalk, emote, said } from "./ui/talk.js";
+import {
+  home,
+  lobbyUI,
+  refreshChip,
+  settings,
+  soloDialog,
+} from "./ui/menus.js";
+import {
+  clearGain,
+  nameOf,
+  onGain,
+  onRanked,
+  onVotes,
+  placeOf,
+  showResults,
+  standings,
+  updateWait,
+  winners,
+} from "./ui/results.js";
+import { boast } from "./ui/share.js";
+import { openDaily } from "./ui/daily.js";
+import { stageView } from "./ui/wardrobe.js";
 
-const $ = (s, r = document) => r.querySelector(s),
-  esc = (s) =>
-    String(s ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const ui = $("#ui"),
+const { audio, input, net, people } = app,
   tags = $("#tags"),
   canvas = $("#view");
-const store = (k, v) =>
-  v === undefined
-    ? localStorage.getItem("hl-" + k)
-    : localStorage.setItem("hl-" + k, v);
-let tierName = detect(),
-  tier = TIERS[tierName];
+let tier = TIERS[(app.quality = detect())];
 
-// Renderer ----------------------------------------------------------------
 let renderer;
 try {
-  renderer = new THREE.WebGLRenderer({
-    canvas,
-    antialias: tier.msaa && !tier.post,
-    powerPreference: "high-performance",
-    stencil: false,
-  });
+  renderer = createRenderer(canvas, tier);
 } catch (e) {
   $("#cover").innerHTML =
     "<b>HEADLONG</b><p>This browser could not start WebGL 2. Turn on hardware acceleration, then reload.</p>";
   throw e;
 }
-// Filmic curve plus a light grade (saturation and contrast) in the same step,
-// so the look costs nothing extra on weak graphics chips.
-THREE.ShaderChunk.tonemapping_pars_fragment =
-  THREE.ShaderChunk.tonemapping_pars_fragment.replace(
-    "vec3 CustomToneMapping( vec3 color ) { return color; }",
-    `vec3 CustomToneMapping( vec3 color ) {
-      vec3 c = ACESFilmicToneMapping( color );
-      float l = dot( c, vec3( .2126, .7152, .0722 ) );
-      c = max( mix( vec3( l ), c, 1.16 ), 0. );
-      c = mix( c, c * c * ( 3. - 2. * c ), .28 );
-      return c * mix( vec3( .97, 1., 1.05 ), vec3( 1.03, 1.005, .96 ), smoothstep( 0., .6, l ) );
-    }`,
-  );
-renderer.toneMapping = THREE.CustomToneMapping;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 const scene = new THREE.Scene(),
   camera = new THREE.PerspectiveCamera(62, 1, 0.1, 1500);
 const env = new Environment(renderer, scene),
   mesh = new CourseMesh(scene),
+  weather = new Weather(scene),
   fx = new Fx(scene),
-  audio = new Audio(),
-  input = new Input(canvas),
-  net = new Net();
+  rope = new TugView(scene),
+  podium = new Podium(scene),
+  recorder = new Recorder();
+const view = { w: innerWidth, h: innerHeight };
 let composer = null,
   scale = 1;
 function resize() {
@@ -83,19 +88,19 @@ function resize() {
   renderer.setSize(w, h, false);
   composer?.setPixelRatio(renderer.getPixelRatio());
   composer?.setSize(w, h);
+  Object.assign(view, { w, h });
   camera.aspect = w / h;
-  camera.fov = w < h ? 78 : 62;
+  lens();
+}
+// The rope, the replay and the podium each bring their own.
+function lens() {
+  camera.fov = view.w < view.h ? 78 : 62;
   camera.updateProjectionMatrix();
 }
 new ResizeObserver(resize).observe(canvas);
 addEventListener("resize", resize);
 async function applyTier() {
-  renderer.shadowMap.enabled = tier.shadow > 0;
-  renderer.shadowMap.type = tier.pbr
-    ? THREE.PCFSoftShadowMap
-    : THREE.PCFShadowMap;
-  renderer.shadowMap.autoUpdate = tier.pbr;
-  env.shadows(tier.shadow);
+  applyShadows(renderer, env, tier);
   composer = null;
   if (tier.post) {
     const [
@@ -126,42 +131,32 @@ async function applyTier() {
 }
 
 // State -------------------------------------------------------------------
-let lobby = null,
-  screen = "boot",
-  building = 0,
+let building = 0,
   stage = null,
-  people = new Map(),
-  round = null,
-  results = null,
   watching = 0,
   watchNext = 0,
   places = [],
-  countdown = -99;
-let avatar = Math.max(
-  0,
-  Math.min(
-    AVATARS.length - 1,
-    parseInt(store("avatar") ?? Math.floor(Math.random() * AVATARS.length)) ||
-      0,
-  ),
-);
-const member = (id) => lobby?.members.find((m) => m.id === id);
-let toastTimer;
-function toast(t) {
-  const el = $("#toast");
-  el.textContent = t;
-  el.className = "on";
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.className = ""), 3200);
-}
+  replay = null,
+  // Settles once the podium stands; it is built while the replay runs.
+  raised = null,
+  // Height of the water around the players; only High Tide moves it.
+  sea = 0;
+const alone = () => ["practice", "daily"].includes(app.lobby?.settings.mode);
 progress.on = (v) => ($("#bar").style.width = v * 100 + "%");
 const cover = (on) => ($("#cover").className = on ? "" : "off");
 
+// The team colour someone wears right now, or null for their own clothes.
+const colours = (m) =>
+  app.screen === "lobby"
+    ? app.lobby.settings.teams
+      ? (m.side ?? null)
+      : null
+    : (m.team ?? null);
 async function setPeople(list) {
   const keep = new Set(list.map((m) => m.id));
   for (const [id, p] of people)
     if (!keep.has(id) || p.avatar !== list.find((m) => m.id === id).avatar)
-      (p.dispose(), p.tag.remove(), people.delete(id));
+      (dropEgg(p), p.dispose(), p.tag.remove(), people.delete(id));
   const jobs = [];
   for (const m of list) {
     let p = people.get(m.id);
@@ -169,26 +164,62 @@ async function setPeople(list) {
       p = new Person(scene, m.avatar);
       p.tag = document.createElement("div");
       p.tag.className = "tag";
+      p.tag.innerHTML = "<q></q><span></span>";
       tags.append(p.tag);
       p.visible = false;
+      p.lost = true;
       people.set(m.id, p);
-      p.ready = p.load(tier.chars, tier.shadow > 0, !tier.pbr).catch(() => {});
     }
-    p.tag.textContent = m.name + (m.online === false ? " · away" : "");
+    // Again for anyone whose files did not arrive the last time.
+    if (p.lost) {
+      p.lost = false;
+      p.ready = p.load(tier.chars, tier.shadow > 0, !tier.pbr).catch((e) => {
+        console.error(e);
+        p.lost = true;
+        toast("A contestant failed to load. Check your connection.");
+      });
+    }
+    const team = m.id < 0 ? null : colours(m);
+    p.dress(m.look, team);
+    p.tag.lastChild.textContent =
+      m.id === net.id && ["loading", "play"].includes(app.screen)
+        ? "You"
+        : m.name + (m.online === false ? " · away" : "");
+    p.tag.style.setProperty(
+      "--c",
+      team === null ? "transparent" : TEAMS[team].css,
+    );
     p.tag.classList.toggle("me", m.id === net.id);
     jobs.push(p.ready);
   }
   await Promise.all(jobs);
 }
+// Egg Run: a nest on every head.
+function giveEggs(on) {
+  for (const p of people.values()) {
+    if (!on) dropEgg(p);
+    else if (!p.egg) {
+      p.egg = makeEgg(tier);
+      p.whole = true;
+      p.topper(p.egg.object);
+    }
+  }
+}
+function dropEgg(p) {
+  if (!p.egg) return;
+  p.topper(null);
+  p.egg.dispose();
+  p.egg = null;
+}
 
 // Scenery is built strictly one at a time; a build nobody wants is skipped.
 let queue = Promise.resolve();
 function construct(course, token) {
-  const job = queue.then(
-    () =>
-      token === building &&
-      Promise.all([env.build(course, tier), mesh.build(course, tier)]),
-  );
+  const job = queue.then(async () => {
+    if (token !== building) return;
+    await Promise.all([env.build(course, tier), mesh.build(course, tier)]);
+    await weather.set(course, tier, { env, mesh, renderer });
+  });
   queue = job.catch(() => {});
   return job;
 }
@@ -213,26 +244,64 @@ const stageWorld = {
   touched: new Map(),
 };
 
+const MUSIC = { survival: "survival", tug: "survival", climb: "final" };
+function tidyUp() {
+  app.results = null;
+  app.act = null;
+  if (replay) cut();
+  raised = null;
+  rope.dispose();
+  podium.dispose();
+  lens();
+  clearGain();
+  closeTalk();
+}
+// Playing on the wrong scenery is worse than waiting for the right one.
+async function insist(course, token) {
+  for (let n = 1; token === building; n++)
+    try {
+      return await construct(course, token);
+    } catch (e) {
+      console.error(e);
+      if (n > 4) throw e;
+      toast("The course is slow to load. Trying again…");
+      await new Promise((ok) => setTimeout(ok, 2500));
+    }
+}
 async function startRound(info) {
-  const token = ++building;
-  round = info;
-  results = null;
+  const token = ++building,
+    // A retry on the course that is already standing needs no loading.
+    same =
+      app.screen === "play" &&
+      net.course?.id === info.course &&
+      net.course.seed === info.seed &&
+      net.course.weather === info.weather;
+  tidyUp();
+  app.round = info;
   stage = null;
   places = [];
-  screen = "loading";
+  app.screen = "loading";
   closeModal();
   const first = info.round === 1;
-  cover(true);
+  if (!same) cover(true);
   document.exitPointerLock?.();
   const course = net.begin(info);
+  // Before the first snapshot, which may well arrive while assets load.
+  recorder.reset(course, net.world, { boost: favourites() });
   try {
-    await Promise.all([construct(course, token), setPeople(lobby.members)]);
-  } catch (e) {
-    console.error(e);
-    toast("Some assets failed to load. Check your connection.");
+    await Promise.all([
+      !same && insist(course, token),
+      setPeople(app.lobby.members),
+    ]);
+  } catch {
+    if (token !== building) return;
+    leave();
+    return toast("The course could not be loaded. Check your connection.");
   }
   if (token !== building) return;
   fx.reset(course);
+  giveEggs(course.egg);
+  if (course.type === "tug") rope.build(course, tier);
   renderer.compile(scene, camera);
   for (const p of people.values()) p.play(null);
   input.yaw = Math.PI;
@@ -241,45 +310,159 @@ async function startRound(info) {
   pwa.awake(true);
   input.jump = input.dive = false;
   watching = watchNext = 0;
-  countdown = -99;
-  screen = "play";
+  app.screen = "play";
   audio.music(
-    course.survival ? "survival" : course.id === "longhaul" ? "final" : "race",
+    course.id === "longhaul" ? "final" : MUSIC[course.type] || "race",
   );
   audio.crowd(0.55);
-  if (first) audio.play("horn", 0.5);
-  hud(course);
-  if (results) (net.freeze(), (input.active = false), showResults(results));
+  if (first && !same) audio.play("horn", 0.5);
+  hud(course, {
+    menu: () => (document.exitPointerLock?.(), settings()),
+    again: retry,
+    watch: () => watchNext++,
+  });
+  if (course.type === "tug") rope.hud($("#rope"));
+  if (app.results) (net.freeze(), (input.active = false), wrapUp(app.results));
   cover(false);
 }
+// Whose falls are the most fun to see again.
+const favourites = () =>
+  new Map(
+    app.lobby.members.map((m) => [
+      m.id,
+      m.id === net.id ? 1.5 : m.bot ? 1 : 1.25,
+    ]),
+  );
+const retry = () => net.request("again");
+
+// After a round: the funniest fall, then the table or the podium.
+function wrapUp(r) {
+  if (r.shown) return;
+  r.shown = true;
+  // Everyone on the rope has just seen the only fall there was.
+  const clip = alone() || pulling() ? null : recorder.best();
+  if (r.final && !alone())
+    raised = podium
+      .build(net.course, tier, {
+        water: sea,
+        renderer,
+        camera,
+        people: people.values(),
+      })
+      .then(
+        () => true,
+        (e) => void console.error(e),
+      );
+  if (!clip) return celebrate(r);
+  replay = new Replay(clip, net.world);
+  replay.hero = clip.id;
+  app.act = "replay";
+  $("#ui").className = "replay";
+  $("#ui").innerHTML =
+    `<div class="caption"><small>Replay</small><b>${esc(clip.title)}</b><span>${nameOf(clip.id)}</span></div><button id="skip">Skip</button>`;
+  $("#skip").onclick = endReplay;
+  audio.play("woosh2", 0.7, 0.6);
+}
+// Gives the world its tiles and the camera its lens back.
+function cut() {
+  replay?.stop();
+  replay = null;
+  resize();
+}
+function endReplay() {
+  if (app.act !== "replay") return;
+  cut();
+  cam.snap = true;
+  if (app.results) celebrate(app.results);
+}
+function celebrate(r) {
+  app.act = "table";
+  if (raised) {
+    const rows = winners(r)
+      .slice(0, 3)
+      .map((m) => ({
+        person: people.get(m.id),
+        name: m.name,
+        place: placeOf(r, m),
+        dance: member(m.id)?.look?.dance || "cheer",
+        team: m.team,
+      }))
+      .filter((w) => w.person);
+    raised.then((ok) => {
+      if (!ok || app.results !== r || app.act !== "table") return;
+      podium.show(rows, { fx, audio });
+      app.act = "podium";
+    });
+    audio.play("fanfare", 0.7);
+  }
+  showResults(r, {
+    share: () => share(r),
+    again: retry,
+    home: leave,
+    race: () => (leave(), soloDialog()),
+    board: () => openDaily(app.panel),
+  });
+}
+async function share(r) {
+  if (r.mode === "daily")
+    return boast(
+      `I ran today's HEADLONG challenge (${courseInfo(r.course).name}) in ${clock(r.table[0].time)}. Your turn:`,
+    );
+  const title = $(".results h2")?.textContent || "HEADLONG",
+    lines = standings(r)
+      .slice(0, 3)
+      .map((m) => `${placeOf(r, m)}. ${m.name}`),
+    photo =
+      app.act === "podium" &&
+      (await podium
+        .photo(renderer, scene, camera, { title, lines })
+        .catch(() => null));
+  resize();
+  boast(`${title} in HEADLONG. Come and beat us:`, photo);
+}
+
 async function toMenu(kind) {
   pwa.awake(false);
   input.active = false;
   document.exitPointerLock?.();
   net.reset();
-  round = results = null;
+  tidyUp();
+  giveEggs(false);
+  app.round = null;
   audio.music("menu");
   audio.crowd(0.18);
-  screen = kind;
+  app.screen = kind;
   if (kind === "home") home();
   else lobbyUI();
   await showStage();
-  if (screen !== kind) return;
+  if (app.screen !== kind) return;
   for (const p of people.values()) p.play(null);
-  await stageCast();
-  if (screen === kind) cover(false);
+  await cast();
+  if (app.screen === kind) cover(false);
 }
-async function stageCast() {
-  if (screen === "home") await setPeople([{ id: -1, name: "", avatar }]);
-  else if (screen === "lobby" && lobby) await setPeople(lobby.members);
-  let i = 0;
-  const n = people.size;
-  for (const p of people.values()) {
+// The line-up on the menu stage.
+let trying = null;
+async function cast() {
+  let list = [];
+  if (app.screen === "home")
+    list = [
+      { id: -1, name: "", avatar: app.avatar, look: trying || account.look },
+    ];
+  else if (app.screen === "lobby" && app.lobby)
+    // Team mates stand together.
+    list = [...app.lobby.members].sort(
+      (a, b) => (a.side ?? 0.5) - (b.side ?? 0.5),
+    );
+  await setPeople(list);
+  const n = list.length;
+  list.forEach((m, i) => {
+    const p = people.get(m.id);
+    if (!p) return;
     p.visible = true;
     const row = Math.floor(i / 6),
       cols = Math.min(6, n - row * 6);
     p.stage =
-      screen === "home"
+      app.screen === "home"
         ? [-1.15, 2.4, -6.4, Math.PI + 0.28]
         : [
             ((i % 6) - (cols - 1) / 2) * 1.05 + (row % 2) * 0.4,
@@ -287,9 +470,9 @@ async function stageCast() {
             -5.4 + row * 1.5,
             Math.PI,
           ];
-    i++;
-  }
+  });
 }
+const myself = () => people.get(app.screen === "home" ? -1 : net.id);
 
 // Networking --------------------------------------------------------------
 const session = (v) =>
@@ -298,34 +481,66 @@ const session = (v) =>
     : v
       ? sessionStorage.setItem("hl-seat", JSON.stringify(v))
       : sessionStorage.removeItem("hl-seat");
-async function enter(mode, extra = {}) {
+// These start by themselves: there is no lobby to look at.
+const DIRECT = ["solo", "practice", "daily"];
+let entering = false;
+async function enter(mode, extra) {
+  // One door at a time, however often it is clicked.
+  if (entering) return;
+  entering = true;
+  await knock(mode, extra).finally(() => (entering = false));
+}
+async function knock(mode, extra = {}) {
   audio.unlock();
   audio.play("click", 0.6);
   if (!net.socket.connected)
     return toast("Still connecting to the server. Try again in a second.");
   const name = ($("#name")?.value || store("name") || "Player").trim();
   store("name", name);
-  const r = await net.request("enter", { mode, name, avatar, ...extra });
+  const r = await net.request("enter", {
+    mode,
+    name,
+    avatar: app.avatar,
+    ...extra,
+  });
   if (r.error) return toast(r.error);
-  accept(r);
+  accept(r, DIRECT.includes(mode));
   if (mode === "solo") {
     const s = await net.request("start");
-    if (s.error) toast(s.error);
+    if (s.error && app.screen === "loading" && !app.round)
+      (toast(s.error), toMenu("lobby"));
   }
 }
-function accept(r) {
+function accept(r, direct) {
   net.id = r.id;
-  lobby = r.lobby;
-  session({ code: lobby.code, token: r.token });
-  history.replaceState({}, "", "?room=" + lobby.code);
+  app.lobby = r.lobby;
+  session({ code: r.lobby.code, token: r.token });
+  history.replaceState(
+    {},
+    "",
+    alone() ? location.pathname : "?room=" + r.lobby.code,
+  );
   closeModal();
-  if (r.round) startRound(r.round);
-  else toMenu("lobby");
+  if (r.round) return startRound(r.round);
+  if (direct) {
+    building++;
+    stage = null;
+    app.screen = "loading";
+    return cover(true);
+  }
+  toMenu("lobby");
+  // Back in the middle of the results: the vote is still open.
+  if (r.results) finished(r.results, r.left);
+}
+function finished(r, left = r.wait) {
+  app.results = r;
+  r.until = left == null ? 0 : performance.now() + left * 1000;
+  if (app.screen === "lobby") celebrate(r);
 }
 function leave() {
   net.socket.emit("leave");
   session(null);
-  lobby = null;
+  app.lobby = null;
   history.replaceState({}, "", location.pathname);
   closeModal();
   toMenu("home");
@@ -334,79 +549,86 @@ const S = net.socket;
 S.on("connect", async () => {
   net.probe();
   document.body.classList.remove("offline");
+  account.hello();
   // An invite link to a different room wins over an old seat in this tab.
   const s = session(),
     asked = new URLSearchParams(location.search).get("room");
-  if (s && (lobby || !asked || asked.toUpperCase() === s.code)) {
+  if (s && (app.lobby || !asked || asked.toUpperCase() === s.code)) {
     const r = await net.request("enter", { mode: "resume", ...s });
     if (!r.error) return accept(r);
     session(null);
-    if (lobby)
+    if (app.lobby)
       (toast("Your seat expired while you were offline."),
-        (lobby = null),
+        (app.lobby = null),
         toMenu("home"));
   }
 });
 for (const e of ["disconnect", "connect_error"])
   S.on(e, () => document.body.classList.add("offline"));
-S.on(
-  "replaced",
-  () => (
-    session(null),
-    (lobby = null),
-    toast("This seat was opened in another tab."),
-    toMenu("home")
-  ),
+const thrown = (text) => (
+  session(null),
+  (app.lobby = null),
+  toast(text),
+  toMenu("home")
 );
-S.on(
-  "closed",
-  (m) => (session(null), (lobby = null), toast(m), toMenu("home")),
-);
+S.on("replaced", () => thrown("This seat was opened in another tab."));
+S.on("closed", thrown);
 S.on("lobby", (l) => {
-  lobby = l;
-  if (screen === "lobby") (lobbyUI(), stageCast());
-  else if (screen === "play") setPeople(l.members);
+  // News from a room this player has just left.
+  if (l.code !== app.lobby?.code) return;
+  app.lobby = l;
+  if (app.screen === "lobby" && !app.results) (lobbyUI(), cast());
+  // When a new match is starting, startRound() brings its own cast.
+  else if (app.screen === "play" && !(app.results && l.phase === "play"))
+    setPeople(l.members);
 });
-S.on("round", (r) => startRound(r));
+S.on("round", (r) => app.lobby && startRound(r));
 S.on("s", (s) => net.snapshot(s));
+net.onSnapshot = (s) => !app.results && recorder.add(s);
 S.on("finish", (d) => {
-  const m = member(d.id);
   places[d.id] = d.place;
-  say(
-    `<b>${d.place}${["st", "nd", "rd"][d.place - 1] || "th"}</b> ${esc(m?.name)} <i>${clock(d.time)}</i>`,
-  );
-  people.get(d.id)?.play(d.place < 4 ? "cheer" : "clap", true);
+  const mine = d.id === net.id;
+  if (!alone())
+    say(
+      `<b>${d.place}${["st", "nd", "rd"][d.place - 1] || "th"}</b> ${nameOf(d.id)} <i>${clock(d.time)}</i>`,
+    );
+  people
+    .get(d.id)
+    ?.play(d.place < 4 ? member(d.id)?.look?.dance || "cheer" : "clap", true);
   uHype.value = 1.4;
-  if (d.place < 4 || d.id === net.id)
+  if (d.place < 4 || mine)
     fx.confetti(
       0,
       net.course.topY + 3,
       net.course.finishZ - 1,
-      d.id === net.id ? 140 : 60,
+      mine ? 140 : 60,
     );
-  audio.play("applause", d.id === net.id ? 0.8 : 0.35);
-  if (d.id === net.id) {
-    audio.play(d.place < 4 ? "fanfare" : "win", 0.6);
-    const key = "best-" + net.course.id,
-      best = +store(key) || Infinity,
-      record = d.time < best;
-    if (record) store(key, d.time);
-    banner(
-      d.place === 1
-        ? "FIRST!"
-        : `${d.place}${["st", "nd", "rd"][d.place - 1] || "th"} PLACE`,
-      clock(d.time) +
-        (record
-          ? best < 1e9
-            ? " · NEW PERSONAL BEST"
-            : " · FIRST FINISH"
-          : ""),
-    );
+  audio.play("applause", mine ? 0.8 : 0.35);
+  if (!mine) return;
+  audio.play(d.place < 4 ? "fanfare" : "win", 0.6);
+  if (net.course.id === "practice") {
+    store("practiced", "1");
+    return banner("DONE!", "That is all there is to it.");
   }
+  const key = "best-" + net.course.id,
+    best = +store(key) || Infinity,
+    record = d.time < best;
+  if (record) store(key, d.time);
+  const small = record
+    ? best < 1e9
+      ? "NEW PERSONAL BEST"
+      : "FIRST FINISH"
+    : "";
+  if (alone()) banner(clock(d.time), small);
+  else placeBanner(d, clock(d.time) + (small && ` · ${small}`));
 });
 S.on("out", (d) => {
-  say(`${esc(member(d.id)?.name)} is out · <b>${d.left}</b> left`);
-  if (d.id === net.id) banner("SPLASHED OUT", `${d.left} still standing`);
+  const wet = net.course?.type === "climb";
+  say(
+    `${nameOf(d.id)} ${wet ? "was caught by the water" : "is out"} · <b>${d.left}</b> left`,
+  );
+  if (d.id === net.id)
+    banner(wet ? "TOO SLOW" : "SPLASHED OUT", `${d.left} still in`);
   audio.play("crowd_ooh", 0.5);
 });
 S.on("shove", (d) => {
@@ -415,342 +637,72 @@ S.on("shove", (d) => {
   audio.any(["woosh1", "woosh2"], 1, 1, p?.root.position);
   if (d.to) audio.any(["hit01", "hit02"], 0.9, 1, p?.root.position);
 });
-S.on("emote", (id) => people.get(id)?.play("wave"));
+S.on("emote", ({ id, e }) => people.get(id)?.play(e));
+S.on("chat", said);
+S.on("votes", onVotes);
+S.on("gain", onGain);
+S.on("ranked", onRanked);
 S.on("results", (r) => {
-  results = r;
-  results.until = performance.now() + r.wait * 1000;
+  if (!app.lobby) return;
+  clearGain();
+  finished(r);
   net.freeze();
   input.active = false;
   document.exitPointerLock?.();
   audio.crowd(0.9);
   audio.play("applause", 0.7);
-  setTimeout(() => results === r && screen === "play" && showResults(r), 1100);
+  setTimeout(
+    () => app.results === r && app.screen === "play" && wrapUp(r),
+    1100,
+  );
 });
-S.on("tolobby", () => toMenu("lobby"));
+S.on("tolobby", () => app.lobby && toMenu("lobby"));
 
-// Menus -------------------------------------------------------------------
-// Buttons that depend on the phone: shown only where they really work.
-const phoneButtons = () =>
-  (pwa.canInstall ? '<button class="install">Install</button>' : "") +
-  (pwa.canFill
-    ? `<button class="fill">${pwa.full ? "Exit full screen" : "Full screen"}</button>`
-    : "");
-function bindPhone(root = document) {
-  root
-    .querySelectorAll(".fill")
-    .forEach((b) => (b.onclick = () => pwa.toggleFull()));
-  root.querySelectorAll(".install").forEach(
-    (b) =>
-      (b.onclick = async () => {
-        if (await pwa.install()) return;
-        modal(
-          "<h2>Install HEADLONG</h2><p>On iPhone and iPad this puts the game on your home screen, where it opens without the browser bars.</p><dl><dt>1</dt><dd>Tap the Share button in Safari.</dd><dt>2</dt><dd>Choose <b>Add to Home Screen</b>, then <b>Add</b>.</dd><dt>3</dt><dd>Open HEADLONG from the home screen and turn the phone sideways.</dd></dl>",
-        );
-      }),
-  );
-}
-pwa.onChange(() => {
-  document
-    .querySelectorAll(".phone")
-    .forEach((e) => (e.innerHTML = phoneButtons()));
-  bindPhone();
-});
-const label = (id) =>
-  id === "random"
-    ? "Random course"
-    : id === "show"
-      ? "Full show"
-      : courseInfo(id).name;
-function home() {
-  const code = new URLSearchParams(location.search).get("room") || "";
-  ui.className = "home";
-  ui.innerHTML = `<section class="hero"><h1>HEADLONG</h1><p>Twelve contestants. Fourteen obstacle courses. One very cold lake.</p>
-  <label for="name">Your name</label><input id="name" maxlength="16" autocomplete="nickname" value="${esc(store("name") || "")}" placeholder="Player">
-  <div class="row"><button class="go" id="solo">Play vs bots</button><button id="quick">Quick match</button></div>
-  <div class="row"><button id="create">Create room</button><form id="join"><input id="code" maxlength="5" placeholder="CODE" aria-label="Room code" value="${esc(code)}"><button>Join</button></form></div></section>
-  <section class="wardrobe"><button id="prev" aria-label="Previous contestant">‹</button><span>Contestant ${avatar + 1} of ${AVATARS.length}</span><button id="next" aria-label="Next contestant">›</button></section>
-  <nav><button id="courses">Courses</button><button id="help">How to play</button><button id="settings">Settings</button><span class="phone">${phoneButtons()}</span></nav>`;
-  bindPhone(ui);
-  $("#solo").onclick = soloDialog;
-  $("#quick").onclick = () => enter("quick");
-  $("#create").onclick = () => enter("create");
-  $("#join").onsubmit = (e) => (
-    e.preventDefault(),
-    enter("join", { code: $("#code").value })
-  );
-  $("#help").onclick = help;
-  $("#settings").onclick = settings;
-  $("#courses").onclick = () =>
-    modal(
-      `<h2>Courses</h2><div class="grid">${COURSES.map((c) => card(c)).join("")}</div>`,
-    );
-  const turn = (d) => {
-    avatar = (avatar + d + AVATARS.length) % AVATARS.length;
-    store("avatar", avatar);
-    audio.play("click", 0.5);
-    $(".wardrobe span").textContent =
-      `Contestant ${avatar + 1} of ${AVATARS.length}`;
-    stageCast().then(() => [...people.values()][0]?.play("wave"));
-  };
-  $("#prev").onclick = () => turn(-1);
-  $("#next").onclick = () => turn(1);
-}
-const card = (c, on, tag = "div") =>
-  `<${tag} class="card ${on ? "on" : ""}" data-map="${c.id}">${c.id === "show" || c.id === "random" ? `<i class="art">${c.id === "show" ? "5" : "?"}</i>` : `<img src="/game/shots/${c.id}.webp" alt="" loading="lazy">`}<b>${c.name}</b><small>${c.type === "race" ? "Race" : c.type === "survival" ? "Last one standing" : c.type}${+store("best-" + c.id) ? ` · best ${clock(+store("best-" + c.id))}` : ""}</small><p>${c.blurb}</p></${tag}>`;
-const EXTRA = [
-  {
-    id: "show",
-    name: "Full show",
-    type: "5 rounds, points add up",
-    blurb: "Three races, a survival round and the finale.",
+// What the outfit, daily and account panels may use.
+app.panel = {
+  net,
+  audio,
+  get profile() {
+    return account.profile;
   },
-  {
-    id: "random",
-    name: "Random course",
-    type: "Surprise",
-    blurb: "Let the draw decide.",
+  get durable() {
+    return account.durable;
   },
-];
-function mapGrid(cur) {
-  return `<div class="grid">${[...EXTRA, ...COURSES].map((c) => card(c, c.id === cur, "button")).join("")}</div>`;
-}
-const toSettings = (id) =>
-  id === "show" ? { mode: "show" } : { mode: "single", map: id };
-function soloDialog() {
-  let level = store("level") || "normal";
-  modal(
-    `<h2>Play vs bots</h2><div class="seg" role="group" aria-label="Bot difficulty">${["easy", "normal", "hard"].map((d) => `<button data-d="${d}" class="${d === level ? "on" : ""}">${d}</button>`).join("")}</div>${mapGrid()}`,
-  );
-  document.querySelectorAll("[data-d]").forEach(
-    (b) =>
-      (b.onclick = () => {
-        level = b.dataset.d;
-        store("level", level);
-        document
-          .querySelectorAll("[data-d]")
-          .forEach((x) => x.classList.toggle("on", x === b));
-      }),
-  );
-  document.querySelectorAll("#modal [data-map]").forEach(
-    (b) =>
-      (b.onclick = () =>
-        enter("solo", {
-          settings: {
-            ...toSettings(b.dataset.map),
-            bots: 11,
-            difficulty: level,
-          },
-        })),
-  );
-}
-function lobbyUI() {
-  const s = lobby.settings,
-    host = lobby.host === net.id,
-    cur = s.mode === "show" ? "show" : s.map,
-    humans = lobby.members.length;
-  ui.className = "lobby";
-  ui.innerHTML = `<header><button id="leave">Leave</button><button id="copy" title="Copy invite link"><small>Room code · tap to copy invite</small>${lobby.code}</button><button id="settings">Settings</button></header>
-  <aside><h2>${label(cur)}</h2><p>${cur === "show" ? EXTRA[0].blurb : cur === "random" ? EXTRA[1].blurb : courseInfo(cur).blurb}</p>
-  ${
-    host
-      ? `<button id="pick">Change course</button>
-  <div class="line"><span>Bots</span><button data-b="-1" aria-label="Fewer bots">−</button><b>${Math.min(s.bots, 12 - humans)}</b><button data-b="1" aria-label="More bots">+</button></div>
-  <div class="seg">${["easy", "normal", "hard"].map((d) => `<button data-d="${d}" class="${d === s.difficulty ? "on" : ""}">${d}</button>`).join("")}</div>
-  <label class="check"><input type="checkbox" id="pub" ${lobby.isPublic ? "checked" : ""}> Let anyone join through Quick match</label>
-  <button class="go" id="start">Start</button>`
-      : `<p>${esc(member(lobby.host)?.name || "The host")} picks the course and starts the match.</p>`
-  }
-  <small>${humans} of 12 players here${s.bots ? `, up to ${Math.min(s.bots, 12 - humans)} bots join at the start` : ""}</small></aside>`;
-  $("#leave").onclick = leave;
-  $("#settings").onclick = settings;
-  $("#copy").onclick = async () => {
-    try {
-      await navigator.clipboard.writeText(
-        location.origin + "/?room=" + lobby.code,
-      );
-      toast("Invite link copied.");
-    } catch {
-      toast("Share this code: " + lobby.code);
-    }
-  };
-  if (!host) return;
-  const send = (d) =>
-    net.request("settings", d).then((r) => r.error && toast(r.error));
-  $("#pick").onclick = () => {
-    modal(`<h2>Choose a course</h2>${mapGrid(cur)}`);
-    document
-      .querySelectorAll("#modal [data-map]")
-      .forEach(
-        (b) =>
-          (b.onclick = () => (send(toSettings(b.dataset.map)), closeModal())),
-      );
-  };
-  ui.querySelectorAll("[data-b]").forEach(
-    (b) =>
-      (b.onclick = () =>
-        send({
-          bots: Math.max(
-            0,
-            Math.min(11, Math.min(s.bots, 12 - humans) + +b.dataset.b),
-          ),
-        })),
-  );
-  ui.querySelectorAll("[data-d]").forEach(
-    (b) => (b.onclick = () => send({ difficulty: b.dataset.d })),
-  );
-  $("#pub").onchange = (e) => send({ isPublic: e.target.checked });
-  $("#start").onclick = async (e) => {
-    e.target.disabled = true;
-    audio.play("gong", 0.5);
-    const r = await net.request("start");
-    if (r.error) (toast(r.error), (e.target.disabled = false));
-  };
-}
-function modal(html) {
-  $("#modal").innerHTML =
-    `<div class="sheet" role="dialog" aria-modal="true"><button class="x" aria-label="Close">×</button>${html}</div>`;
-  $("#modal").className = "on";
-  $("#modal .x").onclick = closeModal;
-  $("#modal").onclick = (e) => e.target.id === "modal" && closeModal();
-}
-function closeModal() {
-  $("#modal").className = "";
-  $("#modal").innerHTML = "";
-}
-addEventListener("keydown", (e) => e.key === "Escape" && closeModal());
-function help() {
-  modal(
-    `<h2>How to play</h2><dl>${input.touch ? "<dt>Move</dt><dd>Left thumb stick. Drag anywhere else to turn the camera.</dd><dt>Jump, dive, shove</dt><dd>The buttons on the right. A dive stretches a jump and tackles anyone it hits. Shove works when a rival is right in front of you.</dd>" : `<dt>Move</dt><dd>WASD or arrow keys. The mouse turns the camera.</dd><dt>Jump</dt><dd>Space</dd><dt>Dive</dt><dd>Q or right click. A dive stretches a jump and tackles anyone it hits, but you slide on landing.</dd><dt>Shove</dt><dd>F or left click, when a rival is right in front of you.</dd><dt>Wave</dt><dd>T</dd><dt>Watch others</dt><dd>Tab, once you have finished or been knocked out. On a phone, tap the name.</dd>`}</dl><p>In races, fall in and you restart from your last checkpoint. In survival rounds, one splash and you are out. Gamepads and touch screens work too.</p>`,
-  );
-}
-function settings() {
-  modal(`<h2>Settings</h2><label>Graphics</label><div class="seg">${ORDER.map((q) => `<button data-q="${q}" class="${q === tierName ? "on" : ""}">${q}</button>`).join("")}</div><p>Resolution adapts on its own to hold 60 fps.</p>
-  ${[
-    ["music", "Music", audio.vol.music, 1],
-    ["sfx", "Sound effects", audio.vol.sfx, 1],
-    ["sens", "Camera speed", input.sens, 2.5],
-  ]
-    .map(
-      ([k, n, v, m]) =>
-        `<label for="r-${k}">${n}</label><input type="range" id="r-${k}" min="${k === "sens" ? 0.2 : 0}" max="${m}" step=".05" value="${v}">`,
-    )
-    .join("")}
-  <div class="phone">${phoneButtons()}</div><label class="check"><input type="checkbox" id="fps" ${store("fps") === "1" ? "checked" : ""}> Show frame rate</label>${lobby ? '<button id="quit">Leave match</button>' : ""}`);
-  document
-    .querySelectorAll("[data-q]")
-    .forEach(
-      (b) =>
-        (b.onclick = () => (store("quality", b.dataset.q), location.reload())),
-    );
-  $("#r-music").oninput = (e) => audio.set("music", +e.target.value);
-  $("#r-sfx").oninput = (e) => audio.set("sfx", +e.target.value);
-  $("#r-sens").oninput = (e) => (
-    (input.sens = +e.target.value),
-    store("sens", input.sens)
-  );
-  $("#fps").onchange = (e) => (
-    store("fps", e.target.checked ? "1" : "0"),
-    document.body.classList.toggle("fps", e.target.checked)
-  );
-  bindPhone($("#modal"));
-  if (lobby) $("#quit").onclick = leave;
-}
+  get code() {
+    return account.code;
+  },
+  get google() {
+    return account.google;
+  },
+  get signedIn() {
+    return account.signedIn;
+  },
+  signIn: account.signIn,
+  signOut: account.signOut,
+  set: account.set,
+  tryOn(look) {
+    trying = look;
+    myself()?.dress(look || account.look, null);
+  },
+  dance(id, loop = false) {
+    const p = myself();
+    p?.play(null);
+    p?.play(id, loop);
+  },
+  playDaily: () => enter("daily"),
+  useCode: account.use,
+  forget: account.forget,
+};
+Object.assign(app, { enter, leave, cast });
+account.swapped = () => app.screen === "home" && (home(), cast());
+account.change = () => {
+  refreshChip();
+  if (app.screen === "home" && !trying) myself()?.dress(account.look, null);
+};
 document.body.classList.toggle("fps", store("fps") === "1");
 document.body.append(
   Object.assign(document.createElement("div"), { id: "fpsbox" }),
 );
-
-// HUD ---------------------------------------------------------------------
-const clock = (s) =>
-  s == null
-    ? "–"
-    : `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, "0")}`;
-function hud(course) {
-  ui.className = "hud";
-  ui.innerHTML = `<div class="top"><div id="place"></div><div id="time"></div><button id="menu" aria-label="Settings">☰</button></div>
-  ${course.survival ? "" : '<div id="track"><i></i></div>'}<div id="feed"></div><div id="banner"></div><div id="intro"><small>${round.rounds > 1 ? `Round ${round.round} of ${round.rounds}` : course.survival ? "Last one standing" : "Race"}</small><h2>${course.name}</h2><p>${course.blurb}</p></div><div id="watch"></div>
-  ${input.touch ? '<div class="stick"><i></i></div><div class="pads"><button class="t-shove">Shove</button><button class="t-dive">Dive</button><button class="t-jump">Jump</button></div>' : '<div class="keys"><kbd>WASD</kbd> run <kbd>Space</kbd> jump <kbd>Q</kbd> dive <kbd>F</kbd> shove</div>'}`;
-  $("#watch").onclick = () => watchNext++;
-  $("#menu").onclick = () => (document.exitPointerLock?.(), settings());
-  input.bindTouch(ui);
-}
-function say(html) {
-  const f = $("#feed");
-  if (!f) return;
-  const d = document.createElement("div");
-  d.innerHTML = html;
-  f.prepend(d);
-  while (f.children.length > 4) f.lastChild.remove();
-  setTimeout(() => d.remove(), 5000);
-}
-let bannerTimer;
-function banner(big, small = "", ms = 2600) {
-  const b = $("#banner");
-  if (!b) return;
-  b.innerHTML = `<b>${big}</b><span>${small}</span>`;
-  b.className = "";
-  void b.offsetWidth;
-  b.className = "on";
-  clearTimeout(bannerTimer);
-  bannerTimer = setTimeout(() => (b.className = ""), ms);
-}
-function showResults(r) {
-  const next = r.final ? "Back to the lobby in" : "Next round in";
-  ui.className = "results";
-  ui.innerHTML = `<section><small>${r.rounds > 1 ? (r.final ? "Final standings" : `After round ${r.round} of ${r.rounds}`) : label(r.course)}</small><h2>${esc((r.rounds > 1 && r.final ? [...r.table].sort((a, b) => b.score - a.score) : r.table)[0].name)} wins${r.rounds > 1 && r.final ? " the show" : ""}</h2><table>${(r.rounds > 1 ? [...r.table].sort((a, b) => b.score - a.score) : r.table).map((m, i) => `<tr class="${m.id === net.id ? "me" : ""}"><td>${i + 1}</td><td><img src="/game/thumbs/${AVATARS[m.avatar]}.webp" alt=""></td><td>${esc(m.name)}</td><td>${r.survival ? (m.time ? "out at " + clock(m.time) : "survived") : m.time ? clock(m.time) : "did not finish"}</td><td>+${m.gained}</td>${r.rounds > 1 ? `<td><b>${m.score}</b></td>` : ""}</tr>`).join("")}</table><p>${next} <span id="wait"></span></p></section>`;
-}
-let hudAt = 0;
-function updateHud(now) {
-  if (now < hudAt || screen !== "play" || results) return;
-  hudAt = now + 100;
-  const t = net.serverTick,
-    c = net.course,
-    me = net.me;
-  if (!$("#time")) return;
-  const left = Math.max(0, (net.endAt - Math.max(0, t)) / TICK);
-  $("#time").textContent =
-    t < 0
-      ? ""
-      : `${Math.floor(left / 60)}:${String(Math.floor(left % 60)).padStart(2, "0")}`;
-  $("#time").classList.toggle("low", left < 15);
-  const all = [...net.ghosts].map(([id, g]) => ({ id, p: g.p }));
-  if (me) all.push({ id: net.id, p: me });
-  if (c.survival)
-    $("#place").innerHTML = `<b>${all.filter((a) => !a.p.out).length}</b> left`;
-  else {
-    all.sort(
-      (a, b) =>
-        (b.p.done ? 1 : 0) - (a.p.done ? 1 : 0) ||
-        // Finishers keep the place they earned while they jog to a stop.
-        (a.p.done ? (places[a.id] || 0) - (places[b.id] || 0) : 0) ||
-        a.p.z - b.p.z,
-    );
-    const i = all.findIndex((a) => a.id === net.id);
-    $("#place").innerHTML =
-      i < 0 ? "Watching" : `<b>${i + 1}</b>/${all.length}`;
-    const tr = $("#track");
-    while (tr.children.length < all.length + 1)
-      tr.append(document.createElement("s"));
-    all.forEach((a, k) => {
-      const e = tr.children[k + 1];
-      e.style.left =
-        Math.max(0, Math.min(1, (a.p.z + 6) / (c.finishZ + 6))) * 100 + "%";
-      e.className = a.id === net.id ? "me" : "";
-    });
-  }
-  const n = Math.ceil(-t / TICK);
-  $("#intro").className = t < -3 * TICK ? "on" : "";
-  if (n !== countdown) {
-    if (n > 0 && n <= 3) (banner(n, "", 900), audio.play("bell", 0.7, 1));
-    else if (n === 0 && countdown === 1) {
-      banner("GO!", "", 900);
-      audio.play("gong", 0.8);
-      audio.play("applause", 0.35);
-      uHype.value = 1.3;
-    }
-    countdown = n;
-  }
-}
 
 // Frame -------------------------------------------------------------------
 const cam = {
@@ -762,12 +714,16 @@ const cam = {
   v = new THREE.Vector3(),
   v2 = new THREE.Vector3();
 const damp = (a, b, r, dt) => a + (b - a) * (1 - Math.exp(-r * dt));
-function floorBelow(p) {
+const hide = (per) => {
+  per.visible = false;
+  per.tag.style.display = "none";
+};
+function floorBelow(p, tick) {
   let best = -99;
   if (!net.world) return 2.4;
   for (const q of net.world.around(p.x, p.z)) {
     if (q.hit || q.pass || q.low > p.y) continue;
-    const o = net.world.poseAt(q, net.tick);
+    const o = net.world.poseAt(q, tick);
     if (!o.on) continue;
     let top;
     if (q.shape === "cyl" && Math.abs(o.m[4]) < 0.5) {
@@ -792,11 +748,36 @@ function floorBelow(p) {
   }
   return best;
 }
-function drawPerson(per, st, pos, dt, id) {
+// Names float over heads; over your own only before the start, in a replay and
+// with what you just said.
+function placeTag(per, id, pos, on) {
+  v.set(pos.x, pos.y + (per.egg ? 2.5 : 2.12), pos.z).project(camera);
+  const d = camera.position.distanceTo(per.root.position),
+    y = ((1 - v.y) / 2) * view.h,
+    // Rivals' names stay out of the way of the clock.
+    clear = app.screen === "play" && id !== net.id ? (y - 80) / 30 : 1,
+    here = app.act === "replay" || net.tick < 0,
+    show =
+      on &&
+      clear > 0 &&
+      v.z < 1 &&
+      Math.abs(v.x) < 1.1 &&
+      d < 42 &&
+      (id !== net.id ||
+        app.screen === "lobby" ||
+        here ||
+        per.tag.firstChild.className);
+  per.tag.style.display = show ? "" : "none";
+  if (!show) return;
+  per.tag.classList.toggle("here", here);
+  per.tag.style.transform = `translate(-50%,-100%) translate(${((v.x + 1) / 2) * view.w}px,${y}px)`;
+  per.tag.style.opacity = Math.min(1, clear, (42 - d) / 12);
+}
+function drawPerson(per, st, pos, dt, id, tick) {
   if (!per) return;
-  const hidden = st.out || (st.down > 0 && pos.y < -0.6);
-  per.visible = !hidden;
-  if (hidden) return void (per.tag.style.display = "none");
+  if (st.out || (st.down > 0 && pos.y < net.world.water(tick) - 0.6))
+    return hide(per);
+  per.visible = true;
   const rx = st.vx - (st.ground ? st.gx || 0 : 0),
     rz = st.vz - (st.ground ? st.gz || 0 : 0);
   per.yaw ??= st.yaw;
@@ -825,8 +806,7 @@ function drawPerson(per, st, pos, dt, id) {
   if (per.shoveT > 0)
     ((per.shoveT -= dt),
       (per.tilt.rotation.x += Math.sin((per.shoveT / 0.3) * Math.PI) * 0.35));
-  const fl = floorBelow(pos);
-  per.place(pos.x, pos.y, pos.z, per.yaw, fl);
+  per.place(pos.x, pos.y, pos.z, per.yaw, floorBelow(pos, tick));
   // Footfalls follow the animation, so they land with the feet.
   const half = Math.floor(per.phase * 2);
   if (half !== per.half && per.airT < 0.07 && speed > 2.5) {
@@ -840,77 +820,124 @@ function drawPerson(per, st, pos, dt, id) {
     if (tier.shadow) fx.dust(at, 1);
   }
   per.half = half;
-  v.set(pos.x, pos.y + 2.12, pos.z).project(camera);
-  const d = camera.position.distanceTo(per.root.position),
-    show =
-      id !== net.id &&
-      v.z < 1 &&
-      Math.abs(v.x) < 1.1 &&
-      d < 42 &&
-      screen === "play" &&
-      !results;
-  per.tag.style.display = show ? "" : "none";
-  if (show) {
-    per.tag.style.transform = `translate(-50%,-100%) translate(${((v.x + 1) / 2) * innerWidth}px,${((1 - v.y) / 2) * innerHeight}px)`;
-    per.tag.style.opacity = Math.min(1, (42 - d) / 12);
-  }
+  if (per.egg) carry(per, !!st.egg, speed, dt);
+  // During a replay only its hero is named.
+  placeTag(per, id, pos, replay ? id === replay.hero : !app.results);
 }
-function ghostEvents(g, per) {
-  if (!g.events || !per) return;
-  const e = g.events,
-    at = per.root.position;
-  g.events = 0;
-  if (e & 8)
-    (fx.splash(at.x, at.z),
+function carry(per, whole, speed, dt) {
+  if (per.whole !== whole) {
+    per.whole = whole;
+    per.play(whole ? null : "sad");
+    if (whole) per.egg.mend();
+    else
+      per.egg.crack(
+        fx,
+        audio,
+        per.head?.getWorldPosition(v2) ?? per.root.position,
+      );
+  }
+  per.egg.update(dt, speed);
+}
+// What a rival's new state sounds and looks like: 2 is a hit, 8 a splash.
+function strike(events, at) {
+  if (events & 8)
+    (fx.splash(at.x, at.z, sea),
       audio.any(["splash1", "splash2", "splash3"], 1, 1, at));
-  if (e & 2)
+  if (events & 2)
     (audio.any(["slam01", "slam02", "hit01"], 1, 1, at), fx.dust(at, 6));
 }
 let wasStun = 0;
-function playFrame(dt, now) {
-  const ev = net.update(dt, () => input.sample()),
+function myEvents(ev, me, p) {
+  if (ev & EV.JUMP)
+    me.vy > 9
+      ? (audio.play("spring", 0.9), fx.dust(p, 5, 0xffffff))
+      : audio.any(["woosh1", "woosh2"], 0.35);
+  if (ev & EV.DIVE) audio.play("woosh1", 0.8, 0.8);
+  if (ev & EV.LAND) (audio.play("thud", 0.4), fx.dust(p, 5));
+  // Shoves and tackles arrive from the server, hazards from prediction.
+  const struck = me.stun > 0.2 && !(wasStun > 0);
+  wasStun = me.stun;
+  if (ev & EV.HIT || struck)
+    (audio.any(["slam01", "slam02", "slam03"], 1),
+      audio.play("crowd_ooh", 0.6),
+      (cam.shake = 0.5),
+      (uHype.value = 1.2),
+      fx.dust(p, 9));
+  if (ev & EV.SPLASH)
+    (audio.any(["splash1", "splash2"], 1),
+      audio.play("crowd_ooh", 0.45),
+      fx.splash(p.x, p.z, sea));
+  if (ev & EV.EGG)
+    (audio.play("crowd_ooh", 0.5),
+      banner(
+        "CRACKED!",
+        ev & EV.DIVE
+          ? "Dives break the egg"
+          : ev & EV.LAND
+            ? "That was too long a drop"
+            : "That was a hard knock",
+        1600,
+      ));
+  if (ev & EV.CP)
+    (audio.play("bell", 0.5, 1.25),
+      banner(net.course.egg ? "NEW NEST" : "CHECKPOINT", "", 1000));
+}
+const pulling = () => net.course?.type === "tug";
+// In a tug of war a tap answers at once, on the tick it counts for.
+function sample() {
+  const i = input.sample();
+  if (i.jump && pulling() && net.me?.rope && net.tick > 0 && !app.results)
+    rope.press(net.tick);
+  return i;
+}
+function haul(dt, tick) {
+  const crew = [];
+  for (const m of app.lobby.members) {
+    const p = m.id === net.id ? net.me : net.ghosts.get(m.id)?.p,
+      person = people.get(m.id);
+    if (!p?.rope || !person) continue;
+    person.visible = true;
+    crew.push({ slot: m.slot, person, me: m.id === net.id });
+  }
+  rope.update(dt, {
+    tick,
+    state: readState(net.game || [0, 0, -1, 0]),
+    crew,
+    audio,
+    fx,
+  });
+}
+function playFrame(dt) {
+  const ev = net.update(dt, sample),
     me = net.me,
     tick = net.tick + net.acc;
+  sea = net.world.water(tick);
   mesh.update(net.world, tick, dt);
   fx.hazards(net.world, net.tick, audio, camera.position);
+  if (app.act === "podium") return stand(dt);
   let focus = null;
+  if (pulling()) haul(dt, tick);
   if (me) {
-    const p = net.lerp(me, net.prev, net.err);
-    drawPerson(people.get(net.id), me, p, dt, net.id);
+    const p = net.lerp(me, net.prev, net.err),
+      per = people.get(net.id);
+    if (!me.rope) drawPerson(per, me, p, dt, net.id, net.tick);
+    else if (per) placeTag(per, net.id, per.root.position, !app.results);
     if (!me.out) focus = p;
-    if (ev & EV.JUMP)
-      me.vy > 9
-        ? (audio.play("spring", 0.9), fx.dust(p, 5, 0xffffff))
-        : audio.any(["woosh1", "woosh2"], 0.35);
-    if (ev & EV.DIVE) audio.play("woosh1", 0.8, 0.8);
-    if (ev & EV.LAND) (audio.play("thud", 0.4), fx.dust(p, 5));
-    // Shoves and tackles arrive from the server, hazards from prediction.
-    const struck = me.stun > 0.2 && !(wasStun > 0);
-    wasStun = me.stun;
-    if (ev & EV.HIT || struck)
-      (audio.any(["slam01", "slam02", "slam03"], 1),
-        audio.play("crowd_ooh", 0.6),
-        (cam.shake = 0.5),
-        (uHype.value = 1.2),
-        fx.dust(p, 9));
-    if (ev & EV.SPLASH)
-      (audio.any(["splash1", "splash2"], 1),
-        audio.play("crowd_ooh", 0.45),
-        fx.splash(p.x, p.z));
-    if (ev & EV.CP)
-      (audio.play("bell", 0.5, 1.25), banner("CHECKPOINT", "", 1000));
+    myEvents(ev, me, p);
   }
   // Spectators and anyone who arrived mid-round have no body on the course.
   for (const [id, per] of people)
-    if (!net.ghosts.has(id) && !(me && id === net.id)) {
-      per.visible = false;
-      per.tag.style.display = "none";
-    }
+    if (!net.ghosts.has(id) && !(me && id === net.id)) hide(per);
   const watch = [];
   for (const [id, g] of net.ghosts) {
-    const p = net.lerp(g.p, g.prev, g.err);
-    drawPerson(people.get(id), g.p, p, dt, id);
-    ghostEvents(g, people.get(id));
+    const p = net.lerp(g.p, g.prev, g.err),
+      per = people.get(id);
+    // The server decides about eggs, a rival's guessed knocks do not.
+    g.p.egg = g.flags & 64;
+    if (!g.p.rope) drawPerson(per, g.p, p, dt, id, net.tick);
+    else if (per) placeTag(per, id, per.root.position, !app.results);
+    if (g.events && per) strike(g.events, per.root.position);
+    g.events = 0;
     if (!g.p.out && !g.p.done) watch.push([id, p]);
   }
   for (const id of net.world.touched.keys())
@@ -921,61 +948,69 @@ function playFrame(dt, now) {
         (audio.play("slam03", 1, 1.1, { x: q.p[0], y: q.p[1], z: q.p[2] }),
           fx.dust({ x: q.p[0], y: q.p[1] - 0.8, z: q.p[2] }, 12, 0xb79a72));
     }
-  const st = net.serverTick;
-  // Camera: flyover, then a chase camera, then spectating.
-  if (st < -3 * TICK && !results) {
-    const k = Math.max(0, Math.min(1, (st + 8 * TICK) / (5 * TICK))),
-      e = k * k * (3 - 2 * k),
-      c = net.course;
-    if (c.survival)
-      (v2.set(
-        Math.sin(e * 2.4 + 0.6) * 24,
-        c.topY + 9 - e * 3,
-        Math.cos(e * 2.4 + 0.6) * 24,
-      ),
-        v.set(0, c.topY - 1, 0));
-    else {
-      const z = c.endZ * (1 - e) - 6 * e;
-      v2.set(
-        9 * (1 - e * 0.7),
-        c.topY + (3 - c.topY) * e + 9 - e * 3,
-        z + 12 * e + 8 - 0 * e,
-      );
-      v.set(0, c.topY + (2.4 - c.topY) * e, z - 14);
-    }
-    camera.position.copy(v2);
-    camera.lookAt(v);
-    cam.snap = true;
-    env.follow(v);
-    return;
+  if (net.serverTick < -3 * TICK && !app.results) return flyover();
+  if (pulling()) {
+    rope.camera(camera, dt, {
+      mySide: member(net.id)?.team ?? null,
+      aspect: camera.aspect,
+    });
+    return env.follow(v.set(0, net.course.topY, 0));
   }
-  const meDone = !focus || (me?.done && net.tick > me.done + 150);
-  if (meDone && watch.length) {
+  const over = !focus || (me?.done && net.tick > me.done + 150),
+    el = $("#watch");
+  if (over && watch.length) {
     watch.sort((a, b) => a[1].z - b[1].z);
     // Stay with one rival, even when others overtake, until asked to switch.
     let at = watch.findIndex((w) => w[0] === watching);
     if (watchNext) at = (at + watchNext) % watch.length;
-    watchNext = 0;
     const w = watch[Math.max(0, at)];
     watching = w[0];
     focus = w[1];
-    const el = $("#watch");
     if (el)
-      el.textContent = `Watching ${member(w[0])?.name || ""}${input.touch ? " · tap for next" : " · Tab for next"}`;
-  } else {
-    watchNext = 0;
-    if ($("#watch")) $("#watch").textContent = "";
-  }
+      label(
+        el,
+        `Watching ${member(w[0])?.name || ""}${input.touch ? " · tap for next" : " · Tab for next"}`,
+      );
+  } else if (el) label(el, "");
+  watchNext = 0;
   if (!focus)
     focus = me
-      ? { x: me.x, y: Math.max(1, me.y), z: me.z }
+      ? { x: me.x, y: Math.max(sea + 1, me.y), z: me.z }
       : { x: 0, y: net.course.topY, z: 0 };
   chase(focus, dt);
 }
+const label = (el, text) => el.textContent !== text && (el.textContent = text);
+// Before the start: round an arena, or from the finish back to the line.
+function flyover() {
+  const st = net.serverTick,
+    k = Math.max(0, Math.min(1, (st + 8 * TICK) / (5 * TICK))),
+    e = k * k * (3 - 2 * k),
+    c = net.course;
+  if (c.arena)
+    (v2.set(
+      Math.sin(e * 2.4 + 0.6) * 24,
+      c.topY + 9 - e * 3,
+      Math.cos(e * 2.4 + 0.6) * 24,
+    ),
+      v.set(0, c.topY - 1, 0));
+  else {
+    const z = c.endZ * (1 - e) - 6 * e;
+    v2.set(
+      9 * (1 - e * 0.7),
+      c.topY + (3 - c.topY) * e + 9 - e * 3,
+      z + 12 * e + 8,
+    );
+    v.set(0, c.topY + (2.4 - c.topY) * e, z - 14);
+  }
+  camera.position.copy(v2);
+  camera.lookAt(v);
+  cam.snap = true;
+  env.follow(v);
+}
 function chase(f, dt) {
-  const dist = innerWidth < innerHeight ? 6.2 : 4.9,
+  const dist = view.w < view.h ? 6.2 : 4.9,
     cp = Math.cos(input.pitch),
-    fy = Math.max(f.y, 0.3);
+    fy = Math.max(f.y, sea + 0.3);
   if (cam.snap) (cam.t.set(f.x, fy, f.z), (cam.snap = false));
   if (cam.t.distanceTo(v.set(f.x, fy, f.z)) > 9) cam.t.copy(v);
   cam.t.x = damp(cam.t.x, f.x, 22, dt);
@@ -985,7 +1020,7 @@ function chase(f, dt) {
     cz = Math.cos(input.yaw);
   camera.position.set(
     cam.t.x - sx * cp * dist - cz * 0.35,
-    Math.max(0.6, cam.t.y + 1.5 + Math.sin(input.pitch) * dist),
+    Math.max(sea + 0.6, cam.t.y + 1.5 + Math.sin(input.pitch) * dist),
     cam.t.z - cz * cp * dist + sx * 0.35,
   );
   cam.shake = Math.max(0, cam.shake - dt * 1.4);
@@ -997,31 +1032,77 @@ function chase(f, dt) {
   );
   camera.lookAt(v);
   env.follow(cam.t);
+  unblock(cam.t);
+}
+// Nobody stands between the camera and the one it follows.
+function unblock(f) {
+  const { x, z } = camera.position,
+    dx = f.x - x,
+    dz = f.z - z,
+    long = Math.hypot(dx, dz);
+  for (const per of people.values()) {
+    const p = per.root.position,
+      k = ((p.x - x) * dx + (p.z - z) * dz) / long,
+      side = Math.abs((p.x - x) * dz - (p.z - z) * dx) / long;
+    if (
+      per.root.visible &&
+      k > -0.4 &&
+      k < long - 0.7 &&
+      side < 0.55 &&
+      Math.abs(p.y - f.y) < 1.8
+    )
+      hide(per);
+  }
+}
+// The same people and hazards, a little while ago.
+function replayFrame(dt) {
+  const more = replay.update(dt),
+    slow = dt * replay.slow,
+    { tick } = replay;
+  sea = net.world.water(tick);
+  mesh.update(net.world, tick, slow);
+  fx.hazards(net.world, Math.floor(tick), audio, camera.position);
+  for (const [id, per] of people) {
+    const st = replay.people.get(id);
+    if (!st) {
+      hide(per);
+      continue;
+    }
+    drawPerson(per, st, st, slow, id, tick);
+    const now = (st.stun ? 2 : 0) | (st.down ? 8 : 0);
+    strike(now & ~(per.was ?? now), per.root.position);
+    per.was = now;
+  }
+  replay.camera(camera, camera.aspect);
+  const hero = replay.people.get(replay.hero);
+  if (hero) env.follow(v.set(hero.x, Math.max(hero.y, sea), hero.z));
+  if (!more) endReplay();
+}
+// How much of the screen the results cover, so that the podium stays in view.
+let panel = {},
+  measured = 0;
+function covered(now) {
+  if (now < measured) return panel;
+  measured = now + 400;
+  const box = $("#ui section")?.getBoundingClientRect();
+  panel = !box
+    ? {}
+    : view.w > view.h
+      ? { right: Math.min(0.5, (view.w - box.left) / view.w) }
+      : { bottom: Math.min(0.6, (view.h - box.top) / view.h) };
+  return panel;
+}
+function stand(dt) {
+  for (const per of people.values()) hide(per);
+  podium.update(dt, { fx, audio });
+  podium.camera(camera, camera.aspect, covered(performance.now()));
+  env.follow(v.fromArray(podiumSpot(net.course, sea).p));
 }
 function stageFrame(dt, now) {
   mesh.update(stageWorld, (now / 16.7) % 1e6, dt);
-  const lob = screen === "lobby",
+  const lob = app.screen === "lobby",
     a = Math.sin(now / 9000) * 0.12,
-    portrait = innerWidth < innerHeight;
-  for (const p of people.values()) {
-    if (!p.stage) continue;
-    if (!p.act && Math.random() < dt * 0.04)
-      p.play(["wave", "stretch", "clap"][Math.floor(Math.random() * 3)]);
-    p.update(dt, { speed: 0, air: false, vy: 0 });
-    p.place(
-      p.stage[0],
-      p.stage[1],
-      p.stage[2],
-      p.stage[3] + (lob ? 0 : 0),
-      p.stage[1],
-    );
-    if (lob) {
-      v.set(p.stage[0], p.stage[1] + 2.05, p.stage[2]).project(camera);
-      p.tag.style.display = "";
-      p.tag.style.opacity = 1;
-      p.tag.style.transform = `translate(-50%,-100%) translate(${((v.x + 1) / 2) * innerWidth}px,${((1 - v.y) / 2) * innerHeight}px)`;
-    } else p.tag.style.display = "none";
-  }
+    portrait = view.w < view.h;
   // Looking back down +Z from the start line, contestants face the lens.
   if (lob)
     (camera.position.set(a * 3, 4, portrait ? -14.5 : -11.2),
@@ -1029,7 +1110,7 @@ function stageFrame(dt, now) {
       camera.lookAt(
         portrait
           ? 0
-          : (-330 / innerWidth) *
+          : (-330 / view.w) *
               6.2 *
               camera.aspect *
               Math.tan((camera.fov * Math.PI) / 360),
@@ -1039,7 +1120,28 @@ function stageFrame(dt, now) {
   else
     (camera.position.set(-0.2 + a, 3.75, portrait ? -11 : -9.7),
       camera.lookAt(portrait ? -1.15 : 0.35, portrait ? 2.9 : 3.3, -6.4));
+  // An open wardrobe brings the contestant closer and turns them around.
+  const turned = lob ? 0 : stageView(camera, dt);
+  camera.updateMatrixWorld();
+  for (const [id, p] of people) {
+    if (!p.stage) continue;
+    if (!p.act && !trying && Math.random() < dt * 0.04)
+      p.play(["wave", "stretch", "clap"][Math.floor(Math.random() * 3)]);
+    p.update(dt, { speed: 0, air: false, vy: 0 });
+    const [x, y, z, yaw] = p.stage;
+    p.place(x, y, z, yaw + turned, y);
+    placeTag(p, id, { x, y: y - 0.07, z }, lob && !app.results);
+  }
   env.follow(v.set(0, 2.4, -6));
+}
+// The countdown: n seconds to go, 0 is the start.
+function count(n, was) {
+  if (n > 0) return (banner(n, "", 900), audio.play("bell", 0.7, 1));
+  if (was !== 1) return;
+  banner(pulling() ? "PULL!" : "GO!", "", 900);
+  audio.play("gong", 0.8);
+  audio.play("applause", 0.35);
+  uHype.value = 1.3;
 }
 let last = performance.now(),
   slot = 0,
@@ -1067,11 +1169,13 @@ function frame(now) {
   if (!renderer.shadowMap.autoUpdate)
     renderer.shadowMap.needsUpdate = ++shadowTurn % 2 === 0;
   uTime.value += dt;
-  uHype.value = damp(uHype.value, screen === "play" ? 0.45 : 0.15, 0.5, dt);
-  if (screen === "play" && net.world) playFrame(dt, now);
-  else if (stage && (screen === "home" || screen === "lobby"))
+  uHype.value = damp(uHype.value, app.screen === "play" ? 0.45 : 0.15, 0.5, dt);
+  if (app.screen === "play" && net.world)
+    app.act === "replay" ? replayFrame(dt) : playFrame(dt);
+  else if (stage && (app.screen === "home" || app.screen === "lobby"))
     stageFrame(dt, now);
   else return;
+  weather.update(dt, camera, { audio, fx });
   fx.update(dt, camera);
   audio.listener = {
     x: camera.position.x,
@@ -1081,12 +1185,9 @@ function frame(now) {
       Math.atan2(cam.t.x - camera.position.x, cam.t.z - camera.position.z) +
       Math.PI,
   };
-  updateHud(now);
-  if (results && $("#wait"))
-    $("#wait").textContent = Math.max(
-      0,
-      Math.ceil((results.until - now) / 1000),
-    );
+  if (tags.className !== app.screen) tags.className = app.screen;
+  updateHud(now, places, count);
+  updateWait(now);
   if (composer) composer.render(dt);
   else renderer.render(scene, camera);
   frames++;
@@ -1112,10 +1213,10 @@ function adapt() {
       patience = Math.min(60, patience * 2);
     slowFor = 0;
     resize();
-  } else if (slowFor >= 5 && !manual && tierName !== "low") {
+  } else if (slowFor >= 5 && !manual && app.quality !== "low") {
     // Resolution alone was not enough: remember a lighter tier for next load,
     // and drop the most expensive feature right now.
-    store("quality-hint", ORDER[ORDER.indexOf(tierName) - 1]);
+    store("quality-hint", ORDER[ORDER.indexOf(app.quality) - 1]);
     if (renderer.shadowMap.enabled) {
       env.sun.castShadow = false;
       composer = null;
@@ -1128,14 +1229,16 @@ function adapt() {
     resize();
   }
 }
-input.onShove = () =>
-  screen === "play" &&
-  net.serverTick > 0 &&
-  !results &&
-  net.socket.emit("shove");
-input.onEmote = () => net.socket.emit("emote");
+input.onShove = () => {
+  if (app.screen !== "play" || net.serverTick <= 0 || app.results) return;
+  // Any button pulls on the rope.
+  if (pulling()) input.jump = true;
+  else net.socket.emit("shove");
+};
+input.onEmote = () => emote();
 input.onNext = () => watchNext++;
 window.__hl = {
+  app,
   net,
   input,
   renderer,
@@ -1143,6 +1246,10 @@ window.__hl = {
   camera,
   env,
   mesh,
+  weather,
+  rope,
+  podium,
+  recorder,
   get fps() {
     return fps;
   },
@@ -1150,14 +1257,14 @@ window.__hl = {
     return scale;
   },
   get screen() {
-    return screen;
+    return app.screen;
   },
   people,
 };
 
 const hint = store("quality-hint");
-if (!manual && TIERS[hint] && ORDER.indexOf(hint) < ORDER.indexOf(tierName))
-  ((tierName = hint), (tier = TIERS[hint]));
+if (!manual && TIERS[hint] && ORDER.indexOf(hint) < ORDER.indexOf(app.quality))
+  tier = TIERS[(app.quality = hint)];
 await applyTier();
 requestAnimationFrame(frame);
-if (!lobby) toMenu("home");
+if (!app.lobby) toMenu("home");

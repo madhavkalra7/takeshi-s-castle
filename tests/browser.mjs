@@ -2,28 +2,13 @@
 // solo round on a phone-sized screen. Needs `npm run build` first.
 // Set BROWSER_CHANNEL=chrome to use an installed Chrome.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
 import { chromium } from "@playwright/test";
+import { startServer } from "./helpers.js";
 
-const PORT = 3417;
-const url = `http://localhost:${PORT}/`;
-const server = spawn(process.execPath, ["server/index.js", "--production"], {
-  env: { ...process.env, PORT },
-  stdio: "inherit",
-});
+const server = await startServer(3417),
+  url = server.url + "/";
 let browser;
 try {
-  for (let i = 0; ; i++) {
-    if (
-      await fetch(url + "health").then(
-        (r) => r.ok,
-        () => false,
-      )
-    )
-      break;
-    assert.ok(i < 60, "server did not start");
-    await new Promise((r) => setTimeout(r, 250));
-  }
   browser = await chromium.launch({
     channel: process.env.BROWSER_CHANNEL,
     args: ["--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
@@ -126,5 +111,5 @@ try {
   console.log("browser test passed");
 } finally {
   await browser?.close();
-  server.kill();
+  server.stop();
 }

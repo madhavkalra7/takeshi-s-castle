@@ -8,10 +8,20 @@ const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder),
   hdr = new HDRLoader();
 const cache = new Map();
 export const progress = { total: 0, done: 0, on: null };
+// Phones lose the network for a second all the time.
+async function stubborn(make) {
+  for (const pause of [400, 1500])
+    try {
+      return await make();
+    } catch {
+      await new Promise((ok) => setTimeout(ok, pause));
+    }
+  return make();
+}
 function once(key, make) {
   if (!cache.has(key)) {
     progress.total++;
-    const p = make().finally(() => {
+    const p = stubborn(make).finally(() => {
       progress.done++;
       progress.on?.(progress.done / progress.total);
     });
@@ -22,7 +32,11 @@ function once(key, make) {
 }
 export const model = (path) => once(path, () => gltf.loadAsync(BASE + path));
 export const json = (path) =>
-  once(path, async () => (await fetch(BASE + path)).json());
+  once(path, async () => {
+    const r = await fetch(BASE + path);
+    if (!r.ok) throw new Error(`${path}: ${r.status}`);
+    return r.json();
+  });
 export const environment = (path) =>
   once(path, () => hdr.loadAsync(BASE + path));
 export function texture(

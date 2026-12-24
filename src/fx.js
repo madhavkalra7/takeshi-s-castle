@@ -92,14 +92,15 @@ export class Fx {
       c: this.col.set(color).toArray(),
     });
   }
-  splash(x, z) {
+  // y is the water's surface, which High Tide lifts.
+  splash(x, z, y = 0) {
     for (let i = 0; i < 46; i++) {
       const a = Math.random() * 6.28,
         r = Math.random(),
         s = 0.6 + r * 2.3;
       this.emit(
         x + Math.cos(a) * 0.3,
-        0.1,
+        y + 0.1,
         z + Math.sin(a) * 0.3,
         Math.cos(a) * s,
         2.5 + Math.random() * 5.2 * (1.15 - r * 0.6),
@@ -114,7 +115,7 @@ export class Fx {
     }
     for (let k = 0; k < 2; k++) {
       const o = this.rings[(this.ri = (this.ri + 1) % 8)];
-      o.position.set(x, 0.05 + k * 0.01, z);
+      o.position.set(x, y + 0.05 + k * 0.01, z);
       o.userData.t = -k * 0.22;
       o.visible = true;
     }

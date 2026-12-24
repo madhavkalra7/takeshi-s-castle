@@ -7,6 +7,15 @@ import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.j
 import { texture, model } from "./assets.js";
 import { rng } from "../shared/courses.js";
 import { uTime } from "./world.js";
+import {
+  Tank,
+  tideMaterials,
+  tideMover,
+  tidePart,
+  tideStand,
+  squirt,
+} from "./tank.js";
+import { farmMaterials, farmMover, farmPart, farmProp, strew } from "./farm.js";
 
 const col = new THREE.Color();
 function tint(g, color, jitter = 0) {
@@ -387,6 +396,8 @@ function beltTexture() {
 }
 const PAD = [0x1f8a8c, 0xe8dfca, 0xd9712b, 0xb8342c];
 
+export { flat, planar, planks, rod, tint, truss };
+
 export class CourseMesh {
   constructor(scene) {
     this.scene = scene;
@@ -396,6 +407,8 @@ export class CourseMesh {
   async build(course, tier) {
     const mats = (this.mats ||= await materials(tier)),
       r = rng(course.seed + 5);
+    if (course.egg && !mats.straw)
+      Object.assign(mats, await farmMaterials(tier));
     const [crate, barrel, tyre, cannon, rockA, rockB] = await Promise.all(
       [
         "wooden_crate_01",
@@ -407,6 +420,8 @@ export class CourseMesh {
       ].map((m) => model(`models/${m}.glb`)),
     );
     this.dispose();
+    if (course.tide && !mats.flow)
+      Object.assign(mats, await tideMaterials(tier));
     const group = (this.group = new THREE.Group()),
       bins = {},
       movers = new Map();
@@ -427,7 +442,9 @@ export class CourseMesh {
       if (!movers.has(key)) movers.set(key, { list: [], make });
       movers.get(key).list.push(part);
     };
+    // In the tank decks stand on steel towers instead, see tank.js.
     const pile = (x, y, z, rad = 0.17) =>
+      course.tide ||
       put(
         "bark",
         planar(
@@ -448,9 +465,10 @@ export class CourseMesh {
         mover(p.door ? `door${p.tint}` : key, p, () =>
           this.moverGeometry(p, s, r, { crate, barrel, tyre }),
         );
+        if (course.tide) tideStand(p, put, course);
         continue;
       }
-      switch (p.mat) {
+      switch (course.tide && p.mat === "rail" ? "handrail" : p.mat) {
         case "deck":
           for (const g of planks(s[0], s[1], s[2], r)) put("wood", g, m);
           for (
@@ -796,6 +814,13 @@ export class CourseMesh {
               pile(p.p[0] + x * (s[0] / 2 - 0.3), p.p[1], p.p[2] + z, 0.13);
           break;
         }
+        case "bales":
+        case "hurdle":
+        case "timber":
+        case "chute":
+        case "field":
+          farmPart(p, s, m, { put, pile, r });
+          break;
         case "stack": {
           const nx = Math.round(s[0] / 1.5),
             nz = Math.round(s[2] / 1.5),
@@ -839,6 +864,17 @@ export class CourseMesh {
               );
           break;
         }
+        case "cargo":
+        case "flume":
+        case "grate":
+        case "catwalk":
+        case "curb":
+        case "valve":
+        case "cleat":
+        case "brim":
+        case "handrail":
+          tidePart(p, s, m, put, r, course);
+          break;
         case "crate": {
           const [g, mt] = normalised(crate, s);
           const o = new THREE.Mesh(g, mt);
@@ -867,13 +903,247 @@ export class CourseMesh {
             );
           break;
         }
+        case "jetty":
+        case "drum": {
+          // Tug of War: old boards on steel, over open water. src/tugview.js
+          // adds everything printed, padded or moving.
+          const [W, H, D] = s,
+            jetty = p.mat === "jetty",
+            top = H / 2,
+            steel = (g, c = 0xb4bbc0, k = 0) => put("paint", tint(g, c, k), m),
+            tube = (a, b, r, c) => steel(rod(a, b, r), c),
+            timber = (w, h, d, k, x, y, z, turn = 0) =>
+              put(
+                "board",
+                planar(
+                  tint(new THREE.BoxGeometry(w, h, d), 0xe2d2ba, k),
+                  0.5,
+                  r(),
+                  r(),
+                  w > d,
+                )
+                  .rotateZ(turn)
+                  .translate(x, y, z),
+                m,
+              ),
+            stake = (x, z) => pile(p.p[0] + x, p.p[1] - top + 0.1, p.p[2] + z);
+          // Each board is cut from its own piece of the planks texture. Its top
+          // is a little narrower than its foot, which leaves a groove.
+          const n = Math.round(W / 0.215),
+            pw = W / n;
+          for (let i = 0; i < n; i++) {
+            const g = new THREE.BoxGeometry(pw, 0.08, D),
+              P = g.attributes.position,
+              uv = g.attributes.uv,
+              u0 = (69 + 114 * Math.floor(r() * 9)) / 1024,
+              fu = r() < 0.5 ? 1 : -1,
+              fv = r() < 0.5 ? 0.5 : -0.5;
+            for (let k = 0; k < P.count; k++) {
+              uv.setXY(
+                k,
+                u0 + ((P.getX(k) / pw) * fu + 0.5) * 0.098,
+                (P.getZ(k) + P.getY(k)) * fv,
+              );
+              if (P.getY(k) > 0) P.setX(k, P.getX(k) * (1 - 0.018 / pw));
+            }
+            put(
+              "board",
+              tint(g, 0xffead2, 1.1 + (r() - 0.5) * 0.7).translate(
+                (i + 0.5) * pw - W / 2,
+                top - 0.04 + (r() - 0.5) * 0.004,
+                0,
+              ),
+              m,
+            );
+          }
+          timber(W - 0.06, H - 0.1, D - 0.06, -0.55, 0, -0.04, 0);
+          for (const z of [-1, 1])
+            steel(
+              new THREE.BoxGeometry(W, H - 0.1, 0.05).translate(
+                0,
+                0.04,
+                z * (D / 2 + 0.02),
+              ),
+              0x3a434b,
+            );
+          if (jetty) {
+            const to = -Math.sign(p.p[0]),
+              end = W / 2,
+              rail = -D / 2 + 0.07;
+            for (const g of truss(
+              [-end + 0.15, -top - 0.24, D / 2 - 0.26],
+              [end - 0.15, -top - 0.24, D / 2 - 0.26],
+              0.44,
+              0.032,
+            ))
+              steel(g);
+            for (let i = 0; i <= 4; i++) {
+              const x = (i / 4 - 0.5) * (W - 1.3);
+              for (const z of [-1, 1]) stake(x, z * (D / 2 - 0.75));
+              if (i < 4)
+                for (const k of [0, 1])
+                  tube(
+                    [x, k ? -0.8 : 0.3 - p.p[1], D / 2 - 0.56],
+                    [x + (W - 1.3) / 4, k ? 0.3 - p.p[1] : -0.8, D / 2 - 0.56],
+                    0.024,
+                    0x8f999f,
+                  );
+            }
+            // Guard rail along the back and the far end.
+            const c = 0xe6e8ea,
+              far = -to * (end - 0.07);
+            for (const [y, q] of [
+              [1.05, 0.03],
+              [0.58, 0.02],
+            ]) {
+              tube(
+                [-end + 0.07, top + y, rail],
+                [end - 0.07, top + y, rail],
+                q,
+                c,
+              );
+              tube([far, top + y, rail], [far, top + y, -rail], q, c);
+            }
+            for (let i = 0; i <= 6; i++)
+              tube(
+                [(i / 6 - 0.5) * (W - 0.14), top, rail],
+                [(i / 6 - 0.5) * (W - 0.14), top + 1.05, rail],
+                0.028,
+                c,
+              );
+            for (const z of [0, -rail])
+              tube([far, top, z], [far, top + 1.05, z], 0.028, c);
+            // The way out of the water.
+            for (const z of [1.9, 2.4])
+              tube(
+                [to * (end + 0.24), -2.9, z],
+                [to * (end + 0.24), top - 0.05, z],
+                0.024,
+                c,
+              );
+            for (let y = -2.7; y < 0.1; y += 0.32)
+              tube(
+                [to * (end + 0.24), y, 1.9],
+                [to * (end + 0.24), y, 2.4],
+                0.016,
+                c,
+              );
+          } else {
+            for (const x of [-1, 1])
+              for (const z of [-1, 1])
+                stake(x * (W / 2 - 0.5), z * (D / 2 - 0.45));
+            // One great barrel on a timber cradle, its face to the camera.
+            const { R, z } = p.drum,
+              y = top + p.drum.y,
+              pts = [];
+            for (let i = 0; i <= 8; i++) {
+              const t = i / 4 - 1;
+              pts.push(
+                new THREE.Vector2(R * (1.16 - 0.16 * t * t), t * R * 0.68),
+              );
+            }
+            const barrel = new THREE.LatheGeometry(pts, 36),
+              uv = barrel.attributes.uv;
+            for (let k = 0; k < uv.count; k++)
+              uv.setXY(k, uv.getX(k) * 4, uv.getY(k) * 0.8);
+            put(
+              "board",
+              tint(barrel, 0xd8633c, 1.5)
+                .rotateX(Math.PI / 2)
+                .translate(0, y, z),
+              m,
+            );
+            for (const e of [-1, 1])
+              steel(
+                new THREE.CylinderGeometry(
+                  R * 1.015,
+                  R * 1.03,
+                  0.1,
+                  36,
+                  1,
+                  true,
+                )
+                  .rotateX((e * Math.PI) / 2)
+                  .translate(0, y, z + e * (R * 0.68 - 0.04)),
+                0x33302c,
+              );
+            for (const e of [-1, 1]) {
+              for (const x of [-1, 1])
+                timber(
+                  0.17,
+                  R * 1.25,
+                  0.17,
+                  0.5,
+                  x * R * 0.98,
+                  top + R * 0.52,
+                  z + e * R * 0.42,
+                  x * 0.62,
+                );
+              timber(
+                R * 2.9,
+                0.15,
+                0.2,
+                0.35,
+                0,
+                top + 0.075,
+                z + e * R * 0.42,
+              );
+            }
+            // The portal behind it carries the show's banner and the lamps.
+            const pz = -D / 2 - 0.35,
+              up = 9.4,
+              wide = 4.3;
+            for (const x of [-wide, wide])
+              for (const g of truss([x, -3, pz], [x, up, pz], 0.42, 0.036))
+                steel(g);
+            for (const g of truss(
+              [-wide - 0.2, up + 0.2, pz],
+              [wide + 0.2, up + 0.2, pz],
+              0.42,
+              0.036,
+            ))
+              steel(g);
+            for (const x of [-3.5, -2.4, 2.4, 3.5]) {
+              const aim = (g) =>
+                g.rotateX(-0.95).translate(x, up - 0.2, pz + 0.36);
+              steel(
+                aim(new THREE.CylinderGeometry(0.13, 0.17, 0.36, 12)),
+                0x1b1e21,
+              );
+              steel(
+                aim(
+                  new THREE.CircleGeometry(0.15, 12)
+                    .rotateX(Math.PI / 2)
+                    .translate(0, -0.182, 0),
+                ),
+                0xfffaf0,
+                2,
+              );
+            }
+          }
+          break;
+        }
       }
     }
-    for (const q of course.props) this.prop(q, put, group, cannon, r, course);
+    for (const q of course.props) {
+      this.prop(q, put, group, cannon, r, course);
+      if (course.egg) farmProp(q, { put, pile, r });
+    }
+    if (course.egg) strew(course, { put, matrixOf, r });
+    this.tank = course.tide && new Tank(course, tier, put, mats);
+    if (this.tank) {
+      group.add(this.tank.group);
+      this.owned.push(...this.tank.owned);
+    }
+    // What is too fine or too much to be worth a shadow.
+    const bare = !course.tide
+      ? ["litter"]
+      : ["print", "flow", "fall", tier.pbr ? "" : "paint"];
     for (const [name, gs] of Object.entries(bins)) {
       const o = new THREE.Mesh(flat(gs), mats[name]);
       this.owned.push(o.geometry);
-      o.castShadow = o.receiveShadow = true;
+      o.receiveShadow = !o.material.transparent;
+      o.castShadow = !bare.includes(name);
       group.add(o);
     }
     [rockA, rockB].forEach((src, i) => {
@@ -903,7 +1173,8 @@ export class CourseMesh {
             list.length,
           );
           this.owned.push(g);
-          o.castShadow = o.receiveShadow = true;
+          o.receiveShadow = !o.material.transparent;
+          o.castShadow = o.receiveShadow && mat !== "flow";
           o.frustumCulled = false;
           o.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
           group.add(o);
@@ -1132,6 +1403,11 @@ export class CourseMesh {
           },
         ];
       }
+      case "sack":
+      case "roundbale":
+      case "sail":
+      case "punt":
+        return farmMover(p, s, r);
       case "hex":
         return one("pad", [
           planar(tint(puck(p.r * 0.985, p.h, 0.12, 6), PAD[p.layer]), 0.8),
@@ -1198,6 +1474,14 @@ export class CourseMesh {
           { mat: "paint", g: flat(f) },
         ];
       }
+      case "bucket":
+      case "lip":
+      case "drum":
+      case "geyser":
+      case "dock":
+      case "jet":
+      case "surge":
+        return tideMover(p, s, r);
       default:
         return one("wood", planks(s[0] - 0.06, s[1], s[2] - 0.03, r));
     }
@@ -1260,6 +1544,34 @@ export class CourseMesh {
                 (i + j) % 2 ? 0xf2f2f0 : 0x17191b,
               ).translate(x - 6.75 + i * 0.5, y + 0.006, z + j * 0.5),
             );
+    } else if (q.model === "sign") {
+      // A painted board across the deck, over the edge it warns about.
+      const h = 3.2,
+        tall = 1.1;
+      for (const s of [-1, 1])
+        put(
+          "board",
+          planar(
+            tint(new THREE.BoxGeometry(0.16, h + tall + 0.7, 0.16), 0xe2d2ba),
+            0.5,
+          ).translate(x + (s * q.s) / 2, y + (h + tall) / 2 - 0.2, z),
+        );
+      const t = sign(
+          q.text,
+          "#c8352a",
+          "#fff",
+          1024,
+          Math.round((1024 * tall) / q.s),
+        ),
+        g = new THREE.PlaneGeometry(q.s, tall),
+        m = new THREE.MeshStandardMaterial({ map: t, roughness: 0.7 });
+      this.owned.push(g, m, t);
+      for (const f of [0, Math.PI]) {
+        const b = new THREE.Mesh(g, m);
+        b.position.set(x, y + h + tall / 2, z + (f ? -0.09 : 0.09));
+        b.rotation.y = f;
+        group.add(b);
+      }
     } else if (q.model === "crane") {
       const h = y + q.s;
       for (const s of [-1, 1]) {
@@ -1309,6 +1621,7 @@ export class CourseMesh {
     const f = Math.floor(tick),
       k = tick - f;
     for (const b of this.belts || []) b.map.offset.y = -((tick / 60) * b.v) % 1;
+    this.tank?.update(tick);
     for (const { list, meshes } of this.movers) {
       for (let i = 0; i < list.length; i++) {
         const p = list[i];
@@ -1355,6 +1668,7 @@ export class CourseMesh {
                 ((M4.elements[12] += Math.sin(f * 1.9) * 0.025),
                   (M4.elements[14] += Math.cos(f * 2.3) * 0.025));
             }
+            if (p.mat === "jet") squirt(p, M4);
           }
         }
         for (const o of meshes) o.setMatrixAt(i, M4);

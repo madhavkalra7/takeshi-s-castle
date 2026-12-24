@@ -106,6 +106,33 @@ export const COURSES = [
     blurb: "Cannons on every side and a deck that keeps shrinking.",
   },
   {
+    id: "eggrun",
+    name: "Egg Run",
+    type: "race",
+    egg: true,
+    sky: "lakeside",
+    time: 150,
+    blurb:
+      "Carry an egg to the finish. Hard knocks, dives and long drops break it.",
+  },
+  {
+    id: "hightide",
+    name: "High Tide",
+    type: "climb",
+    sky: "montorfano",
+    time: 120,
+    blurb:
+      "Climb faster than the water. If your checkpoint floods, you're out.",
+  },
+  {
+    id: "tug",
+    name: "Tug of War",
+    type: "tug",
+    sky: "shudu_lake",
+    time: 75,
+    blurb: "Two teams, one rope, cold water in between. Pull on the beat.",
+  },
+  {
     id: "longhaul",
     name: "The Long Haul",
     type: "race",
@@ -114,7 +141,18 @@ export const COURSES = [
     blurb: "A bit of everything, back to back. The finale.",
   },
 ];
-export const courseInfo = (id) => COURSES.find((c) => c.id === id);
+// Never offered in the course list: it has its own button.
+export const PRACTICE = {
+  id: "practice",
+  name: "Warm-up",
+  type: "practice",
+  sky: "lakeside",
+  time: 600,
+  blurb: "Thirty seconds to learn the moves.",
+};
+export const courseInfo = (id) =>
+  id === "practice" ? PRACTICE : COURSES.find((c) => c.id === id);
+export const WEATHERS = ["clear", "rain", "night", "storm"];
 export function rng(seed) {
   let a = seed >>> 0;
   return () => {
@@ -131,6 +169,7 @@ class Builder {
     this.checkpoints = [];
     this.hints = [];
     this.props = [];
+    this.steps = [];
     this.z = 0;
     this.y = 2.4;
   }
@@ -159,8 +198,13 @@ class Builder {
   prop(model, x, y, z, s = 1, ry = 0) {
     this.props.push({ model, p: [x, y, z], s, ry });
   }
-  hint(z0, z1, xs) {
-    this.hints.push({ z0, z1, xs });
+  hint(z0, z1, xs, doors) {
+    this.hints.push({ z0, z1, xs, doors });
+  }
+  // Goes before the hints so far, so it can start on the deck before a
+  // section. With a height it only counts for those who stand that high.
+  lead(z0, z1, xs, y) {
+    this.hints.unshift({ z0, z1, xs, y });
   }
   pick(a) {
     return a[Math.floor(this.r() * a.length)];
@@ -227,22 +271,38 @@ class Builder {
     this.deck(w, 10, "mud");
     const z = z0 - 7.5,
       order = [0, 1, 2, 3, 4].sort(() => this.r() - 0.5),
-      xs = [];
+      xs = [],
+      posts = [],
+      panels = [];
     for (let i = 0; i <= count; i++)
-      this.box(-w / 2 + i * gate, this.y + 1.7, z, 0.34, 3.4, 0.5, "post");
+      posts.push(
+        this.box(-w / 2 + i * gate, this.y + 1.7, z, 0.34, 3.4, 0.5, "post"),
+      );
     this.box(0, this.y + 3.1, z, w, 0.7, 0.4, "beam");
     for (let i = 0; i < count; i++) {
       const x = -w / 2 + (i + 0.5) * gate,
         ok = order.indexOf(i) < real;
-      this.box(x, this.y + 1.35, z, gate - 0.36, 2.7, 0.16, "door", {
-        pass: ok,
-        door: true,
-        solid: !ok,
-        tint: this.pick([0xb5402f, 0x2f6f8f, 0xc79a3a, 0x4d7a4a]),
-      });
+      const panel = this.box(
+        x,
+        this.y + 1.35,
+        z,
+        gate - 0.36,
+        2.7,
+        0.16,
+        "door",
+        {
+          pass: ok,
+          door: true,
+          solid: !ok,
+          tint: this.pick([0xb5402f, 0x2f6f8f, 0xc79a3a, 0x4d7a4a]),
+        },
+      );
+      panels.push(panel.id);
       xs.push(x);
     }
-    this.hint(z0 - 2, z - 0.6, xs);
+    // The doors left and right of each post, so that it can lead people in.
+    posts.forEach((p, i) => (p.jamb = [panels[i - 1], panels[i]]));
+    this.hint(z0 - 2, z - 0.6, xs, panels);
     for (const s of [-1, 1])
       this.box(s * (w / 2 - 0.08), this.y + 0.5, z0 - 5, 0.16, 1, 10, "rail");
   }
@@ -630,6 +690,255 @@ class Builder {
     this.hint(this.z + 3.2, this.z - 6, [0]);
     this.z -= 6;
   }
+  // ---- High Tide: everything climbs ----------------------------------------
+  // A hill of cargo. Each half has one stair of single steps that zigzags
+  // between its two columns; every other face is too high to jump.
+  cargo(up, d = 2.4, w = 2.6) {
+    const z0 = this.z,
+      stairs = [-1, 1].map((s) => {
+        const first = this.r() < 0.5 ? 0.5 : 1.5;
+        return [first, 2 - first, 2 - first, first].map((c) => s * c * w);
+      });
+    for (const xs of stairs)
+      xs.forEach((x, i) =>
+        this.box(
+          x,
+          this.y + (up * (i + 1) - 0.5) / 2,
+          z0 - (i > 1 ? 1.5 : 0.5) * d,
+          w - 0.04,
+          up * (i + 1) + 0.5,
+          d - 0.04,
+          "cargo",
+        ),
+      );
+    // Whoever stands on step i heads for the next one.
+    for (let i = 0; i < 4; i++)
+      this.lead(
+        z0 + 4,
+        z0 - d * 2,
+        stairs.map((xs) => xs[Math.min(i, 2)]),
+        i && this.y + up * i - 0.4,
+      );
+    this.y += up * 4;
+    this.z -= d * 2;
+  }
+  // A sluice: water runs down the middle with a surge every few seconds. The
+  // dry catwalk is faster but changes sides halfway, across the current.
+  flume(len, up) {
+    const w = 5.2,
+      deep = 0.5,
+      z0 = this.z - 0.9,
+      y0 = this.y - deep,
+      a = Math.atan2(up, len),
+      L = Math.hypot(up, len),
+      v = 3.3 + this.r() * 0.4,
+      side = this.r() < 0.5 ? 1 : -1,
+      X = w / 2 + 0.75,
+      along = (k) => [
+        this.y + up * k,
+        this.z - 0.9 * (1 - k) - (len + 0.9) * k,
+      ];
+    this.box(0, y0 - 0.1, this.z - 0.45, w, 0.2, 0.96, "grate");
+    this.box(
+      0,
+      y0 + up / 2 - 0.15 / Math.cos(a),
+      z0 - len / 2,
+      w,
+      0.3,
+      L + 0.1,
+      "flume",
+      { rot: [a, 0, 0], belt: [0, v, -v * Math.tan(a)] },
+    );
+    for (const [s, from, to] of [
+      [side, -0.05, 0.6],
+      [-side, 0.4, 1],
+    ]) {
+      const k = (from + to) / 2,
+        [y, z] = along(k),
+        l = L * (to - from) + 0.05;
+      this.box(s * X, y - deep / 2 / Math.cos(a), z, 1.5, deep, l, "catwalk", {
+        rot: [a, 0, 0],
+      });
+      // The other stretch of this side only has a curb.
+      const [y2, z2] = along(from > 0 ? from / 2 : (to + 1) / 2);
+      this.box(
+        s * (w / 2 + 0.1),
+        y2 - deep / 2 + 0.05,
+        z2,
+        0.2,
+        deep + 0.1,
+        L * (from > 0 ? from : 1 - to),
+        "curb",
+        { rot: [a, 0, 0] },
+      );
+      for (let i = 0; i < 2; i++) {
+        const [vy, vz] = along(
+          Math.max(0.05, from) +
+            (to - from) * (0.2 + i * 0.42 + this.r() * 0.16),
+        );
+        this.box(s * X, vy + 0.28, vz, 1.5, 0.6, 0.5, "valve");
+      }
+    }
+    this.surges(z0, y0, len, up, w - 0.1);
+    this.lead(this.z + 2, this.z - len * 0.5, [0, side * X]);
+    this.hint(this.z - len * 0.5, z0 - len, [0, -side * X]);
+    this.y += up;
+    this.z = z0 - len;
+  }
+  // Waves that chase each other down a wet slope and take along whoever does
+  // not jump them.
+  surges(z0, y0, len, up, w) {
+    const gap = 2.5 + this.r() * 0.5,
+      ph = this.r() * gap,
+      a = Math.atan2(up, len),
+      pts = [
+        [0, y0 + up + 0.2, z0 - len],
+        [0, y0 + 0.2, z0],
+        [0, y0 + 0.1, z0 + 0.5],
+        [0, y0 - 2.4, z0 + 0.7],
+      ];
+    for (let i = 0; i < 2; i++)
+      this.box(0, pts[0][1], pts[0][2], w, 0.55, 0.7, "surge", {
+        rot: [a, 0, 0],
+        motion: {
+          k: "path",
+          pts,
+          seg: segs(pts),
+          v: 5.8,
+          per: gap * 2,
+          ph: ph + i * gap,
+          r: Infinity,
+        },
+      });
+  }
+  // A water wheel: step on a bucket as it comes up, hop off past the top.
+  wheel(up) {
+    const R = (up - 0.5) / 0.9,
+      n = 6,
+      y = this.y + 0.5,
+      z = this.z - 0.87 - R,
+      w = 0.35 + this.r() * 0.06,
+      ph = this.r() * 6;
+    this.hint(this.z + 2, this.z - R * 2 - 1.8, [0]);
+    for (let i = 0; i < n; i++) {
+      const motion = { k: "orbit", r: R, w, ph: ph + (i / n) * Math.PI * 2 };
+      this.box(0, y, z, 4.8, 0.24, 1.5, "bucket", { motion });
+      // The lip on the inner side keeps riders out of the works.
+      this.box(0, y + 0.32, z - 0.69, 4.8, 0.4, 0.12, "lip", { motion });
+    }
+    this.cyl(0, y, z, R - 0.95, 4.7, "drum", {
+      rot: [0, 0, Math.PI / 2],
+      motion: { k: "log", w, ph },
+    });
+    this.y += up;
+    this.z -= R * 2 + 1.74;
+  }
+  // Discs on jets of water. The pump sends all three up together, first at
+  // this ledge and half a beat later at the next one.
+  geysers(up) {
+    const per = 5.4 + this.r() * 0.8,
+      ph = this.r();
+    for (let k = 0; k < 2; k++) {
+      this.lead(this.z + 2, this.z - 3.8, [-3.4, 0, 3.4]);
+      for (const x of [-3.4, 0, 3.4])
+        this.cyl(x, this.y + up / 4 - 0.15, this.z - 1.9, 1.68, 0.3, "geyser", {
+          motion: {
+            k: "slide",
+            a: [0, up / 4 + 0.08, 0],
+            per,
+            ph: ph + k / 2 + (this.r() - 0.5) * 0.08,
+          },
+        });
+      this.y += up / 2;
+      this.z -= 3.8;
+      if (!k) this.deck(10.4, 2);
+    }
+  }
+  // Floating docks on stands. The tide lifts them, so late climbers get lower
+  // steps. Water cannons sputter, then sweep some of them clean.
+  docks(n, up) {
+    const side = this.r() < 0.5 ? 1 : -1,
+      stop = this.y + up - 0.25,
+      dry = Math.floor(this.r() * 2);
+    for (let i = 0; i < n; i++) {
+      const y = this.y + (up * (i + 1)) / (n + 1) - 0.25,
+        s = side * (i % 2 ? -1 : 1),
+        x = s * 1.35;
+      this.z -= 1.4;
+      this.box(x, y, this.z - 1.3, 3.4, 0.5, 2.6, "dock", {
+        motion: { k: "float", trim: 0.15, bob: 0.05, stop, ph: this.r() * 6 },
+      });
+      if (i % 2 === dry) this.cannon(s, y + 1.15, this.z - 1.3, 5);
+      this.hint(this.z + 1.6, this.z - 2.6, [x]);
+      this.z -= 2.6;
+    }
+    this.hint(this.z + 1, this.z - 1.4, [0]);
+    this.z -= 1.4;
+    this.y += up;
+  }
+  // A jet of water across the way: it sputters, then blasts.
+  cannon(s, y, z, reach) {
+    const mouth = 4.9;
+    this.cyl(s * (mouth + reach / 2), y, z, 0.32, reach, "jet", {
+      rot: [0, 0, Math.PI / 2],
+      hit: 8,
+      motion: {
+        k: "ram",
+        a: [-s * reach, 0, 0],
+        per: 3 + this.r() * 0.8,
+        ph: this.r(),
+      },
+    });
+  }
+  // The last scramble: too much water to run up, so hop from cleat to cleat.
+  cascade(len, up) {
+    const w = 8.4,
+      a = Math.atan2(up, len),
+      v = 5,
+      side = this.r() < 0.5 ? 1 : -1,
+      rows = 4;
+    this.box(0, this.y - 0.1, this.z - 0.4, w, 0.2, 0.86, "grate");
+    this.z -= 0.8;
+    this.box(
+      0,
+      this.y + up / 2 - 0.15 / Math.cos(a),
+      this.z - len / 2,
+      w,
+      0.3,
+      Math.hypot(up, len) + 0.1,
+      "flume",
+      { rot: [a, 0, 0], belt: [0, v, -v * Math.tan(a)] },
+    );
+    for (let i = 0; i < rows; i++)
+      for (const j of [-1, 0, 1]) {
+        const k = (i + 0.9) / (rows + 0.6),
+          x = j * 2.9 + side * (i % 2 ? -0.8 : 0.8);
+        this.box(
+          x,
+          this.y + up * k - 0.1,
+          this.z - len * k,
+          1.4,
+          0.7,
+          0.8,
+          "cleat",
+        );
+      }
+    this.surges(this.z, this.y, len, up, w - 0.1);
+    this.hint(this.z + 2, this.z - len, [-2.9, 0, 2.9]);
+    this.y += up;
+    this.z -= len;
+  }
+  // Trampolines against the end wall of the tank, up and out over its brim.
+  brim(up, X) {
+    this.hint(this.z + 1, this.z - 3.4, [-2.6, 0, 2.6]);
+    this.deck(9, 3.4);
+    for (const x of [-2.6, 0, 2.6])
+      this.cyl(x, this.y + 0.16, this.z + 1.35, 1.15, 0.32, "tramp", {
+        bounce: 11.2,
+      });
+    this.y += up;
+    this.box(0, this.y - 1.32, this.z - 0.1, X * 2, 2.6, 0.2, "brim");
+  }
   // Conveyor belts: the arrows show which way each one runs.
   belts(len, speeds, w = 3) {
     const xs = [];
@@ -665,6 +974,237 @@ class Builder {
         },
       });
     }
+  }
+  // ---- Egg Run: the farmyard ---------------------------------------------
+  // A checkpoint with fresh eggs in a trough beside it.
+  nest(d = 5.4) {
+    const z = this.z - d / 2,
+      s = this.pick([-1, 1]);
+    this.checkpoint(9, d);
+    this.prop("nest", s * 6.3, this.y, z, this.checkpoints.length - 1, s);
+  }
+  // Sheep hurdles: weave through the gaps, or hop over and risk a knock.
+  pens(rows, w = 9) {
+    const z0 = this.z,
+      len = rows * 4.2 + 1.4;
+    this.deck(w, len, "mud");
+    for (const s of [-1, 1])
+      this.box(
+        s * (w / 2 - 0.08),
+        this.y + 0.5,
+        z0 - len / 2,
+        0.16,
+        1,
+        len,
+        "rail",
+      );
+    let s = this.pick([-1, 1]);
+    for (let i = 0; i < rows; i++, s = -s) {
+      const z = z0 - 2.6 - i * 4.2,
+        x = s * (1.2 + this.r() * 1.9);
+      for (const e of [-1, 1]) {
+        const from = x + e,
+          to = e * (w / 2 - 0.16);
+        this.box(
+          (from + to) / 2,
+          this.y + 0.47,
+          z,
+          Math.abs(to - from),
+          0.94,
+          0.12,
+          "hurdle",
+          { solid: true },
+        );
+      }
+      this.hint(z + 3.6, z - 0.6, [x - 0.15, x + 0.15]);
+    }
+    this.hint(this.z + 1.5, this.z, [0]);
+  }
+  // Feed sacks on long ropes swing slowly across a gangway.
+  sacks(count) {
+    const z0 = this.z,
+      len = count * 3.7 + 0.8;
+    this.deck(3.4, len);
+    this.hint(z0, z0 - len, [0]);
+    for (let i = 0; i < count; i++) {
+      const z = z0 - 2.3 - i * 3.7;
+      this.sack(0, z);
+    }
+  }
+  // Hung from a frame across the way, or from an arm on one side.
+  sack(x, z, side = 0) {
+    this.cyl(x, this.y + 5.4, z, 0.46, 1.3, "sack", {
+      hit: 7,
+      motion: {
+        k: "pend",
+        len: 4.35,
+        amp: 0.56,
+        per: 3.5 + this.r() * 1.1,
+        ph: this.r(),
+      },
+    });
+    this.prop("hoist", x, this.y, z, 5.4, side);
+  }
+  // Wait for a punt, or walk the pole and mind the sack.
+  crossing() {
+    const s = this.pick([-1, 1]),
+      z0 = this.z,
+      wide = 10.4,
+      per = 8.6 + this.r() * 0.8,
+      ph = this.r();
+    for (const z of [z0 - 1.3, z0 - 14.4])
+      this.box(0, this.y - 0.25, z, 10, 0.5, 2.6, "deck");
+    [-0.6, -3.6].forEach((x, i) =>
+      this.box(
+        s * x,
+        this.y - 0.2,
+        z0 - 2.6 - wide / 2,
+        2.6,
+        0.4,
+        2.8,
+        "punt",
+        { motion: { k: "slide", a: [0, 0, 3.55], per, ph: ph + i / 2 } },
+      ),
+    );
+    this.box(
+      s * 3.4,
+      this.y - 0.17,
+      z0 - 2.6 - wide / 2,
+      0.44,
+      0.34,
+      wide,
+      "timber",
+    );
+    this.sack(s * 3.4, z0 - 2.6 - wide * (0.45 + this.r() * 0.2), s);
+    this.hint(z0, z0 - 13.2, [s * 3.4, s * -0.6, s * -3.6]);
+    this.z -= 15.7;
+    this.hint(z0 - 13.2, this.z, [0]);
+  }
+  // Over the haystack or round it. Down the far side: step off, never jump.
+  haystack() {
+    const s = this.pick([-1, 1]),
+      z0 = this.z,
+      y = this.y,
+      up = 2.1;
+    for (const [z, d] of [
+      [z0 - 2.3, 4.6],
+      [z0 - 11.8, 3],
+    ])
+      this.box(s * 1.075, y - 0.25, z, 9.35, 0.5, d, "deck");
+    this.box(-s * 1.9, y + up / 4, z0 - 3.85, 3.4, up / 2, 1.5, "bales");
+    this.cyl(s * 1.9, y + 0.16, z0 - 3.2, 1.15, 0.32, "tramp", {
+      bounce: 10.4,
+    });
+    this.box(0, y + up / 2, z0 - 6.8, 7.2, up, 4.4, "bales");
+    this.box(s * 4.8, y - 0.25, z0 - 7.45, 1.9, 0.5, 5.7, "deck");
+    this.prop("board", 0, y + up, z0 - 8.9, 2);
+    this.hint(z0, z0 - 10.4, [-s * 1.9, s * 1.9, s * 4.8]);
+    this.z -= 13.3;
+    this.hint(z0 - 10.4, this.z, [0]);
+  }
+  // A windmill whose sails sweep the gangway. Go when one has just passed.
+  mill() {
+    const z = this.z - 3.3,
+      from = (this.r() * Math.PI) / 2,
+      w = this.pick([-1, 1]) * (0.42 + this.r() * 0.1);
+    this.hint(this.z, this.z - 9.6, [0]);
+    this.deck(3.4, 9.6);
+    // Two crossed spars make four sails, turning about the course's axis.
+    for (const a of [from, from + Math.PI / 2])
+      this.box(0, this.y + 6.6, z, 12.4, 0.16, 1.5, "sail", {
+        rot: [Math.PI / 2 - a, Math.PI / 2, Math.PI / 2],
+        hit: 8,
+        motion: { k: "log", w, ph: 0 },
+      });
+    this.prop("mill", 0, this.y, z - 3.2, 6.6);
+  }
+  // Round bales roll out of the barn. Wait behind the stacks for a gap.
+  balehill(len, rise, rows) {
+    this.hint(this.z + 3, this.z - 2.6, [-1.8, 1.8]);
+    this.gap(2.6);
+    const y0 = this.y,
+      z0 = this.z,
+      w = 10.8,
+      loft = 4.5,
+      a = Math.atan2(rise, len),
+      L = Math.hypot(rise, len),
+      at = (d) => y0 + (rise * d) / len;
+    this.box(
+      0,
+      y0 + rise / 2 - 0.3 / Math.cos(a),
+      z0 - len / 2,
+      w,
+      0.6,
+      L + 0.3,
+      "field",
+      { rot: [a, 0, 0] },
+    );
+    for (const s of [-1, 1])
+      this.box(
+        s * (w / 2 + 0.55),
+        y0 + rise / 2 + 0.5,
+        z0 - len / 2,
+        1.1,
+        1.2,
+        L,
+        "bales",
+        { rot: [a, 0, 0] },
+      );
+    for (let i = 0; i < rows; i++) {
+      const d = len * (0.18 + (0.54 * i) / (rows - 1));
+      for (const s of [-1, 1])
+        this.box(
+          s * 1.8 + (this.r() - 0.5) * 0.3,
+          at(d) + 0.62,
+          z0 - d,
+          1.5,
+          1.5,
+          1.1,
+          "bales",
+        );
+      this.hint(z0 - d + 2.2, z0 - d - 0.8, [-3.6, 0, 3.6]);
+      this.hint(z0 - d - 0.8, z0 - d - 2.4, [-1.8, 1.8]);
+    }
+    for (const x of [-3.6, 0, 3.6]) {
+      const v = 3.3 + this.r() * 0.7,
+        r = 0.78,
+        off = r / Math.cos(a),
+        // Out of the hatch, down a wooden chute, then on down the hill.
+        pts = [
+          [x, y0 + rise + loft + r, z0 - len - 2.4],
+          [x, y0 + rise + loft + r, z0 - len - 0.2],
+          [x, at(len - 3.1) + off, z0 - len + 3.1],
+          [x, y0 + off, z0 + 0.2],
+          [x, y0 + off - 0.6, z0 + 1],
+          [x, -1.6, z0 + 1.5],
+        ],
+        seg = segs(pts),
+        per = seg.reduce((q, l) => q + l) / v + 1.5 + this.r(),
+        ph = this.r() * per;
+      const drop = loft + rise - at(len - 3.1) + y0,
+        slope = Math.atan2(drop, 2.9);
+      this.box(
+        x,
+        at(len - 3.1) + drop / 2 - 0.09 / Math.cos(slope),
+        z0 - len + 1.65,
+        1.5,
+        0.18,
+        Math.hypot(drop, 2.9),
+        "chute",
+        { rot: [slope, 0, 0] },
+      );
+      for (const half of [0, 0.5])
+        this.cyl(x, pts[0][1], pts[0][2], r, 1.24, "roundbale", {
+          rot: [0, 0, Math.PI / 2],
+          hit: 7,
+          motion: { k: "path", pts, seg, v, per, ph: ph + half * per, r },
+        });
+    }
+    this.y += rise;
+    this.z -= len;
+    this.hint(this.z + 4, this.z - 4.6, [-1.8, 1.8]);
+    this.prop("barn", 0, this.y, this.z, loft);
+    this.deck(w, 4.6);
   }
   drop(len, down) {
     const a = Math.atan2(-down, len),
@@ -809,6 +1349,96 @@ const LAYOUT = {
     b.checkpoint(12, 7);
     b.gully(28, 7, 4);
   },
+  eggrun(b) {
+    b.pens(3);
+    b.nest();
+    const parts = [
+      () => (b.sacks(3), b.mill()),
+      () => b.haystack(),
+      () => b.crossing(),
+    ];
+    while (parts.length) {
+      parts.splice(Math.floor(b.r() * parts.length), 1)[0]();
+      b.nest();
+    }
+    b.balehill(17, 3.4, 3);
+  },
+  hightide(b) {
+    // The cargo hill spreads the crowd; what follows comes in any order.
+    const mid = [
+      () => b.flume(17, 2),
+      () => b.wheel(2.9),
+      () => b.geysers(3.5),
+      () => b.docks(4, 1.1),
+    ];
+    // Room to get past the start gantry, so that it never hides the hill.
+    b.deck(10.4, 3.4);
+    b.cargo(0.85);
+    b.checkpoint(9, 5);
+    while (mid.length) {
+      mid.splice(Math.floor(b.r() * mid.length), 1)[0]();
+      b.checkpoint(9, 5);
+    }
+    b.cascade(7, 2.8);
+    const x = 9.2;
+    b.brim(2.1, x);
+    // The tank around it all: half its width, and where it begins and ends.
+    b.tide = {
+      wait: 5,
+      v: 0.2,
+      acc: 0.0046,
+      top: b.y - 1.02,
+      x,
+      z0: 3.4,
+      z1: b.z,
+    };
+    for (const p of b.parts)
+      if (p.motion?.k === "float") p.motion.tide = b.tide;
+  },
+  tug(b) {
+    b.spots = [];
+    for (const s of [-1, 1]) {
+      b.box(s * 11, b.y - 0.25, 0, 16, 0.5, 6, "jetty");
+      for (let i = 0; i < 6; i++)
+        b.spots.push([s * (6 + i * 1.2), b.y + 0.05, i % 2 ? 0.34 : -0.34]);
+    }
+    b.box(0, b.y - 0.8, -5.4, 5.6, 0.4, 3.6, "drum", {
+      deco: true,
+      drum: { R: 1.15, y: 1.75, z: -0.2 },
+    });
+  },
+  // One lesson after another. Each step ends once a player is past its z.
+  practice(b) {
+    const step = (id, z = b.z) => b.steps.push({ id, z });
+    const sign = (text, w = 9) =>
+      b.props.push({
+        model: "sign",
+        text,
+        p: [0, b.y, b.z + 0.2],
+        s: w - 0.3,
+      });
+    b.deck(9, 9);
+    step("run", b.z + 3);
+    sign("JUMP");
+    b.gap(2.4);
+    step("jump");
+    b.checkpoint();
+    b.deck(9, 2);
+    sign("JUMP + DIVE");
+    // Too wide for a jump alone.
+    b.gap(5.7);
+    step("dive");
+    b.checkpoint();
+    // Someone is standing in the way. One shove and they are in the lake.
+    b.deck(3, 6);
+    sign("SHOVE", 3);
+    b.stooge = b.checkpoints.length;
+    const at = [0, b.y + 0.05, b.z + 0.6];
+    b.checkpoints.push({ at: -1e9, p: at, spots: [at] });
+    b.gap(2.2);
+    step("shove");
+    b.hint(-12, b.z, [0]);
+  },
   sweep(b) {
     const c = [0, 0];
     b.cyl(0, b.y - 0.35, 0, 8.6, 0.7, "disc");
@@ -905,14 +1535,18 @@ function coverShots(parts) {
     }
   }
 }
-export function buildCourse(id, seed = 1) {
+export function buildCourse(id, seed = 1, weather = "clear") {
   const info = courseInfo(id);
   if (!info) throw new Error("Unknown course " + id);
   const b = new Builder(seed);
-  const survival = info.type === "survival";
-  if (survival) {
+  // An arena is one place seen from all sides; everything else runs to -Z.
+  const survival = info.type === "survival",
+    arena = survival || info.type === "tug";
+  if (arena) {
     LAYOUT[id](b);
-    b.checkpoints = [{ at: 99, p: [0, b.y, 0], ring: b.ring }];
+    b.checkpoints = [
+      { at: 99, p: [0, b.y, 0], ring: b.ring || 5, spots: b.spots },
+    ];
   } else {
     b.start();
     LAYOUT[id](b);
@@ -922,11 +1556,18 @@ export function buildCourse(id, seed = 1) {
   return {
     ...info,
     seed,
+    weather,
+    wet: weather === "rain" || weather === "storm",
+    night: weather === "night" || weather === "storm",
     survival,
+    arena,
+    tide: b.tide,
     parts: b.parts,
     props: b.props,
     checkpoints: b.checkpoints,
     hints: b.hints,
+    steps: b.steps,
+    stooge: b.stooge,
     finishZ: b.finishZ,
     endZ: b.z,
     topY: b.y,

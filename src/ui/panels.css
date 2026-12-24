@@ -1,0 +1,1489 @@
+/* Wardrobe, daily challenge, account and the reward display. */
+.panel,
+.chip,
+.strip {
+  --soft: #aec2c3;
+  --tile: #1b363b;
+  --key: #24444a;
+  --hot: #ffb48f;
+}
+.icon {
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+.ink {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Pill: level, way to the next level, coins. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  padding: 7px 13px;
+  border-radius: 4px;
+  background: rgba(13, 27, 30, 0.78);
+  font-size: 13px;
+  line-height: 1.15;
+  white-space: nowrap;
+  text-align: left;
+}
+.chip b {
+  font-size: 15px;
+}
+/* The button around it brings its own box. */
+button > .chip {
+  padding: 0;
+  background: none;
+}
+/* Upright phones: coins under the level, for there are more buttons beside it. */
+@media (max-width: 480px) {
+  button > .chip {
+    display: grid;
+    gap: 4px;
+    line-height: 1;
+  }
+  button > .chip .lv,
+  button > .chip .lv b {
+    font-size: 12.5px;
+  }
+  button > .chip .xp {
+    height: 3px;
+    margin-top: 3px;
+  }
+  button > .chip .coins {
+    gap: 4px;
+  }
+  button > .chip .icon {
+    width: 15px;
+    height: 15px;
+  }
+}
+.chip .coins {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.chip .icon {
+  width: 19px;
+  height: 19px;
+}
+.xp {
+  display: block;
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 2px;
+  background: rgba(243, 239, 230, 0.24);
+  overflow: hidden;
+}
+.xp i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--orange), #ffb02e);
+  transform-origin: 0 50%;
+}
+
+.panel:focus {
+  outline: 0;
+}
+.panel .x {
+  z-index: 3;
+}
+.panel h3 {
+  font: italic 900 25px/1 var(--head);
+}
+.panel .bad {
+  color: #ffb3a6;
+}
+.panel .bad:empty,
+.panel .fine:empty,
+.panel .run:empty {
+  display: none;
+}
+.panel .fine {
+  color: var(--soft);
+  font-size: 13.5px;
+}
+.panel .fine.bad {
+  color: #ffb3a6;
+}
+#modal .act {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 8px 18px;
+  font-size: 19px;
+  line-height: 1.15;
+}
+#modal .act[aria-disabled="true"] {
+  background: #1b363b;
+  color: #d9e2df;
+  cursor: default;
+  font-size: 16px;
+}
+#modal .act.go {
+  background: var(--orange);
+  color: #fff;
+}
+#modal .act.go:hover {
+  background: #f57a42;
+}
+.panel .act .icon {
+  width: 21px;
+  height: 21px;
+  flex: none;
+}
+
+/* Wardrobe: a panel beside the stage, which stays in full view. */
+#modal.for-dock {
+  display: block;
+  padding: 0;
+  background: none;
+  overflow: hidden;
+  touch-action: none;
+  cursor: grab;
+}
+#modal.for-dock:active {
+  cursor: grabbing;
+}
+body:has(#modal.for-dock) #ui {
+  visibility: hidden;
+}
+#modal .dock {
+  position: absolute;
+  left: calc(var(--l) + 24px);
+  top: calc(var(--t) + 24px);
+  bottom: calc(var(--b) + 24px);
+  width: clamp(380px, 38vw, 500px);
+  padding: 22px;
+  gap: 14px;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
+  background: rgba(15, 33, 37, 0.95);
+  cursor: auto;
+}
+#modal.right .dock {
+  left: auto;
+  right: calc(var(--r) + 24px);
+}
+.dock header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-right: 42px;
+}
+.dock .chip {
+  background: none;
+  padding: 0;
+}
+.dock .x {
+  right: 12px;
+  top: 17px;
+}
+.dock .shelf {
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  gap: 14px;
+  min-height: 0;
+}
+.dock .seg button {
+  min-height: 44px;
+}
+.dock .items {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: #3d646b transparent;
+  scroll-padding: 6px 0 24px;
+  /* Room for the ring around the chosen item. */
+  margin: -4px;
+  padding: 4px;
+}
+/* More below: the last row fades out until it is scrolled to. */
+.dock .items::after {
+  content: "";
+  position: sticky;
+  display: block;
+  bottom: -4px;
+  height: 20px;
+  margin: 0 -4px -4px;
+  background: linear-gradient(rgba(16, 34, 38, 0), #102226);
+  pointer-events: none;
+}
+.dock .tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(98px, 1fr));
+  gap: 9px;
+}
+#modal .tile {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 3px;
+  padding: 0 7px 9px;
+  border-radius: 6px;
+  background: var(--tile);
+  color: var(--paper);
+  text-align: left;
+  font-size: 13.5px;
+  line-height: 1.2;
+  overflow: hidden;
+}
+#modal .tile:hover {
+  background: #285058;
+}
+#modal .tile[aria-checked="true"] {
+  box-shadow: 0 0 0 3px var(--orange);
+}
+#modal .tile:focus-visible {
+  outline-offset: 3px;
+}
+.pic {
+  display: block;
+}
+.dock .tile .pic {
+  margin: 0 -7px 5px;
+  height: 74px;
+  padding: 4px;
+  background: radial-gradient(
+    ellipse at 40% 25%,
+    #56797f,
+    #375a61 55%,
+    #2b4a51
+  );
+}
+.cloth {
+  background-image: url("./cloth.webp");
+  background-size: cover;
+  background-blend-mode: hard-light;
+}
+.dock .tile .cloth {
+  background: center / cover url("./cloth.webp");
+  background-blend-mode: hard-light;
+}
+.dock .tile small {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--soft);
+  font-variant-numeric: tabular-nums;
+}
+.dock .tile small .icon {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.dock .tile.buy small,
+.dock .tile.poor small {
+  color: var(--paper);
+  font-weight: 700;
+}
+.dock .tile.worn small {
+  color: var(--hot);
+  font-weight: 700;
+}
+.dock .shelf footer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(164px, auto);
+  align-items: center;
+  gap: 14px;
+}
+.dock .about b {
+  display: block;
+  font: italic 900 27px/1 var(--head);
+}
+.dock .about p {
+  font-size: 13.5px;
+  line-height: 1.35;
+  min-height: 2.7em;
+  margin-top: 4px;
+  color: var(--soft);
+}
+#modal .turn {
+  position: fixed;
+  right: calc(var(--r) + 20px);
+  bottom: calc(var(--b) + 20px);
+  width: 52px;
+  height: 52px;
+  padding: 13px;
+  border-radius: 50%;
+  background: rgba(13, 27, 30, 0.78);
+  display: none;
+}
+#modal.lens .turn {
+  display: block;
+}
+#modal.right .turn {
+  right: auto;
+  left: calc(var(--l) + 20px);
+}
+
+/* Upright screens: the contestant on top, the items below. */
+@media (orientation: portrait) {
+  #modal .dock,
+  #modal.right .dock {
+    inset: 0;
+    width: auto;
+    padding: 0;
+    gap: 0;
+    border-radius: 0;
+    background: none;
+    pointer-events: none;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .dock header {
+    pointer-events: auto;
+    padding: calc(var(--t) + 12px) calc(var(--r) + 62px) 12px
+      calc(var(--l) + 16px);
+    background: linear-gradient(rgba(13, 27, 30, 0.8), rgba(13, 27, 30, 0.45));
+  }
+  .dock .x {
+    pointer-events: auto;
+    top: calc(var(--t) + 8px);
+    right: calc(var(--r) + 8px);
+    min-width: 46px;
+    min-height: 46px;
+  }
+  .dock .shelf {
+    pointer-events: auto;
+    align-self: end;
+    justify-self: center;
+    width: min(720px, 100%);
+    height: 41.5vh;
+    padding: 12px calc(var(--r) + 14px) calc(var(--b) + 12px)
+      calc(var(--l) + 14px);
+    gap: 10px;
+    background: #12262a;
+    border-radius: 8px 8px 0 0;
+  }
+  #modal.lens .shelf {
+    height: 52vh;
+  }
+  #modal .turn {
+    position: absolute;
+    bottom: calc(52vh + 14px);
+    pointer-events: auto;
+  }
+}
+@media (max-width: 720px) and (orientation: portrait) {
+  .dock .tiles {
+    grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+    gap: 8px;
+  }
+  .dock .tile .pic {
+    height: 62px;
+  }
+  #modal .tile {
+    font-size: 13px;
+  }
+  .dock .shelf footer {
+    grid-template-columns: minmax(0, 1fr) minmax(140px, auto);
+    gap: 10px;
+  }
+  .dock .about b {
+    font-size: 23px;
+  }
+  .dock .about p {
+    font-size: 13px;
+    margin-top: 2px;
+  }
+}
+@media (max-width: 370px) and (orientation: portrait) {
+  .dock h2 {
+    font-size: 34px;
+  }
+  .dock .chip {
+    gap: 9px;
+  }
+}
+/* Phones held sideways: one row for tabs, coins and the way out. */
+@media (max-height: 480px) and (orientation: landscape) {
+  #modal .dock {
+    left: calc(var(--l) + 8px);
+    top: calc(var(--t) + 8px);
+    bottom: calc(var(--b) + 8px);
+    width: min(470px, 57vw);
+    padding: 8px 10px 9px;
+    gap: 8px;
+    grid:
+      "tabs purse ." 44px
+      "items items items" minmax(0, 1fr)
+      "deal deal deal" auto / minmax(0, 1fr) auto 38px;
+  }
+  #modal.right .dock {
+    right: calc(var(--r) + 8px);
+  }
+  .dock header,
+  .dock .shelf {
+    display: contents;
+  }
+  .dock h2 {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .dock .x {
+    top: 7px;
+    right: 4px;
+    min-width: 46px;
+    min-height: 46px;
+  }
+  .dock .seg {
+    grid-area: tabs;
+    flex-wrap: nowrap;
+  }
+  .dock .seg button {
+    padding: 0 6px;
+    font-size: 14px;
+  }
+  .dock .purse {
+    grid-area: purse;
+    align-self: center;
+  }
+  .dock .purse .chip {
+    display: grid;
+    gap: 3px;
+    line-height: 1;
+  }
+  .dock .purse .chip .lv {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 0 4px;
+    font-size: 12px;
+  }
+  .dock .purse .chip .lv b {
+    font-size: 12px;
+  }
+  .dock .purse .xp {
+    grid-column: span 2;
+    height: 3px;
+    margin-top: 2px;
+  }
+  .dock .purse .chip .icon {
+    width: 15px;
+    height: 15px;
+  }
+  .dock .purse .chip .coins {
+    gap: 4px;
+  }
+  .dock .items {
+    grid-area: items;
+  }
+  .dock .shelf footer {
+    grid-area: deal;
+    grid-template-columns: minmax(0, 1fr) minmax(150px, auto);
+  }
+  .dock .tiles {
+    grid-template-columns: repeat(auto-fill, minmax(78px, 1fr));
+    gap: 8px;
+  }
+  .dock .tile .pic {
+    height: 58px;
+    margin-bottom: 3px;
+  }
+  #modal .tile {
+    font-size: 13px;
+    padding-bottom: 7px;
+  }
+  .dock .about b {
+    font-size: 22px;
+  }
+  .dock .about p {
+    font-size: 13px;
+    line-height: 1.25;
+    min-height: 2.5em;
+    margin-top: 2px;
+  }
+  #modal .act {
+    min-height: 46px;
+  }
+}
+
+/* Daily challenge */
+#modal.for-daily {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+#modal .daily {
+  width: min(920px, 100%);
+  height: min(620px, 100%);
+  padding: 20px;
+  gap: 22px;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 0.94fr);
+}
+.daily .x {
+  right: 10px;
+  top: 10px;
+}
+.daily .today {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  grid-auto-rows: auto;
+  gap: 13px;
+  min-height: 0;
+}
+.daily .today figure {
+  position: relative;
+  min-height: 0;
+  border-radius: 6px;
+  overflow: hidden;
+  background: linear-gradient(120deg, var(--orange), #b8342c 55%, var(--teal));
+}
+.daily .today img {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* The pictures were taken on a fine day. */
+.daily .today .night img {
+  filter: brightness(0.5) saturate(0.75) contrast(1.1);
+}
+.daily .today .rain img,
+.daily .today .storm img {
+  filter: brightness(0.78) saturate(0.45) contrast(0.95);
+}
+.daily .today figure::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    rgba(9, 20, 22, 0.15) 20%,
+    rgba(9, 20, 22, 0.86) 92%
+  );
+}
+.daily .today .night::after {
+  background:
+    radial-gradient(
+      ellipse 55% 60% at 50% 42%,
+      rgba(190, 215, 255, 0.16),
+      transparent
+    ),
+    linear-gradient(rgba(10, 24, 62, 0.4) 20%, rgba(7, 15, 24, 0.9) 92%);
+}
+.daily .today figcaption {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 1;
+  padding: 14px 16px 13px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.7);
+  font-weight: 700;
+}
+.daily .today figcaption small {
+  flex: 0 0 100%;
+  font-size: 14px;
+  color: var(--hot);
+}
+.daily .today h2 {
+  flex: 0 0 100%;
+  font-size: 50px;
+  margin-bottom: 4px;
+}
+.daily .today figcaption span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.daily .today figcaption .icon {
+  width: 19px;
+  height: 19px;
+}
+.daily .left {
+  font-variant-numeric: tabular-nums;
+}
+.daily .mine {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.daily .mine div {
+  background: var(--tile);
+  border-radius: 6px;
+  padding: 9px 12px 8px;
+}
+.daily .mine dt {
+  font-weight: 400;
+  font-size: 13px;
+  color: var(--soft);
+}
+.daily .mine dd {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 0;
+  font: italic 900 28px/1.1 var(--head);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.daily .mine dd small {
+  font: 400 13px "DM Sans";
+  color: var(--soft);
+}
+.daily .run {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.daily .run b {
+  color: #ffd27a;
+  white-space: nowrap;
+}
+.daily .days {
+  display: flex;
+  gap: 4px;
+  flex: none;
+}
+.daily .days i {
+  width: 12px;
+  height: 20px;
+  border-radius: 2px;
+  transform: skewX(-12deg);
+  background: #2b4a51;
+}
+.daily .days i.on {
+  background: linear-gradient(#ffc24a, var(--orange));
+}
+.daily .today .how {
+  font-size: 14px;
+  line-height: 1.4;
+}
+.daily .board {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  min-height: 0;
+}
+.daily .board h3 {
+  padding: 4px 48px 0 0;
+}
+.daily .board h3 small {
+  font: 400 14px "DM Sans";
+  color: var(--soft);
+  margin-left: 6px;
+}
+.daily .list {
+  position: relative;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  scrollbar-width: thin;
+  scrollbar-color: #3d646b transparent;
+  border-radius: 6px;
+  background: rgba(13, 27, 30, 0.6);
+}
+.daily .list:focus-visible {
+  outline: 3px solid #fff;
+  outline-offset: 2px;
+}
+.daily .list ol {
+  list-style: none;
+  padding: 0;
+}
+.daily .list li {
+  display: grid;
+  grid-template-columns: 28px 34px fit-content(100%) 1fr auto;
+  align-items: center;
+  gap: 9px;
+  height: 44px;
+  padding: 0 14px 0 10px;
+  border-top: 1px solid #1e3b40;
+}
+.daily .list li:first-child {
+  border-top: 0;
+}
+.daily .list li > b {
+  font: italic 900 20px/1 var(--head);
+  text-align: right;
+  color: var(--soft);
+}
+.daily .list li:nth-child(1) > b {
+  color: #ffd15c;
+}
+.daily .list li:nth-child(2) > b {
+  color: #dfe6e8;
+}
+.daily .list li:nth-child(3) > b {
+  color: #e9a06a;
+}
+.daily .list li > span {
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.daily .list li small {
+  font-size: 13px;
+  color: var(--soft);
+  white-space: nowrap;
+}
+.daily .list time {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.daily .list .me {
+  position: sticky;
+  top: 0;
+  bottom: 0;
+  z-index: 1;
+  background: #b94716;
+  border-color: transparent;
+}
+.daily .list .me > b,
+.daily .list .me small {
+  color: #fff;
+}
+.daily .list .gap {
+  display: block;
+  height: 22px;
+  line-height: 18px;
+  text-align: center;
+  color: var(--soft);
+}
+.bust {
+  position: relative;
+  display: block;
+  width: 34px;
+  height: 36px;
+  color: #8da4a7;
+}
+.bust .icon {
+  position: absolute;
+  left: 1px;
+  top: 6px;
+  width: 32px;
+  height: 32px;
+}
+.bust .icon + .icon {
+  left: 4px;
+  top: 0;
+  width: 26px;
+  height: 19px;
+}
+.daily .say {
+  height: 100%;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 6px;
+  padding: 18px;
+  text-align: center;
+}
+.daily .say b {
+  font: italic 900 27px/1 var(--head);
+}
+.daily .say p {
+  max-width: 280px;
+  color: var(--soft);
+}
+.daily .say button {
+  margin-top: 8px;
+  min-height: 44px;
+}
+.daily .ghost li > * {
+  height: 12px;
+  border-radius: 3px;
+  background: #234249;
+}
+.daily .ghost i {
+  width: 26px;
+  height: 26px;
+}
+.daily .ghost span {
+  width: 110px;
+}
+.daily .ghost small {
+  width: 46px;
+}
+.daily .ghost time {
+  width: 42px;
+}
+.daily .ghost {
+  animation: wait 1.3s ease-in-out infinite alternate;
+}
+@keyframes wait {
+  to {
+    opacity: 0.45;
+  }
+}
+/* Upright: one page that scrolls, with Play in view from the start. */
+@media (max-width: 720px) and (orientation: portrait) {
+  #modal.for-daily {
+    grid-template: auto / minmax(0, 1fr);
+  }
+  #modal .daily {
+    height: auto;
+    padding: 12px;
+    gap: 18px;
+    grid-template: auto auto / minmax(0, 1fr);
+  }
+  .daily .today {
+    grid-template-rows: clamp(112px, 24vh, 220px);
+    gap: 10px;
+  }
+  .daily .today h2 {
+    font-size: 38px;
+    padding: 0;
+    margin-bottom: 2px;
+  }
+  .daily .today figcaption {
+    padding: 10px 12px;
+    font-size: 14px;
+  }
+  .daily .x {
+    right: 16px;
+    top: 16px;
+    background: rgba(13, 27, 30, 0.6);
+  }
+  .daily .mine {
+    gap: 6px;
+  }
+  .daily .mine div {
+    padding: 7px 9px 5px;
+  }
+  .daily .mine dd {
+    font-size: 24px;
+  }
+  .daily .board {
+    grid-template-rows: auto;
+  }
+  .daily .board h3 {
+    padding: 0;
+  }
+  .daily .list {
+    overflow: visible;
+  }
+  .daily .list li {
+    height: 42px;
+  }
+  /* Down to the edge of the screen, past the padding of the layer. */
+  .daily .list .me {
+    bottom: -20px;
+  }
+  .daily .say,
+  .daily .ghost {
+    min-height: 190px;
+  }
+}
+@media (max-width: 370px) and (orientation: portrait) {
+  .daily .mine {
+    grid-template-columns: repeat(3, minmax(0, auto));
+    gap: 5px;
+  }
+  .daily .mine div {
+    padding: 7px 7px 5px;
+  }
+  .daily .mine dd {
+    font-size: 22px;
+  }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  #modal .daily {
+    width: 100%;
+    height: 100%;
+    padding: 10px;
+    gap: 14px;
+  }
+  .daily .today {
+    gap: 8px;
+  }
+  .daily .today h2 {
+    font-size: 30px;
+    padding: 0;
+    margin: 0;
+  }
+  .daily .today figcaption {
+    padding: 8px 12px;
+    font-size: 13.5px;
+    gap: 2px 14px;
+  }
+  .daily .today .how {
+    font-size: 13px;
+    line-height: 1.3;
+  }
+  .daily .mine {
+    gap: 6px;
+  }
+  .daily .mine div {
+    padding: 5px 9px 3px;
+  }
+  .daily .mine dt {
+    font-size: 12.5px;
+  }
+  .daily .mine dd {
+    font-size: 21px;
+  }
+  .daily .run {
+    font-size: 13px;
+    line-height: 1.25;
+  }
+  .daily .x {
+    right: 4px;
+    top: 2px;
+  }
+  .daily .board {
+    gap: 7px;
+  }
+  .daily .board h3 {
+    padding-top: 6px;
+  }
+  .daily .list li {
+    height: 36px;
+  }
+}
+
+/* Account */
+#modal .account {
+  width: min(520px, 100%);
+}
+.account .page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+}
+.account .page section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.account .page .other {
+  border-top: 1px solid #264950;
+  padding-top: 16px;
+}
+.account .page form {
+  display: grid;
+  gap: 8px;
+}
+.account .page label:not(.check) {
+  font-weight: 700;
+}
+.account .holds {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 1px 13px;
+  background: var(--tile);
+  border-radius: 6px;
+  padding: 9px 14px;
+}
+.account .holds .bust {
+  grid-row: span 2;
+}
+.account .holds p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 14px;
+}
+.account .holds p > b {
+  font: italic 900 24px/1.1 var(--head);
+}
+.account .holds .chip {
+  background: none;
+  padding: 0;
+}
+.account .holds small {
+  font-size: 13.5px;
+  color: var(--soft);
+}
+.account .code {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  background: #0b191b;
+  border-radius: 6px;
+  padding: 6px 6px 6px 14px;
+}
+.account .code output {
+  flex: 1 1 auto;
+  font: 700 min(27px, 7.4vw) / 1 var(--head);
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  user-select: all;
+  -webkit-user-select: all;
+}
+.account .code output.off {
+  color: var(--soft);
+  letter-spacing: 0.02em;
+}
+.account .code button {
+  flex: none;
+  padding: 0 12px;
+}
+.account .pair {
+  display: flex;
+  gap: 10px;
+}
+.account .pair > * {
+  flex: 1;
+}
+/* The same letters as the code itself, to compare them easily. */
+#modal .entry input {
+  flex: 1 1 170px;
+  padding: 10px;
+  font: 700 21px/1.2 var(--head);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.account .entry {
+  flex-wrap: wrap;
+}
+.account .entry button {
+  flex: 0 1 88px;
+  padding: 0 10px;
+}
+.account .page button {
+  min-height: 46px;
+}
+#modal .google {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: #fff;
+  color: #1f1f1f;
+}
+.google svg,
+#signin svg {
+  width: 18px;
+  height: 18px;
+}
+#modal .google svg {
+  flex: none;
+  margin: 0;
+}
+.account .own p b {
+  overflow-wrap: anywhere;
+}
+#signin:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+/* Little room at the top: the mark alone, or only inside the account panel. */
+@media (max-width: 420px) {
+  #signin span {
+    display: none;
+  }
+}
+@media (min-width: 375px) and (max-width: 420px) {
+  .home nav #signin {
+    padding: 11px 10px;
+  }
+}
+@media (max-width: 340px) {
+  .home nav #signin {
+    display: none;
+  }
+}
+.account .page .act {
+  font-size: 16px;
+}
+#modal .entry input[aria-invalid="true"] {
+  box-shadow: 0 0 0 3px #e0503f;
+}
+#modal .erase {
+  justify-self: start;
+  background: none;
+  padding: 0;
+  color: #ffb3a6;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+#modal .danger {
+  background: #b8342c;
+  color: #fff;
+}
+.account .page .check {
+  min-height: 44px;
+}
+@media (max-width: 400px) {
+  .account .code {
+    flex-wrap: wrap;
+    padding: 12px 10px 10px;
+  }
+  .account .code output,
+  .account .code button {
+    flex: 1 0 100%;
+    text-align: center;
+  }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  #modal .account {
+    width: min(760px, 100%);
+  }
+  .account .page {
+    gap: 9px;
+  }
+  .account .page:has(.other) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 0.92fr);
+    gap: 9px 20px;
+  }
+  .account .page h2 {
+    grid-column: 1 / -1;
+  }
+  .account .page section {
+    gap: 9px;
+    align-content: start;
+  }
+  .account .page .other {
+    border: 0;
+    padding: 0;
+  }
+  .account .page p {
+    font-size: 14px;
+    line-height: 1.38;
+  }
+  .account .code {
+    gap: 6px;
+    padding-left: 11px;
+  }
+  .account .code output {
+    font-size: 23px;
+  }
+  .account .code button {
+    padding: 0 10px;
+  }
+  .account .entry {
+    gap: 8px;
+  }
+  .account .entry button {
+    flex-basis: 74px;
+  }
+  #modal .entry input {
+    padding: 10px 8px;
+    font-size: 18px;
+  }
+}
+
+/* What a round paid: a strip that never changes its height. The results give it
+   anything from 250 to 620 px, so it goes by its own width, not the screen's. */
+.gain {
+  container-type: inline-size;
+}
+.strip {
+  position: relative;
+  display: grid;
+  grid-template: "paid why" auto "paid way" auto / auto minmax(0, 1fr);
+  align-items: center;
+  gap: 5px 18px;
+  min-height: 62px;
+  padding: 8px 16px;
+  border-radius: 6px;
+  background: rgba(27, 54, 59, 0.94);
+  overflow: hidden;
+  animation: rise 0.22s ease-out;
+}
+.strip > * {
+  position: relative;
+}
+.gain .paid {
+  grid-area: paid;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-variant-numeric: tabular-nums;
+}
+.gain .paid .icon {
+  width: 28px;
+  height: 28px;
+}
+.gain .paid b {
+  display: grid;
+  font: italic 900 36px/1 var(--head);
+}
+/* The final amount, unseen, keeps the width while the number runs. */
+.gain .paid b > * {
+  grid-area: 1 / 1;
+  font-style: inherit;
+}
+.gain .paid b > i {
+  visibility: hidden;
+}
+.gain .paid small {
+  font-size: 14px;
+  align-self: end;
+  margin-bottom: 4px;
+}
+.gain .why {
+  grid-area: why;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  max-height: 2.9em;
+  overflow: hidden;
+  font-size: 14px;
+  color: #dfe5e3;
+}
+.gain .why span {
+  white-space: nowrap;
+  animation: rise 0.25s ease-out backwards;
+}
+.gain .why span:nth-child(2) {
+  animation-delay: 0.16s;
+}
+.gain .why span:nth-child(n + 3) {
+  animation-delay: 0.32s;
+}
+.gain .why b {
+  color: #ffd27a;
+}
+.gain .way {
+  grid-area: way;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+  white-space: nowrap;
+}
+.gain .way span:first-child {
+  font-weight: 700;
+}
+.gain .way .xp {
+  flex: 1;
+  height: 6px;
+  margin: 0;
+  border-radius: 3px;
+}
+.gain .way .xp i {
+  border-radius: 3px;
+}
+.gain .up {
+  grid-area: why;
+  display: flex;
+  align-items: center;
+  gap: 2px 12px;
+  font-size: 14px;
+  white-space: nowrap;
+  visibility: hidden;
+}
+.gain .up > b {
+  font: italic 900 30px/1 var(--head);
+  color: #ffd15c;
+}
+.gain .up .new {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 700;
+}
+.gain .up .pic {
+  width: 37px;
+  height: 28px;
+  border-radius: 3px;
+}
+.gain .up .cloth {
+  width: 32px;
+  height: 24px;
+}
+.strip::before,
+.strip::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+}
+.strip::before {
+  background: linear-gradient(100deg, #d85a22, #b8461b 50%, #8b301c);
+}
+.strip::after {
+  background: linear-gradient(
+    105deg,
+    transparent 38%,
+    rgba(255, 244, 214, 0.7) 50%,
+    transparent 62%
+  );
+}
+.strip.level .why {
+  visibility: hidden;
+  animation: none;
+}
+.strip.level .way span:first-child {
+  display: none;
+}
+.strip.level .up {
+  visibility: visible;
+}
+.strip.level::before {
+  opacity: 1;
+  transition: opacity 0.3s;
+}
+.strip.level .xp {
+  background: rgba(40, 10, 0, 0.42);
+}
+.strip.level .xp i {
+  background: #ffd15c;
+}
+.strip.level::after {
+  animation: shine 0.7s ease-out;
+}
+.strip.level .up > * {
+  animation: arrive 0.32s cubic-bezier(0.2, 1.5, 0.4, 1) backwards;
+}
+.strip.level .up > :nth-child(3) {
+  animation-delay: 0.12s;
+}
+.strip.level .up > :nth-child(n + 4) {
+  animation-delay: 0.24s;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+@keyframes shine {
+  from {
+    opacity: 1;
+    transform: translateX(-70%);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(75%);
+  }
+}
+.gain .many .new {
+  font-size: 0;
+  gap: 0;
+}
+@container (max-width: 615px) {
+  .gain .tell {
+    display: none;
+  }
+}
+@container (max-width: 560px) {
+  .strip {
+    gap: 2px 13px;
+    min-height: 54px;
+    padding: 5px 12px;
+  }
+  .gain .paid .icon {
+    width: 25px;
+    height: 25px;
+  }
+  .gain .paid b {
+    font-size: 32px;
+  }
+  .gain .why,
+  .gain .up {
+    font-size: 12.5px;
+    line-height: 1.25;
+  }
+  .gain .why {
+    column-gap: 9px;
+    max-height: 2.5em;
+  }
+  .gain .way {
+    font-size: 12.5px;
+    line-height: 1.25;
+  }
+  .gain .way span:first-child {
+    display: none;
+  }
+  .gain .up {
+    gap: 5px;
+  }
+  .gain .up > b {
+    font-size: 26px;
+    margin-right: 3px;
+  }
+  .gain .up .new {
+    gap: 4px;
+  }
+  .gain .up .pic {
+    width: 31px;
+    height: 23px;
+  }
+}
+/* No room for names: the pictures speak for themselves. */
+@container (max-width: 450px) {
+  .gain .up .new {
+    font-size: 0;
+    gap: 0;
+  }
+}
+@container (max-width: 375px) {
+  .gain .paid small {
+    display: none;
+  }
+}
+@container (max-width: 310px) {
+  .gain .why {
+    max-height: none;
+  }
+  .gain .up {
+    gap: 4px;
+  }
+  .gain .up > b {
+    font-size: 24px;
+  }
+  .gain .up .pic {
+    width: 28px;
+    height: 21px;
+  }
+}
+/* The narrow column beside the table: one thing under the other. */
+@container (max-width: 275px) {
+  .strip {
+    grid-template: "paid" auto "why" auto "way" auto / minmax(0, 1fr);
+    gap: 4px;
+    padding: 8px 12px 9px;
+  }
+  .gain .paid small {
+    display: inline;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .strip,
+  .strip::before,
+  .strip::after,
+  .strip *,
+  .ghost {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+/* The smallest phones, held sideways. */
+@media (max-width: 600px) and (orientation: landscape) {
+  .daily .today figcaption {
+    padding: 5px 10px;
+  }
+  .daily .today figcaption small {
+    display: none;
+  }
+  .account .code output {
+    font-size: 18px;
+  }
+  .account .code button {
+    padding-left: 9px;
+    padding-right: 9px;
+  }
+}

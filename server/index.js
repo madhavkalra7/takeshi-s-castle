@@ -1,10 +1,19 @@
+import "./env.js";
 import express from "express";
 import { createServer } from "node:http";
 import { randomInt } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { Server } from "socket.io";
-import { Room, cleanName, clampAvatar } from "./room.js";
+import { Room, clampAvatar } from "./room.js";
+import { strain } from "./bots.js";
+import { cleanName } from "./names.js";
+import { openStore } from "./store.js";
+import { Profiles } from "./profiles.js";
+import { google } from "./google.js";
 import { TICK } from "../shared/sim.js";
+import { FREE_EMOTES, PHRASES, PLAIN } from "../shared/catalog.js";
+import { dayOf } from "../shared/daily.js";
 
 const app = express(),
   http = createServer(app),
@@ -12,16 +21,43 @@ const app = express(),
 const rooms = new Map(),
   now = () => performance.now() / 1000;
 const MAX_ROOMS = Number(process.env.MAX_ROOMS) || 60;
+const store = await openStore(),
+  profiles = new Profiles(store),
+  signin = google();
 app.disable("x-powered-by");
 app.get("/health", (_req, res) =>
-  res.json({ ok: true, rooms: rooms.size, players: io.engine.clientsCount }),
+  res.json({
+    ok: true,
+    rooms: rooms.size,
+    players: io.engine.clientsCount,
+    accounts: store.kind,
+    google: signin.on,
+  }),
 );
+signin.routes(app);
 
 if (
   process.env.NODE_ENV === "production" ||
   process.argv.includes("--production")
 ) {
-  const dist = fileURLToPath(new URL("../dist", import.meta.url));
+  const dist = fileURLToPath(new URL("../dist", import.meta.url)),
+    page = readFile(dist + "/index.html", "utf8").catch(() => null);
+  // Chat apps show a picture under a shared link, but only want full addresses.
+  app.get("/", async (req, res, next) => {
+    const html = await page,
+      host = /^[\w.-]+(:\d+)?$/.exec(req.get("host") ?? ""),
+      https = req.secure || /^https\b/.test(req.get("x-forwarded-proto") ?? "");
+    if (!html || !host) return next();
+    res
+      .set("Cache-Control", "no-cache")
+      .type("html")
+      .send(
+        html.replace(
+          'content="/share.jpg"',
+          `content="http${https ? "s" : ""}://${host[0]}/share.jpg"`,
+        ),
+      );
+  });
   app.use(
     "/assets",
     express.static(dist + "/assets", { immutable: true, maxAge: "1y" }),
@@ -37,7 +73,14 @@ if (
 } else {
   const { createServer: createVite } = await import("vite");
   const vite = await createVite({
-    server: { middlewareMode: true, hmr: { server: http } },
+    // Nothing in .env is for the browser, and a change there is no reload.
+    envDir: false,
+    server: {
+      middlewareMode: true,
+      hmr: { server: http },
+      // The accounts file changes all the time.
+      watch: { ignored: ["**/data/**"] },
+    },
     appType: "spa",
   });
   app.use(vite.middlewares);
@@ -54,22 +97,52 @@ function newCode() {
   while (rooms.has(c));
   return c;
 }
+// Coins go to the one who earned them, with the new state of their account.
+function reward(m, gain) {
+  if (!gain || !m.who) return;
+  Object.assign(m, profiles.badge(m.who));
+  tell(m, "gain", { ...gain, profile: profiles.view(m.who) });
+}
+// Also reaches someone who has just left the room.
+function tell(m, event, data) {
+  const to = m.socket || m.last;
+  if (to) io.to(to).emit(event, data);
+}
+const hooks = {
+  round: (m, what) => reward(m, profiles.round(m.who, what)),
+  practice: (m) => reward(m, profiles.practice(m.who)),
+  daily: (m, date, time) =>
+    profiles
+      .daily(m.who, date, time)
+      .then((gain) => {
+        reward(m, gain);
+        tell(m, "ranked", { date, time, profile: profiles.view(m.who) });
+      })
+      .catch((e) => console.error("daily", e.message)),
+};
 function createRoom(opts) {
   if (rooms.size >= MAX_ROOMS) return null;
   const code = newCode();
-  const room = new Room(code, opts, (_to, event, data) =>
-    io.to(code).emit(event, data),
+  const room = new Room(
+    code,
+    opts,
+    (to, event, data) => {
+      if (to === null) return io.to(code).emit(event, data);
+      const m = room.members.find((x) => x.id === to);
+      if (m?.socket) io.to(m.socket).emit(event, data);
+    },
+    hooks,
   );
   rooms.set(code, room);
   return room;
 }
 function attach(socket, room, m) {
-  socket.data = { room, m };
+  Object.assign(socket.data, { room, m });
   socket.join(room.code);
 }
 function detach(socket, hard) {
   const { room, m } = socket.data;
-  socket.data = {};
+  socket.data.room = socket.data.m = null;
   if (!room || m.socket !== socket.id) return;
   socket.leave(room.code);
   room.leave(m, now(), hard);
@@ -82,13 +155,22 @@ const welcome = (room, m) => ({
   token: m.token,
   lobby: room.lobby(),
   round: room.phase === "play" ? room.roundInfo() : null,
+  results: room.phase === "results" ? room.last : null,
+  // Seconds until the next round, for someone who comes back in between.
+  left: room.phase === "results" && !room.solo ? room.wait / TICK : null,
 });
+// What others see of an account, copied onto its owner's place in the room.
+const badge = (who) => (who ? { who, ...profiles.badge(who) } : {});
 
 io.on("connection", (socket) => {
   let packets = 0,
     windowAt = now(),
-    enters = [];
-  socket.data = {};
+    enters = [],
+    said = -9,
+    moved = -9,
+    retried = -9,
+    changes = [];
+  socket.data = { room: null, m: null, who: null };
   socket.use((_p, next) => {
     const t = now();
     if (t - windowAt >= 1) {
@@ -98,23 +180,129 @@ io.on("connection", (socket) => {
     if (++packets <= 120) next();
   });
   const on = (event, fn) =>
-    socket.on(event, (data, ack) => {
+    socket.on(event, async (data, ack) => {
       const reply = typeof ack === "function" ? ack : () => {};
       // One bad message must never take every room down with it.
       try {
-        fn(data, reply, socket.data.room, socket.data.m);
+        await fn(data, reply, socket.data.room, socket.data.m);
       } catch (e) {
         console.error("message", event, e);
         reply({ error: "The server could not do that." });
       }
     });
+  // Opening an account or a room is worth guessing at, so it is rationed.
+  const busy = (most = 12) => {
+    const t = now();
+    enters = enters.filter((a) => t - a < 10);
+    return enters.push(t) > most;
+  };
+  // Everyone in the room hears about these, so they are rationed too.
+  const fiddling = (reply) => {
+    const t = now();
+    changes = changes.filter((a) => t - a < 2);
+    if (changes.push(t) <= 12) return false;
+    reply({ error: "Too many changes. Wait a moment." });
+    return true;
+  };
+  const drop = () => {
+    if (socket.data.who) profiles.close(socket.data.who);
+    socket.data.who = null;
+  };
+  const mine = (d) => ({
+    ok: true,
+    profile: profiles.view(socket.data.who),
+    durable: profiles.durable,
+    google: signin.on,
+    ...d,
+  });
+  const show = () => {
+    const { room, m, who } = socket.data;
+    if (!room) return;
+    Object.assign(m, badge(who));
+    room.sync();
+  };
+  // The account of this device: opened once per connection, or again when
+  // someone types in the code of another one.
+  on("hello", async (d, reply) => {
+    if (busy()) return reply({ error: "Too many requests. Wait a moment." });
+    // Moved here, it would be gone once the real database is back.
+    if (d?.google && store.standIn)
+      return reply({
+        error: "Accounts are out of reach right now. Sign in again later.",
+      });
+    const who = await profiles.open(d?.key, {
+      name: cleanName(d?.name),
+      avatar: clampAvatar(d?.avatar),
+      copy: d?.copy,
+      // A mistyped code must not quietly start a second, empty account.
+      only: d?.only === true,
+    });
+    if (!who)
+      return reply({
+        error: !d?.only
+          ? "That is not a player code."
+          : who === false
+            ? "That could not be checked just now. Try again in a minute."
+            : "No account has that code. Check it once more.",
+      });
+    // Someone who signs in brings along what they earned before.
+    const { error, ...how } = d.move
+      ? await profiles.adopt(d.move, who, d.guest)
+      : {};
+    if (error || !socket.connected) {
+      profiles.close(who);
+      return reply({ error: error ?? "Gone." });
+    }
+    drop();
+    socket.data.who = who;
+    show();
+    reply(mine(how));
+  });
+  on("buy", (d, reply) => {
+    if (fiddling(reply)) return;
+    const { who } = socket.data;
+    if (!who) return reply({ error: "Still opening your account." });
+    const r = profiles.buy(who, d?.kind, d?.id);
+    if (r.error) return reply(r);
+    show();
+    reply(mine());
+  });
+  on("wear", (d, reply) => {
+    if (fiddling(reply)) return;
+    const { who } = socket.data;
+    if (!who) return reply({ error: "Still opening your account." });
+    const r = profiles.wear(who, d?.look ?? {});
+    if (r.error) return reply(r);
+    show();
+    reply(mine());
+  });
+  // Today's board, or that of the day a run was started on.
+  on("daily", async (d, reply) => {
+    if (busy(20)) return reply({ error: "Too many requests. Wait a moment." });
+    const board = await profiles.board(
+      d?.date ?? dayOf(Date.now()),
+      socket.data.who,
+    );
+    reply(
+      board.error ? board : { ok: true, ...board, durable: profiles.durable },
+    );
+  });
+  on("forget", async (_d, reply, room, m) => {
+    const { who } = socket.data;
+    if (!who) return reply({ error: "There is nothing to delete." });
+    const r = await profiles.forget(who);
+    if (r.error) return reply(r);
+    drop();
+    if (m) {
+      Object.assign(m, { who: null, level: 0, look: PLAIN });
+      room.sync();
+    }
+    reply({ ok: true });
+  });
   on("enter", (d, reply) => {
     if (!d || typeof d !== "object")
       return reply({ error: "Invalid request." });
-    const t = now();
-    enters = enters.filter((a) => t - a < 10);
-    if (enters.push(t) > 12)
-      return reply({ error: "Too many requests. Wait a moment." });
+    if (busy()) return reply({ error: "Too many requests. Wait a moment." });
     const code = typeof d.code === "string" ? d.code.trim().toUpperCase() : "";
     let room;
     if (d.mode === "resume") {
@@ -125,18 +313,22 @@ io.on("connection", (socket) => {
       if (r.old && r.old !== socket.id) {
         const o = io.sockets.sockets.get(r.old);
         if (o) {
-          o.data = {};
+          o.data.room = o.data.m = null;
           o.leave(code);
           o.emit("replaced");
         }
       }
       room = rooms.get(code);
+      // One connection has one seat; the other must not stay behind.
+      if (socket.data.room && socket.data.m !== r.m) detach(socket, true);
       attach(socket, room, r.m);
       return reply(welcome(room, r.m));
     }
+    const alone = d.mode === "practice" || d.mode === "daily";
     if (d.mode === "join") {
       room = rooms.get(code);
-      if (!room) return reply({ error: "Room not found. Check the code." });
+      if (!room || room.solo)
+        return reply({ error: "Room not found. Check the code." });
     } else if (d.mode === "quick") {
       room =
         [...rooms.values()]
@@ -146,18 +338,23 @@ io.on("connection", (socket) => {
               (a.phase === "lobby" ? 0 : 1) - (b.phase === "lobby" ? 0 : 1) ||
               b.humans().length - a.humans().length,
           )[0] || createRoom({ isPublic: true });
-    } else if (d.mode === "create" || d.mode === "solo")
+    } else if (alone) room = createRoom({ mode: d.mode });
+    else if (d.mode === "create" || d.mode === "solo")
       room = createRoom({
         isPublic: d.isPublic === true && d.mode === "create",
       });
     else return reply({ error: "Unknown request." });
     if (!room) return reply({ error: "Server is full. Try again later." });
+    // A second click on the same door: they are inside already.
+    if (room === socket.data.room) return reply(welcome(room, socket.data.m));
     if (socket.data.room) detach(socket, true);
-    const m = room.join(d.name, d.avatar, socket.id);
+    const m = room.join(d.name, d.avatar, socket.id, badge(socket.data.who));
     if (!m) return reply({ error: "This room already has 12 players." });
     attach(socket, room, m);
     if (d.settings) room.host === m.id && room.configure(d.settings);
+    if (m.who) profiles.rename(m.who, m.name, m.avatar);
     reply(welcome(room, m));
+    if (alone) room.start();
   });
   on("rooms", (_d, reply) =>
     reply(
@@ -174,19 +371,29 @@ io.on("connection", (socket) => {
     ),
   );
   on("profile", (d, reply, room, m) => {
-    if (!room || !d) return;
-    if (d.name !== undefined) m.name = cleanName(d.name);
+    if (!room || !d || fiddling(reply)) return;
+    if (d.name !== undefined) m.name = room.named(d.name);
     if (Number.isInteger(d.avatar)) m.avatar = clampAvatar(d.avatar);
+    if (m.who) profiles.rename(m.who, m.name, m.avatar);
     room.sync();
     reply({ ok: true });
   });
   on("settings", (d, reply, room, m) => {
     if (!room || room.host !== m.id)
       return reply({ error: "Only the host can change settings." });
+    if (fiddling(reply)) return;
     reply(
       room.configure(d)
         ? { ok: true }
         : { error: "Settings are locked during a match." },
+    );
+  });
+  on("team", (d, reply, room, m) => {
+    if (fiddling(reply)) return;
+    reply(
+      room?.pick(m, d?.team)
+        ? { ok: true }
+        : { error: "Teams are chosen in the lobby." },
     );
   });
   on("start", (_d, reply, room, m) => {
@@ -195,12 +402,35 @@ io.on("connection", (socket) => {
     const error = room.start();
     reply(error ? { error } : { ok: true });
   });
+  // After a match: vote for the next one, or (host) go back to the lobby.
+  on("vote", (d, reply, room, m) => reply({ ok: !!room?.vote(m, d?.i) }));
+  on("lobby", (_d, reply, room, m) => {
+    if (!room || room.host !== m.id || !room.last?.final || room.solo)
+      return reply({ error: "Only the host can do that." });
+    if (room.phase === "results") room.toLobby();
+    reply({ ok: true });
+  });
+  on("again", (_d, reply, room) => {
+    if (now() - retried < 1) return reply({ ok: false });
+    retried = now();
+    reply({ ok: !!room?.restart() });
+  });
   on("in", (d, _r, room, m) => room?.input(m, d));
   on("shove", (_d, _r, room, m) => room?.shove(m));
-  on("emote", (_d, _r, room, m) => {
-    if (!room || now() - (m.emoteAt || -9) < 0.7) return;
-    m.emoteAt = now();
-    io.to(room.code).emit("emote", m.id);
+  on("emote", (d, _r, room, m) => {
+    const e = d?.e ?? "wave";
+    if (!room || now() - moved < 0.7) return;
+    if (!FREE_EMOTES.includes(e) && !(m.who && profiles.canPlay(m.who, e)))
+      return;
+    moved = now();
+    io.to(room.code).emit("emote", { id: m.id, e });
+  });
+  on("chat", (d, _r, room, m) => {
+    const i = d?.i;
+    if (!room || !Number.isInteger(i) || !PHRASES[i] || now() - said < 1)
+      return;
+    said = now();
+    io.to(room.code).emit("chat", { id: m.id, i });
   });
   // Clock probe: the client estimates which tick its next input will land on.
   on("clock", (_d, reply, room) =>
@@ -210,7 +440,10 @@ io.on("connection", (socket) => {
     detach(socket, true);
     reply({ ok: true });
   });
-  socket.on("disconnect", () => detach(socket, false));
+  socket.on("disconnect", () => {
+    detach(socket, false);
+    drop();
+  });
 });
 
 let last = now(),
@@ -218,6 +451,10 @@ let last = now(),
   beat = 0;
 setInterval(() => {
   const t = now();
+  strain.k = Math.max(
+    1,
+    Math.min(2.5, strain.k + (t - last > 0.05 ? 0.05 : -0.001)),
+  );
   acc = Math.min(0.25, acc + t - last);
   last = t;
   while (acc >= 1 / TICK) {
@@ -239,10 +476,25 @@ setInterval(() => {
       }
     }
     if (beat % TICK === 0)
-      for (const [code, room] of rooms)
+      for (const [code, room] of rooms) {
+        for (const m of room.online())
+          if (!io.sockets.sockets.has(m.socket)) room.leave(m, t);
         if (room.housekeeping(t)) rooms.delete(code);
+      }
   }
 }, 1000 / TICK);
+// The host stops the process on every deploy: save what is still in memory.
+for (const signal of ["SIGTERM", "SIGINT"])
+  process.once(signal, async () => {
+    await Promise.race([
+      profiles
+        .flush()
+        .then(() => store.close())
+        .catch((e) => console.error("closing", e.message)),
+      new Promise((r) => setTimeout(r, 5000)),
+    ]);
+    process.exit(0);
+  });
 const port = Number(process.env.PORT) || 3000;
 http.listen(port, "0.0.0.0", () =>
   console.log(`HEADLONG ready · http://localhost:${port}`),

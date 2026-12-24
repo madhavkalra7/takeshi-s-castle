@@ -1,0 +1,319 @@
+.tugview {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+/* In this round there is one thing to do, so the other controls make way. */
+body:has(.tugview) :is(.stick, .keys, .t-dive, .t-shove, #track, #place),
+body:has(.tugview:not(.on)) .t-jump {
+  visibility: hidden;
+}
+body:has(.tugview.on) .pads .t-jump {
+  position: relative;
+  z-index: 1;
+  font-size: 21px;
+}
+/* A thumb that lands near the drum still counts. */
+body:has(.tugview.on) .pads .t-jump:after {
+  content: "";
+  position: absolute;
+  inset: -110px -30px -30px -110px;
+  border-radius: 50%;
+}
+
+/* Who is ahead ----------------------------------------------------------- */
+.tug-meter {
+  position: absolute;
+  top: calc(var(--t) + 78px);
+  left: 50%;
+  width: min(600px, 62vw);
+  transform: translateX(-50%);
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 0 16px;
+  align-items: center;
+  padding: 11px 16px 9px;
+  border-radius: 5px;
+  background: rgba(13, 27, 30, 0.72);
+}
+.tug-meter b {
+  font: italic 900 24px/1 var(--head);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.tug-meter b:last-of-type {
+  text-align: right;
+}
+.tug-meter .bar {
+  position: relative;
+  height: 10px;
+  border-radius: 5px;
+  background: rgba(243, 239, 230, 0.16);
+}
+/* Two halves that fill from the middle by scaling, never by layout. */
+.tug-meter .fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 50%;
+  border-radius: 0 5px 5px 0;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+.tug-meter .fill:first-child {
+  left: 0;
+  border-radius: 5px 0 0 5px;
+  transform-origin: 100% 50%;
+}
+.tug-meter .marks {
+  position: absolute;
+  inset: 0 -1px;
+  display: flex;
+  justify-content: space-between;
+}
+.tug-meter .marks i {
+  width: 2px;
+  background: rgba(243, 239, 230, 0.35);
+}
+.tug-meter .marks i:nth-child(4) {
+  margin: -4px 0;
+  background: var(--paper);
+}
+.tug-meter .slide {
+  position: absolute;
+  inset: 0;
+  left: 50%;
+  will-change: transform;
+}
+.tug-meter .slide:before,
+.tug-meter .slide:after {
+  content: "";
+  position: absolute;
+  left: -1.5px;
+  top: -15px;
+  width: 3px;
+  height: 31px;
+  border-radius: 2px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(13, 27, 30, 0.5);
+}
+.tug-meter .slide:after {
+  left: 1.5px;
+  width: 19px;
+  height: 14px;
+  border-radius: 0;
+  background: #e3202b;
+  box-shadow: none;
+  clip-path: polygon(0 0, 100% 50%, 0 100%);
+}
+.tug-meter .hands {
+  display: flex;
+  gap: 5px;
+  margin-top: 7px;
+}
+.tug-meter .hands:last-child {
+  grid-column: 3;
+  justify-content: flex-end;
+}
+.tug-meter .hands i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fff;
+  opacity: 0.25;
+  transform: scale(0.7);
+  transition:
+    transform 0.18s,
+    opacity 0.18s;
+}
+.tug-meter .hands .q1 {
+  opacity: 0.65;
+  transform: none;
+}
+.tug-meter .hands .q2 {
+  opacity: 1;
+  transform: scale(1.3);
+}
+.tug-meter .hands .none {
+  display: none;
+}
+.tug-meter .hands .me {
+  box-shadow: 0 0 0 2px #ffd34d;
+}
+.tug-meter .won {
+  color: #ffd34d;
+}
+
+/* The beat --------------------------------------------------------------- */
+.tug-beat {
+  position: absolute;
+  left: 50%;
+  top: calc(100% - var(--b) - 104px);
+  width: 0;
+  height: 0;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+.tug-beat.on {
+  opacity: 1;
+}
+.tug-beat > * {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.tug-beat :is(.goal, .hoop, .flash) {
+  width: 112px;
+  height: 112px;
+  margin: -56px;
+  border-radius: 50%;
+  will-change: transform, opacity;
+}
+.tug-beat .goal {
+  border: 6px solid #fff;
+  box-shadow:
+    0 0 0 2px rgba(13, 27, 30, 0.5),
+    inset 0 0 0 2px rgba(13, 27, 30, 0.5);
+}
+.tug-beat .hoop {
+  border: 6px solid #ffd34d;
+  opacity: 0;
+}
+.tug-beat .flash {
+  background: #ffd34d;
+  opacity: 0;
+}
+.tug-beat .key {
+  width: 92px;
+  height: 92px;
+  margin: -46px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(13, 27, 30, 0.6);
+  font:
+    700 17px "DM Sans",
+    system-ui,
+    sans-serif;
+}
+.tug-beat .word {
+  width: 220px;
+  margin: -116px 0 0 -110px;
+  text-align: center;
+  font: italic 900 40px/1 var(--head);
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
+  opacity: 0;
+}
+.tug-beat .word small {
+  font-size: 0.6em;
+  margin-left: 7px;
+}
+.tug-beat .q2 {
+  color: #ffd34d;
+}
+.tug-beat .q1 {
+  color: #f3efe6;
+}
+.tug-beat .q0 {
+  color: #ff8a70;
+}
+.tug-tip {
+  position: absolute;
+  left: 50%;
+  bottom: calc(var(--b) + 240px);
+  transform: translateX(-50%);
+  padding: 9px 18px;
+  border-radius: 4px;
+  background: rgba(13, 27, 30, 0.78);
+  font: 700 21px/1.2 var(--head);
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+.tug-tip.on {
+  opacity: 1;
+}
+.tug-you {
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: #ffd34d;
+  font: italic 900 19px/1 var(--head);
+  text-shadow:
+    0 0 4px #000,
+    0 1px 3px #000;
+  opacity: 0;
+  transition: opacity 0.3s;
+  will-change: transform;
+}
+.tug-you.on {
+  opacity: 1;
+}
+.tug-you:after {
+  content: "";
+  display: block;
+  width: 0;
+  margin: 1px auto 0;
+  border: 6px solid transparent;
+  border-width: 7px 6px 0;
+  border-top-color: #ffd34d;
+}
+/* On a touch screen the ring closes round the button itself. */
+.tugview.touch .key {
+  display: none;
+}
+.tugview.touch .tug-tip {
+  bottom: calc(var(--b) + 40px);
+}
+.tugview.touch .word {
+  margin: -122px 0 0 -150px;
+}
+@media (max-height: 500px) {
+  .tug-meter {
+    top: calc(var(--t) + 54px);
+    width: min(440px, 52vw);
+    gap: 0 12px;
+    padding: 7px 12px 6px;
+  }
+  .tug-meter b {
+    font-size: 19px;
+  }
+  .tug-meter .bar {
+    height: 8px;
+  }
+  .tug-meter .slide:before {
+    top: -13px;
+    height: 27px;
+  }
+  .tug-meter .slide:after {
+    top: -13px;
+    width: 16px;
+    height: 12px;
+  }
+  .tug-meter .hands {
+    margin-top: 4px;
+  }
+  .tug-beat .word {
+    font-size: 34px;
+  }
+  /* Beside the button: above it are the people. */
+  .tugview.touch .word {
+    margin: -17px 0 0 -302px;
+    text-align: right;
+  }
+}
+@media (max-width: 520px) {
+  .tug-meter {
+    width: calc(100vw - 24px);
+    gap: 0 11px;
+    padding: 9px 12px 7px;
+  }
+  .tug-meter b {
+    font-size: 19px;
+  }
+  .tugview.touch .tug-tip {
+    bottom: calc(var(--b) + 200px);
+  }
+}

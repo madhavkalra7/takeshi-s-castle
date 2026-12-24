@@ -106,7 +106,7 @@ test("a hazard knocks a player down, then grants brief immunity", () => {
 });
 test("races respawn at the checkpoint, survival rounds eliminate", () => {
   for (const survival of [false, true]) {
-    const { world, p } = flat([], { survival });
+    const { world, p } = flat([], { survival, arena: survival });
     p.y = -8;
     run(world, p, idle, 100);
     if (survival) assert.ok(p.out > 0);
@@ -148,8 +148,8 @@ test("the same seed and inputs replay to the same state", () => {
   };
   assert.deepEqual(go(), go());
 });
-test("there are fourteen courses and every seed builds a sound layout", () => {
-  assert.equal(COURSES.length, 14);
+test("there are seventeen courses and every seed builds a sound layout", () => {
+  assert.equal(COURSES.length, 17);
   for (const { id } of COURSES)
     for (let seed = 1; seed < 25; seed++) {
       const c = buildCourse(id, seed),

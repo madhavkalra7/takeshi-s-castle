@@ -41,6 +41,88 @@ const SKY = {
     az: 0.6,
   },
 };
+// Rain, night and storm bring their own sky and light to any course. `bank` is
+// the shore mirrored in the lake; `trees` and `crowd` tint what is unlit.
+const WEATHER = {
+  rain: {
+    pano: "overcast_soil_puresky",
+    level: 0.85,
+    tint: 0xeef3f6,
+    haze: 0.95,
+    fog: 0x9da8ac,
+    near: 12,
+    far: 250,
+    water: 0x27332f,
+    bank: 0x3b4844,
+    sun: 0xe8eef2,
+    power: 1.9,
+    high: 1.05,
+    shade: 0.6,
+    fill: 4.6,
+    env: 0.62,
+    soft: 0.42,
+    exposure: 1.18,
+    trees: 0xa9b6b0,
+    crowd: 0xc6ced3,
+  },
+  night: {
+    pano: "qwantani_moonrise_puresky",
+    level: 0.05,
+    tint: 0x8fb0e6,
+    haze: 0.6,
+    fog: 0x18273e,
+    near: 24,
+    far: 280,
+    water: 0x03070b,
+    bank: 0x04070a,
+    sun: 0xe3edff,
+    power: 5.2,
+    high: 0.95,
+    shade: 0.85,
+    fill: 2,
+    sky: 0x7f9fd6,
+    ground: 0x2a3038,
+    env: 0.16,
+    exposure: 1.2,
+    moon: 2.75,
+    stars: 1,
+    trees: 0x33445a,
+    crowd: 0x2a3342,
+  },
+  storm: {
+    pano: "overcast_soil_puresky",
+    level: 0.03,
+    tint: 0x9db8d8,
+    haze: 0.9,
+    fog: 0x18212a,
+    near: 30,
+    far: 260,
+    water: 0x060b0f,
+    bank: 0x070b0d,
+    sun: 0xdde8f6,
+    power: 5.7,
+    high: 0.95,
+    shade: 0.8,
+    fill: 2.2,
+    sky: 0x8fa6bf,
+    ground: 0x2a2f34,
+    env: 0.13,
+    exposure: 1.17,
+    trees: 0x35424d,
+    crowd: 0x323b43,
+  },
+};
+// The weather of the course that is being built, for materials made meanwhile.
+const now = { kind: "clear", wet: false, night: false };
+// Night light seen from above: rgb is how strongly the floodlights reach a
+// spot, alpha marks the lamps themselves so wet decks can mirror them. One
+// lookup lights any number of lamps.
+export const uLamps = { value: null },
+  uLampBox = { value: new THREE.Vector4(0, 0, 1, 1) },
+  // Distant lightning: direction, and how bright it is right now.
+  uFlash = { value: new THREE.Vector4(0, 0.3, -1, 0) };
+export const LAMPS = `uniform sampler2D uLamps;uniform vec4 uLampBox;
+vec3 lamps(vec3 w){return texture2D(uLamps,(w.xz-uLampBox.xy)*uLampBox.zw).rgb*2.;}`;
 // value noise ---------------------------------------------------------------
 function noise2(seed) {
   const h = (x, y) => {
@@ -78,8 +160,52 @@ const smooth = (a, b, x) => {
   const t = Math.max(0, Math.min(1, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
 };
-let ripple;
-function rippleNormals() {
+let ripple, rings;
+// Rings of falling drops: r says how deep inside its ring a texel is, gb point
+// outward and a is the moment that drop falls.
+export function ringMap() {
+  if (rings) return rings;
+  const N = 256,
+    r = rng(11),
+    d = new Uint8Array(N * N * 4),
+    drops = [];
+  for (let i = 0; i < 6000 && drops.length < 60; i++) {
+    const o = [r() * N, r() * N, 8 + r() * r() * 17, r() * 255];
+    if (
+      drops.every(
+        (q) =>
+          Math.hypot(...[0, 1].map((k) => wrapped(o[k] - q[k], N))) >
+          o[2] + q[2] + 1,
+      )
+    )
+      drops.push(o);
+  }
+  for (const [x, y, s, at] of drops)
+    for (let j = -Math.ceil(s); j <= s; j++)
+      for (let i = -Math.ceil(s); i <= s; i++) {
+        const l = Math.hypot(i, j);
+        if (l > s) continue;
+        const q =
+          (((Math.round(y) + j + N) % N) * N + ((Math.round(x) + i + N) % N)) *
+          4;
+        d[q] = (1 - l / s) * 255;
+        d[q + 1] = (i / (l || 1)) * 127 + 128;
+        d[q + 2] = (j / (l || 1)) * 127 + 128;
+        d[q + 3] = at;
+      }
+  rings = new THREE.DataTexture(d, N, N);
+  rings.wrapS = rings.wrapT = THREE.RepeatWrapping;
+  rings.generateMipmaps = true;
+  rings.minFilter = THREE.LinearMipmapLinearFilter;
+  rings.magFilter = THREE.LinearFilter;
+  rings.needsUpdate = true;
+  return rings;
+}
+const wrapped = (d, n) => d - Math.round(d / n) * n;
+export const RINGS = `uniform sampler2D uRing;
+vec3 ring(vec2 p,float t){vec4 q=texture2D(uRing,p);float f=fract(q.w+t);
+float a=q.x*(1.-q.x)*4.*(1.-f)*sin(clamp((f-1.+q.x)*6.5,0.,2.)*3.14159);return vec3((q.yz*2.-1.)*a,a);}`;
+export function rippleNormals() {
   if (ripple) return ripple;
   const N = 256,
     r = rng(5),
@@ -133,6 +259,8 @@ const matte = (tier, p) => {
   return new THREE.MeshLambertMaterial(rest);
 };
 export function waterMaterial(color) {
+  const { wet, night, kind } = now,
+    { bank } = WEATHER[kind] || {};
   const m = new THREE.MeshStandardMaterial({
     color,
     roughness: 0.13,
@@ -143,8 +271,13 @@ export function waterMaterial(color) {
     s.uniforms.uTime = uTime;
     s.uniforms.uRip = { value: rippleNormals() };
     s.uniforms.uBank = {
-      value: new THREE.Color(color).lerp(new THREE.Color(0x35502f), 0.45),
+      value:
+        bank !== undefined
+          ? new THREE.Color(bank)
+          : new THREE.Color(color).lerp(new THREE.Color(0x35502f), 0.45),
     };
+    if (wet) s.uniforms.uRing = { value: ringMap() };
+    if (night) Object.assign(s.uniforms, { uLamps, uLampBox });
     s.vertexShader = s.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vW;")
       .replace(
@@ -154,7 +287,9 @@ export function waterMaterial(color) {
     s.fragmentShader = s.fragmentShader
       .replace(
         "#include <common>",
-        "#include <common>\nvarying vec3 vW;uniform float uTime;uniform sampler2D uRip;uniform vec3 uBank;",
+        `#include <common>
+        varying vec3 vW;uniform float uTime;uniform sampler2D uRip;uniform vec3 uBank;
+        ${wet ? RINGS : ""}${night ? LAMPS : ""}`,
       )
       .replace(
         "#include <normal_fragment_maps>",
@@ -163,9 +298,16 @@ export function waterMaterial(color) {
         vec2 b=texture2D(uRip,vW.zx*.31+vec2(-uTime*.05,uTime*.035)).xy*2.-1.;
         vec2 c=texture2D(uRip,vW.xz*.021-vec2(uTime*.006,uTime*.002)).xy*2.-1.;
         vec2 nn=(a*.4+b*.42+c*.22)*mix(.34,.1,smoothstep(8.,150.,dist));
+        ${
+          wet
+            ? `vec3 r1=ring(vW.xz*.23,uTime*1.1),r2=ring(vW.zx*.33+.37,uTime*1.27+.5);
+        float close=1.-smoothstep(7.,30.,dist);
+        nn=nn*.66+(r1.xy+r2.xy)*close*close*.55;`
+            : ""
+        }
         normal=normalize((viewMatrix*vec4(normalize(vec3(nn.x,1.,nn.y)),0.)).xyz);
         float crest=smoothstep(.55,1.1,length(a+b));
-        diffuseColor.rgb+=vec3(.02,.05,.05)*crest;
+        diffuseColor.rgb+=vec3(.02,.05,.05)*crest${night ? "*.06" : wet ? "*.3" : ""};
         vec3 toCam=normalize(cameraPosition-vW);
         vec3 wN=normalize(vec3(nn.x,1.,nn.y));
         float up=reflect(-toCam,wN).y;
@@ -176,15 +318,52 @@ export function waterMaterial(color) {
       .replace(
         "#include <opaque_fragment>",
         `outgoingLight=mix(outgoingLight,uBank*(.55+.9*a.x*a.x)+totalEmissiveRadiance+reflectedLight.directSpecular,bank*clamp(fres*1.5+.35,0.,.93));
+        ${wet && !night ? "outgoingLight+=vec3(.05,.058,.06)*(r1.z+r2.z)*close;" : ""}
+        ${night ? `outgoingLight+=lamps(vW)*vec3(.006,.017,.021)*(.5+.5*smoothstep(-.7,.9,a.x+b.y)${wet ? "+3.*(r1.z+r2.z)*close" : ""});` : ""}
         #include <opaque_fragment>`,
       );
+    // One lamp as bright as a sun would glitter like one: the lamps' own
+    // reflections are drawn by weather.js instead.
+    if (night)
+      s.fragmentShader = s.fragmentShader.replace(
+        "#include <aomap_fragment>",
+        "#include <aomap_fragment>\nreflectedLight.directSpecular=vec3(0.);reflectedLight.directDiffuse*=lamps(vW);",
+      );
   };
+  // Others may wrap the shader hook for a pool of their own.
+  m.customProgramCacheKey = () => kind + m.onBeforeCompile;
+  m.userData.weather = kind;
   return m;
 }
-function billboard(
-  map,
-  { frames = 0, rows = 1, cols = 4, tint = 0xffffff } = {},
-) {
+// Where a fragment of any built-in lit material is in the world.
+export const PLACE =
+  "vec3 at=cameraPosition-(vec4(vViewPosition,0.)*viewMatrix).xyz;";
+function lampLit(m) {
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, { uLamps, uLampBox });
+    s.fragmentShader = s.fragmentShader
+      .replace("#include <common>", "#include <common>\n" + LAMPS)
+      .replace(
+        "#include <aomap_fragment>",
+        `#include <aomap_fragment>
+        ${PLACE}vec3 lamp=lamps(at);reflectedLight.directDiffuse*=lamp;reflectedLight.directSpecular*=lamp;reflectedLight.indirectDiffuse*=.25+.6*lamp;`,
+      );
+  };
+  m.customProgramCacheKey = () => "lamplit";
+}
+// Low cloud: in the rain the hilltops fade into the sky.
+function mist(s, y, declare = "") {
+  s.fragmentShader = s.fragmentShader
+    .replace("#include <common>", "#include <common>\n" + declare)
+    .replace(
+      "#include <fog_fragment>",
+      `#include <fog_fragment>
+      gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,smoothstep(14.,62.,${y})*.9);`,
+    );
+}
+function billboard(map, { frames = 0, rows = 1, cols = 4 } = {}) {
+  const { wet, night, kind } = now,
+    tint = WEATHER[kind]?.[frames ? "crowd" : "trees"] ?? 0xffffff;
   const m = new THREE.MeshBasicMaterial({
     map,
     alphaTest: 0.42,
@@ -194,10 +373,13 @@ function billboard(
   m.onBeforeCompile = (s) => {
     s.uniforms.uTime = uTime;
     s.uniforms.uHype = uHype;
+    if (night) Object.assign(s.uniforms, { uLamps, uLampBox });
     s.vertexShader = s.vertexShader
       .replace(
         "#include <common>",
-        "#include <common>\nattribute vec4 aInst;uniform float uTime;uniform float uHype;",
+        `#include <common>
+        attribute vec4 aInst;uniform float uTime;uniform float uHype;
+        ${night ? LAMPS + "varying vec3 vLit;" : ""}${wet ? "varying float vMist;" : ""}`,
       )
       .replace(
         "#include <uv_vertex>",
@@ -212,14 +394,23 @@ function billboard(
         vec3 f=cameraPosition-base;f.y=0.;f=normalize(f+vec3(1e-4));vec3 r=vec3(f.z,0.,-f.x);
         vec3 wp=base+r*position.x*sx+vec3(0.,position.y*sy,0.);
         ${frames ? "wp.y+=abs(sin(uTime*(6.+aInst.y*4.)+aInst.z*20.))*.16*uHype*aInst.w;" : "wp.x+=sin(uTime*.9+base.x)*position.y*position.y*sy*.012;"}
+        ${night ? `vLit=lamps(base)*${frames ? "(.55+.45*uv.y)*vec3(.62,.66,.72)" : "vec3(.5,.54,.5)*(1.35-uv.y)"};` : ""}
+        ${wet ? "vMist=wp.y;" : ""}
         vec4 mvPosition=viewMatrix*vec4(wp,1.);gl_Position=projectionMatrix*mvPosition;`,
       );
     s.fragmentShader = s.fragmentShader.replace(
       "#include <map_fragment>",
-      `#include <map_fragment>\n diffuseColor.rgb*=${frames ? "1.3" : "vec3(2.5,2.35,1.7)"};`,
+      `#include <map_fragment>\n diffuseColor.rgb*=${frames ? "1.3" : "vec3(2.5,2.35,1.7)"};
+      ${night ? "diffuseColor.rgb+=sampledDiffuseColor.rgb*vLit;" : ""}`,
     );
+    if (night)
+      s.fragmentShader = s.fragmentShader.replace(
+        "#include <common>",
+        "#include <common>\nvarying vec3 vLit;",
+      );
+    if (wet) mist(s, "vMist", "varying float vMist;");
   };
-  m.customProgramCacheKey = () => `bb${frames}-${rows}-${cols}`;
+  m.customProgramCacheKey = () => `bb${frames}-${rows}-${cols}${kind}`;
   return m;
 }
 const quad = () => new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
@@ -239,6 +430,76 @@ function sprites(map, list, opts) {
   return mesh;
 }
 
+// The panorama on a box at the far plane, drawn after hills and trees: only
+// pixels that really show sky are shaded, and no cube map has to be kept.
+function skyDome() {
+  const m = new THREE.ShaderMaterial({
+    uniforms: {
+      ...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),
+      map: { value: null },
+      uTint: { value: new THREE.Color() },
+      uTurn: { value: 0 },
+      uHaze: { value: 0 },
+      uStars: { value: 0 },
+      uFlash,
+    },
+    side: THREE.BackSide,
+    depthWrite: false,
+    toneMapped: false,
+    fog: true,
+    vertexShader:
+      "varying vec3 d;void main(){d=position;gl_Position=(projectionMatrix*vec4(mat3(viewMatrix)*position,1.)).xyww;}",
+    fragmentShader: `varying vec3 d;uniform sampler2D map;uniform vec3 uTint,fogColor;uniform float uTurn,uHaze,uStars;uniform vec4 uFlash;
+    void main(){
+      vec3 n=normalize(d);
+      vec3 c=texture2D(map,vec2(atan(n.z,n.x)*.15915494+.5+uTurn,asin(clamp(n.y,-1.,1.))*.31830989+.5)).rgb;
+      // Lightning far away lights the clouds around it from inside.
+      float g=uFlash.w*pow(max(dot(n,uFlash.xyz),0.),5.);
+      vec3 q=n*64.,i=floor(q);
+      float h=fract(sin(dot(i,vec3(127.1,311.7,74.7)))*43758.5453);
+      float star=uStars*smoothstep(.972,1.,h)*smoothstep(.17,.03,length(fract(q)-.5))*smoothstep(.1,.3,n.y);
+      gl_FragColor=vec4(c*uTint+c*c*g*vec3(.5,.6,.85)+star*vec3(.4,.45,.55),1.);
+      #include <colorspace_fragment>
+      gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,uHaze*smoothstep(.62,.2,n.y));
+      gl_FragColor.rgb+=(fract(sin(dot(gl_FragCoord.xy,vec2(12.9898,78.233)))*43758.5453)-.5)/255.;
+    }`,
+  });
+  const o = new THREE.Mesh(new THREE.BoxGeometry(2, 2, 2), m);
+  o.frustumCulled = false;
+  o.renderOrder = 6;
+  return o;
+}
+
+// Grandstands as [x, z, turn, width]; the front row faces the course.
+export function standPlan(course) {
+  const stands = [];
+  if (course.arena)
+    for (const a of course.id === "crossfire"
+      ? [0.785, 2.356, 3.927, 5.498]
+      : [0.4, 1.25, 2.1, 3.14, 4.18, 5.03, 5.88])
+      stands.push([Math.sin(a) * 23, Math.cos(a) * 23, a + Math.PI, 13]);
+  else {
+    stands.push(
+      [-15, -5, Math.PI / 2, 18],
+      [15, -5, -Math.PI / 2, 18],
+      [-16, course.endZ + 8, Math.PI / 2, 18],
+      [16, course.endZ + 8, -Math.PI / 2, 18],
+      [0, course.endZ - 11, 0, 20],
+    );
+    const free = (z) =>
+      !course.props.some(
+        (p) => p.model === "cannon" && Math.abs(p.p[2] - z) < 11,
+      );
+    for (const c of course.checkpoints.slice(1))
+      if (free(c.p[2]))
+        stands.push(
+          [-15, c.p[2], Math.PI / 2, 11],
+          [15, c.p[2], -Math.PI / 2, 11],
+        );
+  }
+  return stands;
+}
+
 export class Environment {
   constructor(renderer, scene) {
     this.renderer = renderer;
@@ -248,13 +509,15 @@ export class Environment {
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.035;
     this.fill = new THREE.HemisphereLight(0xffffff, 0x8a7a62, 0);
-    scene.add(this.sun, this.sun.target, this.fill);
+    this.dome = skyDome();
+    scene.add(this.sun, this.sun.target, this.fill, this.dome);
     this.dir = new THREE.Vector3(0.5, 0.7, 0.5);
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.envs = new Map();
   }
-  async sky(name, tier, az) {
-    const cfg = { ...SKY[name] };
+  async sky(base, tier, az, kind = "clear") {
+    const cfg = { ...SKY[base], ...WEATHER[kind] },
+      name = cfg.pano || base;
     if (az !== undefined) cfg.az = az;
     let e = this.envs.get(name);
     if (!e) {
@@ -283,23 +546,36 @@ export class Environment {
         v = 1 - (Math.floor(bi / w) + 0.5) / ht;
       const th = (u - 0.5) * 2 * Math.PI,
         ph = (v - 0.5) * Math.PI;
-      h.mapping = bg.mapping = THREE.EquirectangularReflectionMapping;
+      h.mapping = THREE.EquirectangularReflectionMapping;
       h.needsUpdate = true;
+      // It is always magnified, so mip levels would only waste memory.
+      bg.wrapS = THREE.RepeatWrapping;
+      bg.generateMipmaps = false;
+      bg.minFilter = THREE.LinearFilter;
       const env = this.pmrem.fromEquirectangular(h).texture;
       h.dispose();
       e = { env, bg, th, ph };
       this.envs.set(name, e);
     }
-    // Turn the panorama so the sun sits where the course wants it.
-    const el = Math.max(0.42, e.ph),
+    // Turn the panorama so the sun sits where the course wants it. Floodlights
+    // shine from there too, but the moon then stands behind the hills ahead.
+    const el = cfg.high || Math.max(0.42, e.ph),
       rot = Math.atan2(Math.cos(e.th), Math.sin(e.th)),
-      turn = cfg.az - rot;
-    this.scene.background = e.bg;
+      turn = (cfg.moon ?? cfg.az) - rot,
+      sky = this.dome.material.uniforms;
+    // Skies of earlier rounds stay in main memory, not on the graphics chip.
+    for (const q of this.envs.values()) if (q !== e) q.bg.dispose();
+    sky.map.value = e.bg;
+    sky.uTurn.value = turn / (2 * Math.PI);
+    sky.uTint.value.set(cfg.tint ?? 0xffffff).multiplyScalar(cfg.level ?? 1);
+    sky.uHaze.value = cfg.haze || 0;
+    sky.uStars.value = cfg.stars || 0;
     this.scene.environment = e.env;
-    this.scene.environmentIntensity = cfg.env;
-    this.scene.backgroundRotation.set(0, turn, 0);
+    this.scene.environmentIntensity = tier.pbr
+      ? cfg.env
+      : (cfg.soft ?? cfg.env);
     this.scene.environmentRotation.set(0, turn, 0);
-    this.scene.fog = new THREE.Fog(cfg.fog, 70, 620);
+    this.scene.fog = new THREE.Fog(cfg.fog, cfg.near || 70, cfg.far || 620);
     this.dir.set(
       Math.sin(cfg.az) * Math.cos(el),
       Math.sin(el),
@@ -307,9 +583,16 @@ export class Environment {
     );
     this.sun.color.set(cfg.sun);
     this.sun.intensity = cfg.power;
+    this.sun.shadow.intensity = cfg.shade ?? 1;
     // Matte materials ignore the environment map, so give them sky light.
-    this.fill.color.set(cfg.fog).lerp(new THREE.Color(0x9fc4ee), 0.45);
-    this.fill.intensity = tier.pbr ? 0 : cfg.env * 2.6;
+    if (cfg.sky) this.fill.color.set(cfg.sky);
+    else this.fill.color.set(cfg.fog).lerp(new THREE.Color(0x9fc4ee), 0.45);
+    this.fill.groundColor.set(cfg.ground ?? 0x8a7a62);
+    this.fill.intensity = cfg.sky
+      ? cfg.fill
+      : tier.pbr
+        ? 0
+        : (cfg.fill ?? cfg.env * 2.6);
     this.renderer.toneMappingExposure = cfg.exposure;
     return cfg;
   }
@@ -340,7 +623,13 @@ export class Environment {
       .addScaledVector(this.dir, 60);
   }
   async build(course, tier) {
-    const cfg = await this.sky(course.sky, tier, course.az);
+    Object.assign(now, {
+      kind: WEATHER[course.weather] ? course.weather : "clear",
+      wet: !!course.wet,
+      night: !!course.night,
+    });
+    const { kind, wet, night } = now;
+    const cfg = await this.sky(course.sky, tier, course.az, kind);
     this.dispose();
     const g = (this.group = new THREE.Group()),
       T = { max: tier.tex };
@@ -357,8 +646,8 @@ export class Environment {
         texture("sprites/crowd.webp", { repeat: false }),
         texture("tex/blue_metal_plate_diff.webp", T),
       ]);
-    const z0 = course.survival ? 110 : 90,
-      z1 = course.survival ? -110 : course.endZ - 130,
+    const z0 = course.arena ? 110 : 90,
+      z1 = course.arena ? -110 : course.endZ - 130,
       mid = (z0 + z1) / 2,
       r = rng(course.seed + 99);
     const water = new THREE.Mesh(
@@ -374,7 +663,7 @@ export class Environment {
     const height = (x, z) => {
       // Signed distance to the shoreline: the whole course corridor stays wet.
       const sx = Math.abs(x) - inner,
-        ez = course.survival
+        ez = course.arena
           ? Math.abs(z) - 45
           : Math.max(z - 28, course.endZ - 36 - z);
       const d =
@@ -411,6 +700,7 @@ export class Environment {
         tSand: { value: sand },
         tN: { value: grassN },
         uTime,
+        ...(night && { uLamps, uLampBox }),
       });
       s.vertexShader = s.vertexShader
         .replace(
@@ -424,7 +714,8 @@ export class Environment {
       s.fragmentShader = s.fragmentShader
         .replace(
           "#include <common>",
-          "#include <common>\nvarying vec3 vW;varying vec3 vWN;uniform sampler2D tRock,tSand,tN;uniform float uTime;",
+          `#include <common>
+          varying vec3 vW;varying vec3 vWN;uniform sampler2D tRock,tSand,tN;uniform float uTime;${night ? LAMPS : ""}`,
         )
         .replace(
           "#include <map_fragment>",
@@ -438,12 +729,23 @@ export class Environment {
         c*=mix(.45,1.,smoothstep(-.1,.55,vW.y));
         float macro=texture2D(map,vW.xz*.0045+.3).g/.2;
         c*=mix(vec3(.82,.98,.72),vec3(1.18,1.06,.84),clamp(macro*.6,0.,1.));
-        vec2 cw=vW.xz*.009+vec2(uTime*.012,uTime*.005);
+        ${
+          kind === "clear"
+            ? `vec2 cw=vW.xz*.009+vec2(uTime*.012,uTime*.005);
         float cloud=sin(cw.x*1.7+sin(cw.y*2.3))*sin(cw.y*1.9+sin(cw.x*1.3+1.));
-        c*=1.-.42*smoothstep(-.05,.55,cloud);
+        c*=1.-.42*smoothstep(-.05,.55,cloud);`
+            : ""
+        }${wet ? "c*=.7;" : ""}
         diffuseColor.rgb=c;`,
         );
+      if (night)
+        s.fragmentShader = s.fragmentShader.replace(
+          "#include <aomap_fragment>",
+          "#include <aomap_fragment>\nvec3 lamp=lamps(vW);reflectedLight.directDiffuse*=lamp;reflectedLight.indirectDiffuse*=.2+lamp;reflectedLight.directSpecular*=lamp;reflectedLight.indirectSpecular*=.15;",
+        );
+      if (wet) mist(s, "vW.y");
     };
+    tm.customProgramCacheKey = () => "terrain" + kind;
     const terrain = new THREE.Mesh(tg, tm);
     terrain.receiveShadow = false;
     g.add(terrain);
@@ -478,41 +780,17 @@ export class Environment {
       (t, i) => kinds[i].length && g.add(sprites(t, kinds[i], { cols: 4 })),
     );
     // Grandstands ----------------------------------------------------------
-    const stands = [];
-    if (course.survival)
-      for (const a of course.id === "crossfire"
-        ? [0.785, 2.356, 3.927, 5.498]
-        : [0.4, 1.25, 2.1, 3.14, 4.18, 5.03, 5.88])
-        stands.push([Math.sin(a) * 23, Math.cos(a) * 23, a + Math.PI, 13]);
-    else {
-      stands.push(
-        [-15, -5, Math.PI / 2, 18],
-        [15, -5, -Math.PI / 2, 18],
-        [-16, course.endZ + 8, Math.PI / 2, 18],
-        [16, course.endZ + 8, -Math.PI / 2, 18],
-        [0, course.endZ - 11, 0, 20],
-      );
-      const free = (z) =>
-        !course.props.some(
-          (p) => p.model === "cannon" && Math.abs(p.p[2] - z) < 11,
-        );
-      for (const c of course.checkpoints.slice(1))
-        if (free(c.p[2]))
-          stands.push(
-            [-15, c.p[2], Math.PI / 2, 11],
-            [15, c.p[2], -Math.PI / 2, 11],
-          );
-    }
+    const stands = standPlan(course);
     const geos = [],
       fans = [],
       deckY = (z) => {
         let y = course.checkpoints[0].p[1];
         for (const c of course.checkpoints) if (c.p[2] > z - 8) y = c.p[1];
-        return z < course.endZ + 16 && !course.survival ? course.topY : y;
+        return z < course.endZ + 16 && !course.arena ? course.topY : y;
       };
     for (const [x, z, ry, w] of stands) {
       const m = new THREE.Matrix4().makeRotationY(ry),
-        base = course.survival
+        base = course.arena
           ? course.id === "fallthrough"
             ? 9
             : 1.6
@@ -569,15 +847,17 @@ export class Environment {
           0.62,
         );
     }
-    const sm = new THREE.Mesh(
-      mergeGeometries(geos),
-      matte(tier, {
-        map: steel,
-        color: 0xc8d2da,
-        roughness: 0.6,
-        metalness: 0.35,
-      }),
-    );
+    // The weather puts its masts beside the stands and umbrellas into them.
+    this.stands = stands;
+    this.fans = fans;
+    const stand = matte(tier, {
+      map: steel,
+      color: 0xc8d2da,
+      roughness: wet ? 0.3 : 0.6,
+      metalness: 0.35,
+    });
+    if (night) lampLit(stand);
+    const sm = new THREE.Mesh(mergeGeometries(geos), stand);
     g.add(sm);
     // Near-to-far order lets the depth test reject hidden pixels early.
     sm.renderOrder = 1;

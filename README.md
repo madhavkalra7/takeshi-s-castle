@@ -1,6 +1,6 @@
 # HEADLONG
 
-A 3D obstacle game show for the browser. Up to 12 contestants race, dive and shove their way across fourteen courses above a very cold lake. Play online with friends, against bots, or a mix of both.
+A 3D obstacle game show for the browser. Up to 12 contestants race, dive and shove their way across seventeen courses above a very cold lake. Play online with friends, against bots, or a mix of both.
 
 ![Boulder Gully](docs/gully.jpg)
 
@@ -22,18 +22,25 @@ npm start
 
 ## Playing
 
-- **Play vs bots:** pick a course and difficulty and start immediately.
-- **Create room:** share the code or invite link. The host picks the course, bot count and difficulty. Empty places fill with bots, up to 12 contestants.
+- **Warm-up:** a short course that teaches running, jumping, diving and shoving.
+- **Play vs bots:** pick a course, difficulty and weather and start immediately.
+- **Create room:** share the code or invite link. The host picks the course and the match options. Empty places fill with bots, up to 12 contestants.
 - **Quick match:** joins an open public room, or starts one.
-- **Full show:** five rounds with points: three races, a survival round and the finale.
+- **Daily challenge:** one race a day, the same for everyone, alone against the clock. The fastest times are on the day's leaderboard. A new one starts at midnight UTC.
+- **Full show:** five rounds with points: two races, a survival round, one special game (Egg Run, High Tide or Tug of War) and the finale.
+- **Teams:** Orange against Teal, 6 against 6. The points of a team are added up.
+- **Weather:** clear, rain, night or storm. Wet boards are slippery.
 
-| Action | Keyboard and mouse    |
-| ------ | --------------------- |
-| Move   | WASD or arrows, mouse |
-| Jump   | Space                 |
-| Dive   | Q or right click      |
-| Shove  | F or left click       |
-| Wave   | T                     |
+After a match there is a podium and a slow-motion replay of the best fall, then everyone votes for the next course.
+
+| Action     | Keyboard and mouse    |
+| ---------- | --------------------- |
+| Move       | WASD or arrows, mouse |
+| Jump       | Space                 |
+| Dive       | Q or right click      |
+| Shove      | F or left click       |
+| Quick chat | C, then a number      |
+| Wave       | T                     |
 
 Touch controls appear on phones. Gamepads work too.
 
@@ -44,26 +51,41 @@ opens fast; playing still needs the server.
 
 ## Courses
 
-| Course        | Type     | What happens                                     |
-| ------------- | -------- | ------------------------------------------------ |
-| Splinter Run  | Race     | Walls of doors: some burst open, some are solid  |
-| Log Drive     | Race     | Spinning logs over water                         |
-| Boulder Gully | Race     | Uphill while boulders come down                  |
-| Barrel Bay    | Race     | Floating barrels, some of which sink             |
-| Broadside     | Race     | Narrow jetties under cannon fire                 |
-| Wrecking Yard | Race     | Swinging steel balls                             |
-| Turntables    | Race     | Rotating discs and sweeping arms                 |
-| Slick Rise    | Race     | A slippery inflatable run                        |
-| Springboard   | Race     | Trampolines over open water                      |
-| Punch Line    | Race     | Conveyor belts and rams that punch from the side |
-| The Sweep     | Survival | Jump the bar as it speeds up                     |
-| Fallthrough   | Survival | Tiles drop once touched, over four floors        |
-| Crossfire     | Survival | Cannons on every side of a shrinking deck        |
-| The Long Haul | Race     | The finale: a bit of everything                  |
+| Course        | Type       | What happens                                              |
+| ------------- | ---------- | --------------------------------------------------------- |
+| Splinter Run  | Race       | Walls of doors: some burst open, some are solid           |
+| Log Drive     | Race       | Spinning logs over water                                  |
+| Boulder Gully | Race       | Uphill while boulders come down                           |
+| Barrel Bay    | Race       | Floating barrels, some of which sink                      |
+| Broadside     | Race       | Narrow jetties under cannon fire                          |
+| Wrecking Yard | Race       | Swinging steel balls                                      |
+| Turntables    | Race       | Rotating discs and sweeping arms                          |
+| Slick Rise    | Race       | A slippery inflatable run                                 |
+| Springboard   | Race       | Trampolines over open water                               |
+| Punch Line    | Race       | Conveyor belts and rams that punch from the side          |
+| Egg Run       | Race       | Carry an egg: hard knocks, dives and long drops break it  |
+| The Sweep     | Survival   | Jump the bar as it speeds up                              |
+| Fallthrough   | Survival   | Tiles drop once touched, over four floors                 |
+| Crossfire     | Survival   | Cannons on every side of a shrinking deck                 |
+| High Tide     | Climb      | Climb faster than the water; a flooded checkpoint is gone |
+| Tug of War    | Tug of war | Two teams on one rope: pull on the beat of the drum       |
+| The Long Haul | Race       | The finale: a bit of everything                           |
 
-A dive tackles any rival it hits, solid doors knock you back, and crates and rocks give real cover. Your best time on each race is kept in the browser.
+A dive tackles any rival it hits, solid doors knock you back, and crates and rocks give real cover.
 
 Layouts are generated from a seed, so they vary between rounds.
+
+## Coins, outfits and accounts
+
+Every round pays coins, and coins are also experience. They buy shirt colours, hats and dances; some of those need a level first.
+
+Nobody has to sign up. A device makes its own random player code on the first visit, and coins, outfits and the daily streak are kept on the server under that code. Typing it in on another phone (Account, on the home screen) brings everything along. The server stores only a hash of the code. Accounts can be deleted from the same screen.
+
+With "Sign in with Google" the same account opens on every device without typing a code, and a guest's progress comes along the first time. The server asks Google only for the account's id and email address. It stores neither: the id becomes a player code, and the address is only shown on the player's own device.
+
+Set `MONGODB_URI` to a MongoDB database, or `DATABASE_URL` to a Postgres one, to keep accounts and leaderboards for good. The two collections or tables are created on the first start. For local use, copy `.env.example` to `.env` and fill it in.
+
+Without it they go to a file in `DATA_DIR` (default `data/`). Hosts with a temporary disk, such as Render's free plan, forget that file on every restart. The game then takes back what the player's own device remembers, up to 3000 coins and level 12, but the day's leaderboard starts again.
 
 ## Graphics settings
 
@@ -71,11 +93,23 @@ Low, Medium, High and Ultra are chosen from the graphics chip and can be changed
 
 ## Hosting
 
-The Node process serves the site and the multiplayer connection on `PORT` (default 3000). Use a host that keeps the process running and supports WebSockets, behind HTTPS. `GET /health` reports status, and `MAX_ROOMS` limits rooms (default 60).
+The Node process serves the site and the multiplayer connection on one port. Use a host that keeps the process running and supports WebSockets, behind HTTPS. `GET /health` reports status and where accounts are kept.
+
+| Variable                                   | Default | Meaning                                                                          |
+| ------------------------------------------ | ------- | -------------------------------------------------------------------------------- |
+| `PORT`                                     | 3000    | Port to listen on                                                                |
+| `MONGODB_URI`                              | none    | MongoDB address for accounts and leaderboards                                    |
+| `DATABASE_URL`                             | none    | The same, for Postgres                                                           |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | none    | OAuth client for "Sign in with Google"                                           |
+| `AUTH_SECRET`                              | none    | At least 16 random characters; needed for Google sign-in and never to be changed |
+| `DATA_DIR`                                 | `data`  | Folder for accounts when there is no database                                    |
+| `MAX_ROOMS`                                | 60      | Most rooms at the same time                                                      |
+
+On Render, as a Web Service: build command `npm ci --include=dev && npm run build`, start command `npm start`, and the settings above under Environment. In Atlas, Network Access has to allow every address (`0.0.0.0/0`), because Render's changes. In Google Cloud, the OAuth client needs `https://<your site>/auth/google/callback` as a redirect URI, and `http://localhost:3000/auth/google/callback` for development.
 
 ```sh
 docker build -t headlong .
-docker run --rm -p 3000:3000 headlong
+docker run --rm -p 3000:3000 -v headlong:/app/data headlong
 ```
 
 Run a single instance: rooms live in memory, and a restart ends running matches. A dropped player can return to the same place within 20 seconds.
@@ -83,8 +117,8 @@ Run a single instance: rooms live in memory, and a restart ends running matches.
 ## How it works
 
 - `shared/sim.js` is the 60 Hz physics used by server, client and bots. Hazards are functions of the round clock, so every machine agrees on where they are.
-- `shared/courses.js` builds the courses.
-- `server/` owns the rooms, the authoritative simulation and the bots.
+- `shared/courses.js` builds the courses, `shared/tug.js` holds the rules of the rope and `shared/catalog.js` the shop and what a round pays.
+- `server/` owns the rooms, the authoritative simulation, the bots (`bots.js`) and the accounts (`profiles.js`, `store.js`, `google.js`).
 - `src/` predicts your own contestant, rolls rivals forward to the same moment and draws everything with Three.js.
 
 ## Tests
@@ -95,5 +129,7 @@ npm run build
 npx playwright install chromium
 npm run test:browser
 ```
+
+The MongoDB tests run when `MONGODB_TEST_URI` points to a server they may use.
 
 Asset sources and licences are in [CREDITS.md](CREDITS.md).
