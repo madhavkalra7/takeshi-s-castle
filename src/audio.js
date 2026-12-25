@@ -95,7 +95,12 @@ export class Audio {
     this.veil.type = "lowpass";
     this.veil.frequency.value = 20000;
     this.space = c.createGain();
-    this.bus.music.connect(this.veil).connect(this.space).connect(comp);
+    this.gate = c.createGain();
+    this.bus.music
+      .connect(this.veil)
+      .connect(this.space)
+      .connect(this.gate)
+      .connect(comp);
     this.bus.sfx.connect(comp);
     this.voices = 0;
     this.lately = new Map();
@@ -198,6 +203,17 @@ export class Audio {
     g.cancelScheduledValues(t);
     g.setTargetAtTime(to, t, 0.06);
     g.setTargetAtTime(1, t + seconds, 0.45);
+  }
+  // Statue!: the music breaks off, and goes on. Rate: it winds down first.
+  pause(on, rate = 1) {
+    if (!this.gate) return;
+    const t = this.ctx.currentTime;
+    if (this.paused !== on)
+      this.gate.gain.setTargetAtTime((this.paused = on) ? 0 : 1, t, 0.02);
+    if (this.track && this.track.rate !== rate) {
+      this.track.rate = rate;
+      this.track.s.playbackRate.setTargetAtTime(rate, t, 0.12);
+    }
   }
   // k: 0 in the open, 1 under water.
   dunk(k) {

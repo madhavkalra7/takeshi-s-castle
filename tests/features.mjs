@@ -246,7 +246,7 @@ try {
   await three.click("[data-tab=season]");
   assert.equal(await three.locator(".track li").count(), 15);
   await three.click("[data-tab=league]");
-  await says(three, ".rank", "Bronze");
+  await says(three, ".rank", "Division 5");
   await three.keyboard.press("Escape");
   // On a small screen the builder is behind the time trials.
   await three.click("#trial");
@@ -283,13 +283,13 @@ try {
   // Alone among bots, the settings offer the same match again.
   const seed = await three.evaluate(() => __hl.app.round.seed);
   await three.click("#menu");
-  await three.click("#saver");
+  await three.click('[data-rate="30"]');
   assert.deepEqual(
     await three.evaluate(() => [
       __hl.app.saver,
-      localStorage.getItem("hl-saver"),
+      localStorage.getItem("hl-rate"),
     ]),
-    [true, "1"],
+    [true, "30"],
   );
   await three.click("#rematch");
   await three.waitForFunction(
@@ -331,6 +331,38 @@ try {
   await start({ mode: "duo" });
   await on(eight, "play");
   await eight.waitForFunction(() => __hl.net.ghosts.size === 1);
+  // The newer games: who raids, who catches, and music that stops.
+  for (const [map, sign] of [
+    [
+      "kabaddi",
+      () =>
+        __hl.net.game?.[0] === 1 &&
+        /raid|breath|Touch/i.test(document.querySelector("#sub").textContent),
+    ],
+    [
+      "pakdam",
+      () =>
+        __hl.net.game?.[1] > 0 &&
+        /free/.test(document.querySelector("#place").textContent),
+    ],
+    [
+      "statue",
+      () => document.body.classList.contains("still") && __hl.app.audio.paused,
+    ],
+    [
+      "statue",
+      () =>
+        !document.body.classList.contains("still") && !__hl.app.audio.paused,
+    ],
+  ]) {
+    if ((await eight.evaluate(() => __hl.net.course?.id)) !== map) {
+      await eight.evaluate(() => __hl.app.leave());
+      await on(eight, "home");
+      await start({ map, mode: "single" });
+      await on(eight, "play");
+    }
+    await eight.waitForFunction(sign);
+  }
   await eight.context().close();
 
   // The clapping of a match does not follow anyone to the menu.

@@ -1717,23 +1717,23 @@ body:has(#modal.for-dock) #ui {
   line-height: 1.1;
 }
 /* Friends. */
-.friends .mytag {
+.panel .mytag {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
   margin: 12px 0;
 }
-.friends .mytag span {
+.panel .mytag span {
   flex-basis: 100%;
   font-size: 14px;
   opacity: 0.85;
 }
-.friends .mytag b {
+.panel .mytag b {
   font-size: 24px;
   letter-spacing: 0.06em;
 }
-.friends .add input {
+.panel .add input {
   flex: 1;
   min-width: 0;
   text-transform: uppercase;
@@ -2020,4 +2020,232 @@ body:has(#modal.for-dock) #ui {
     left: 27%;
     max-width: 44vw;
   }
+}
+
+/* Statue!: while the music is off. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.12s;
+  background: radial-gradient(
+    ellipse at center,
+    transparent 45%,
+    rgb(120 200 255 / 0.55) 100%
+  );
+  z-index: 1;
+}
+body.still::before {
+  opacity: 1;
+}
+#hp i.low {
+  background: #ff5a3c;
+}
+
+/* Ranks */
+.shield {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 60px;
+  clip-path: polygon(50% 0, 100% 14%, 100% 62%, 50% 100%, 0 62%, 0 14%);
+  background: linear-gradient(
+    150deg,
+    color-mix(in srgb, var(--k) 70%, white),
+    var(--k) 45%,
+    color-mix(in srgb, var(--k) 65%, black)
+  );
+  color: #10201f;
+}
+.shield b {
+  font:
+    italic 900 24px "Barlow Condensed",
+    sans-serif;
+}
+.myrank,
+.myclub {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 10px 0 14px;
+  text-align: left;
+}
+.myrank > span:last-child,
+.myclub > span {
+  flex: 1;
+  min-width: 0;
+}
+.myrank b,
+.myclub b {
+  display: block;
+  font-size: 20px;
+}
+.myrank .shield b {
+  font-size: 24px;
+}
+.myrank small,
+.myclub small {
+  display: block;
+  opacity: 0.8;
+}
+.myrank .bar {
+  display: block;
+  margin-top: 6px;
+}
+.myrank i.up {
+  color: #6be39b;
+  font-style: normal;
+}
+.myrank i.down {
+  color: #ff8a70;
+  font-style: normal;
+}
+#rating:empty {
+  display: none;
+}
+#rating .myrank {
+  margin: 8px 0;
+}
+.ladder {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+.ladder li {
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 13px;
+  box-shadow: inset 0 0 0 1.5px var(--k);
+}
+.ladder li.on {
+  background: var(--k);
+  color: #10201f;
+  font-weight: 700;
+}
+#starts {
+  font:
+    italic 900 34px "Barlow Condensed",
+    sans-serif;
+  margin: 6px 0;
+}
+/* Clubs */
+.flag {
+  flex: none;
+  border-radius: 3px;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.4);
+}
+.myclub .flag,
+.bigflag .flag {
+  width: 84px;
+  height: 56px;
+}
+.flagmaker {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  margin-bottom: 12px;
+}
+.flagmaker > div:last-child {
+  flex: 1;
+  min-width: 0;
+}
+.flagmaker #clubtag {
+  flex: 0 0 74px;
+  width: 74px;
+  text-transform: uppercase;
+}
+.inks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+.inks button {
+  min-width: 0;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.inks [data-p] {
+  width: 44px;
+  background: none;
+}
+.inks .on {
+  outline: 3px solid #f2b632;
+  outline-offset: 1px;
+}
+.ctag {
+  margin-right: 5px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font:
+    700 11px "DM Sans",
+    sans-serif;
+  background: rgb(255 255 255 / 0.18);
+}
+.bell:empty {
+  display: none;
+}
+.bell {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0;
+}
+.bell p {
+  flex: 1;
+  margin: 0;
+}
+#ranked small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+  opacity: 0.85;
+}
+
+.club h3,
+.ranked h3 {
+  margin: 20px 0 8px;
+}
+.club #clubleave {
+  margin-top: 12px;
+}
+.club .inks button {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.3);
+}
+.hero .row > button {
+  padding-left: 10px;
+  padding-right: 10px;
+}
+/* The buttons at the top reach over the title on narrower screens. */
+@media (min-width: 721px) and (max-width: 1250px) and (min-height: 560px) {
+  .hero {
+    top: 55%;
+  }
+  .hero h1 {
+    font-size: 88px;
+  }
+}
+@media (max-height: 480px) and (max-width: 860px) and (orientation: landscape) {
+  .home nav {
+    gap: 4px;
+  }
+  .home nav button {
+    padding: 9px 7px;
+    font-size: 12px;
+  }
+  .hero h1 {
+    font-size: 42px;
+  }
+}
+.panel .add #clubname {
+  text-transform: none;
 }

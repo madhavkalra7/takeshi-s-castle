@@ -3,6 +3,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { environment, texture } from "./assets.js";
 import { rng } from "../shared/courses.js";
 import { bunting } from "./bunting.js";
+import { Air, HAZE, foggy, shine } from "./air.js";
 
 const SKY = {
   lakeside: {
@@ -64,10 +65,33 @@ const MOOD = {
   crown: { sun: 0xffd9a0, fog: 0xe2cfb2, power: 4.2, exposure: 1.1 },
   bombtag: { sun: 0xfff0d0, fog: 0xc6dbe2, power: 4.5 },
   tug: { sun: 0xffe4c4, fog: 0xc8ccd0, power: 3.2 },
+  fair: {},
+  snow: {
+    water: 0x2a5f74,
+    fog: 0xd7e4ee,
+    sun: 0xfff1dc,
+    power: 3.9,
+    near: 30,
+    far: 300,
+    exposure: 0.98,
+  },
+  desert: {
+    water: 0x1c7f86,
+    fog: 0xf0cfa0,
+    sun: 0xffdca6,
+    power: 4.9,
+    near: 34,
+    far: 340,
+    exposure: 1.32,
+  },
+  statue: { sun: 0xffe0b0, fog: 0xe6d6b8, water: 0x1a5a58, power: 4.5 },
+  pakdam: { sun: 0xffedc8, fog: 0xc9dde2, power: 4.6 },
+  kabaddi: { sun: 0xffd39a, fog: 0xe6cda4, power: 4.4, exposure: 1.12 },
   longhaul: { sun: 0xffd49c, fog: 0xe4cda8, power: 4.4, exposure: 1.1 },
 };
 // Rain, night and storm bring their own sky and light to any course. `bank` is
 // the shore mirrored in the lake; `trees` and `crowd` tint what is unlit.
+const V = new THREE.Vector3();
 const WEATHER = {
   rain: {
     pano: "overcast_soil_puresky",
@@ -302,6 +326,7 @@ export function waterMaterial(color) {
           : new THREE.Color(color).lerp(new THREE.Color(0x35502f), 0.45),
     };
     if (wet) s.uniforms.uRing = { value: ringMap() };
+    shine(s.uniforms);
     if (night) Object.assign(s.uniforms, { uLamps, uLampBox });
     s.vertexShader = s.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vW;")
@@ -314,6 +339,7 @@ export function waterMaterial(color) {
         "#include <common>",
         `#include <common>
         varying vec3 vW;uniform float uTime;uniform sampler2D uRip;uniform vec3 uBank;
+        ${HAZE}
         ${wet ? RINGS : ""}${night ? LAMPS : ""}`,
       )
       .replace(
@@ -346,7 +372,8 @@ export function waterMaterial(color) {
         ${wet && !night ? "outgoingLight+=vec3(.05,.058,.06)*(r1.z+r2.z)*close;" : ""}
         ${night ? `outgoingLight+=lamps(vW)*vec3(.006,.017,.021)*(.5+.5*smoothstep(-.7,.9,a.x+b.y)${wet ? "+3.*(r1.z+r2.z)*close" : ""});` : ""}
         #include <opaque_fragment>`,
-      );
+      )
+      .replace("#include <fog_fragment>", foggy("vW-cameraPosition"));
     // One lamp as bright as a sun would glitter like one: the lamps' own
     // reflections are drawn by weather.js instead.
     if (night)
@@ -386,7 +413,7 @@ function mist(s, y, declare = "") {
       gl_FragColor.rgb=mix(gl_FragColor.rgb,fogColor,smoothstep(14.,62.,${y})*.9);`,
     );
 }
-function billboard(map, { frames = 0, rows = 1, cols = 4 } = {}) {
+function billboard(map, { frames = 0, rows = 1, cols = 4, snow = false } = {}) {
   const { wet, night, kind } = now,
     tint = WEATHER[kind]?.[frames ? "crowd" : "trees"] ?? 0xffffff;
   const m = new THREE.MeshBasicMaterial({
@@ -398,6 +425,7 @@ function billboard(map, { frames = 0, rows = 1, cols = 4 } = {}) {
   m.onBeforeCompile = (s) => {
     s.uniforms.uTime = uTime;
     s.uniforms.uHype = uHype;
+    if (!wet) shine(s.uniforms);
     if (night) Object.assign(s.uniforms, { uLamps, uLampBox });
     s.vertexShader = s.vertexShader
       .replace(
@@ -426,6 +454,7 @@ function billboard(map, { frames = 0, rows = 1, cols = 4 } = {}) {
     s.fragmentShader = s.fragmentShader.replace(
       "#include <map_fragment>",
       `#include <map_fragment>\n diffuseColor.rgb*=${frames ? "1.3" : "vec3(2.5,2.35,1.7)"};
+      ${snow ? "diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.7,.85,1.),vec3(.62,.72,.84),smoothstep(.05,.24,sampledDiffuseColor.g)*.8);" : ""}
       ${night ? "diffuseColor.rgb+=sampledDiffuseColor.rgb*vLit;" : ""}`,
     );
     if (night)
@@ -434,8 +463,22 @@ function billboard(map, { frames = 0, rows = 1, cols = 4 } = {}) {
         "#include <common>\nvarying vec3 vLit;",
       );
     if (wet) mist(s, "vMist", "varying float vMist;");
+    else {
+      s.vertexShader = s.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vWay;")
+        .replace(
+          "vec4 mvPosition=viewMatrix",
+          "vWay=wp-cameraPosition;vec4 mvPosition=viewMatrix",
+        );
+      s.fragmentShader = s.fragmentShader
+        .replace(
+          "#include <common>",
+          "#include <common>\nvarying vec3 vWay;" + HAZE,
+        )
+        .replace("#include <fog_fragment>", foggy("vWay"));
+    }
   };
-  m.customProgramCacheKey = () => `bb${frames}-${rows}-${cols}${kind}`;
+  m.customProgramCacheKey = () => `bb${frames}-${rows}-${cols}${kind}${snow}`;
   return m;
 }
 const quad = () => new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
@@ -555,6 +598,7 @@ export class Environment {
     this.fill = new THREE.HemisphereLight(0xffffff, 0x8a7a62, 0);
     this.dome = skyDome();
     scene.add(this.sun, this.sun.target, this.fill, this.dome);
+    this.air = new Air(scene, uTime);
     this.dir = new THREE.Vector3(0.5, 0.7, 0.5);
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.envs = new Map();
@@ -612,6 +656,16 @@ export class Environment {
       Math.sin(el),
       Math.cos(cfg.az) * Math.cos(el),
     );
+    this.air.set(
+      V.set(
+        Math.sin(cfg.az) * Math.cos(e.ph),
+        Math.sin(e.ph),
+        Math.cos(cfg.az) * Math.cos(e.ph),
+      ),
+      cfg.sun,
+      kind === "clear" && !cfg.moon,
+      0,
+    );
     this.sun.color.set(cfg.sun);
     this.sun.intensity = cfg.power;
     this.sun.shadow.intensity = cfg.shade ?? 0.86;
@@ -668,6 +722,9 @@ export class Environment {
     const g = (this.group = new THREE.Group()),
       T = { max: tier.tex };
     this.scene.add(g);
+    this.air.birds.material.uniforms.uAt.value = course.arena
+      ? 0
+      : course.endZ * 0.45;
     const [grass, rock, sand, grassN, fir, oak, broad, crowd, steel] =
       await Promise.all([
         texture("tex/rocky_terrain_02_diff.webp", T),
@@ -736,6 +793,7 @@ export class Environment {
         uTime,
         ...(night && { uLamps, uLampBox }),
       });
+      shine(s.uniforms);
       s.vertexShader = s.vertexShader
         .replace(
           "#include <common>",
@@ -749,7 +807,7 @@ export class Environment {
         .replace(
           "#include <common>",
           `#include <common>
-          varying vec3 vW;varying vec3 vWN;uniform sampler2D tRock,tSand,tN;uniform float uTime;${night ? LAMPS : ""}`,
+          varying vec3 vW;varying vec3 vWN;uniform sampler2D tRock,tSand,tN;uniform float uTime;${HAZE}${night ? LAMPS : ""}`,
         )
         .replace(
           "#include <map_fragment>",
@@ -772,7 +830,27 @@ export class Environment {
         c*=mix(vec3(1.12,1.27,.97),vec3(1.16),max(steep,shore));`
             : ""
         }${wet ? "c*=.7;" : ""}
+        ${
+          course.scene === "snow"
+            ? `float lay=smoothstep(.55,.86,wn.y+(gr.g-.2)*.5)*smoothstep(-.2,1.1,vW.y);
+        c=mix(c*vec3(.72,.8,.92),vec3(.3,.37,.46)*(.85+1.1*gr.g),lay);`
+            : course.scene === "desert"
+              ? `float wave=sin((vW.x*.6+vW.z*.9+sin(vW.x*.13)*4.)*1.7)*.5+.5;
+        vec3 dune=vec3(.62,.37,.18)*(.82+.5*gr.r+.07*wave);
+        vec3 crag=vec3(.72,.4,.22)*(.6+rk.g*2.2)*(.85+.15*sin(vW.y*2.6));
+        c=mix(dune,crag,steep)*mix(.6,1.,smoothstep(-.1,.7,vW.y));`
+              : ""
+        }
+        // The lake licks the shore.
+        float lick=.05+.07*sin(uTime*.9+vW.x*.35+sin(vW.z*.4)*2.);
+        float froth=smoothstep(.2,.02,abs(vW.y-lick))*smoothstep(.12,.3,texture2D(tSand,vW.xz*.3+uTime*.01).g+.1);
+        c=mix(c,vec3(${night ? ".12" : ".62"}),froth*.75);
         diffuseColor.rgb=c;`,
+        );
+      if (!wet)
+        s.fragmentShader = s.fragmentShader.replace(
+          "#include <fog_fragment>",
+          foggy("vW-cameraPosition"),
         );
       if (night)
         s.fragmentShader = s.fragmentShader.replace(
@@ -781,13 +859,14 @@ export class Environment {
         );
       if (wet) mist(s, "vW.y");
     };
-    tm.customProgramCacheKey = () => "terrain" + kind;
+    tm.customProgramCacheKey = () => "terrain" + kind + course.scene;
     const terrain = new THREE.Mesh(tg, tm);
     terrain.receiveShadow = false;
     g.add(terrain);
     // Forest ---------------------------------------------------------------
     const kinds = [[], [], []],
-      count = Math.round(1500 * tier.trees);
+      count = course.scene === "desert" ? 0 : Math.round(1500 * tier.trees);
+    this.ground = height;
     for (
       let i = 0;
       i < count * 5 &&
@@ -801,7 +880,12 @@ export class Environment {
       const slope =
         Math.abs(height(x + 1.5, z) - y) + Math.abs(height(x, z + 1.5) - y);
       if (slope > 2.6) continue;
-      const k = y > 12 || r() < 0.55 ? 0 : r() < 0.5 ? 1 : 2,
+      const k =
+          y > 12 || r() < 0.55 || course.scene === "snow"
+            ? 0
+            : r() < 0.5
+              ? 1
+              : 2,
         h = k === 0 ? 9 + r() * 10 : k === 1 ? 6 + r() * 4 : 8 + r() * 6;
       kinds[k].push({
         x,
@@ -813,7 +897,9 @@ export class Environment {
       });
     }
     [fir, oak, broad].forEach(
-      (t, i) => kinds[i].length && g.add(sprites(t, kinds[i], { cols: 4 })),
+      (t, i) =>
+        kinds[i].length &&
+        g.add(sprites(t, kinds[i], { cols: 4, snow: course.scene === "snow" })),
     );
     // Grandstands ----------------------------------------------------------
     const stands = standPlan(course);

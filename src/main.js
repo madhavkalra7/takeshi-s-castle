@@ -8,7 +8,7 @@ import { buildCourse, courseInfo } from "../shared/courses.js";
 import { BOONS, BOON_TIME, EV, TICK } from "../shared/sim.js";
 import { readState } from "../shared/tug.js";
 import { TEAMS } from "../shared/catalog.js";
-import { TIERS, ORDER, detect } from "./quality.js";
+import { TIERS, ORDER, detect, rateFor, refresh } from "./quality.js";
 import { lift, opened, raise, rolling } from "./ui/intro.js";
 import { Environment, uTime, uHype } from "./world.js";
 import { CourseMesh } from "./coursemesh.js";
@@ -28,6 +28,9 @@ import { DuoView } from "./duoview.js";
 import { advice } from "./advice.js";
 import { WindView } from "./windview.js";
 import { StageView } from "./stageview.js";
+import { Scenes } from "./scenes.js";
+import { BREATH } from "../shared/kabaddi.js";
+import { WARN, music } from "../shared/statue.js";
 import { GOAL_TIME } from "../shared/crown.js";
 import { NAMES, Trial, medal } from "./trial.js";
 import { pwa } from "./pwa.js";
@@ -75,6 +78,9 @@ import {
 } from "./ui/friends.js";
 import { openCourse } from "./ui/build.js";
 import { openDaily } from "./ui/daily.js";
+import { clearRating, onRating, onStarts } from "./ui/ranked.js";
+import { openClub } from "./ui/clubs.js";
+import { push } from "./push.js";
 import { stageView } from "./ui/wardrobe.js";
 
 const { audio, input, net, people } = app,
@@ -106,6 +112,7 @@ const env = new Environment(renderer, scene),
   plates = new DuoView(scene),
   winds = new WindView(scene),
   scenery = new StageView(scene),
+  scenes = new Scenes(scene),
   rope = new TugView(scene),
   foot = new FootballView(scene),
   podium = new Podium(scene),
@@ -252,7 +259,9 @@ async function setPeople(list) {
     p.tag.lastChild.textContent =
       m.id === net.id && ["loading", "play"].includes(app.screen)
         ? "You"
-        : m.name + (m.online === false ? " · away" : "");
+        : (m.club ? `[${m.club}] ` : "") +
+          m.name +
+          (m.online === false ? " · away" : "");
     p.tag.style.setProperty(
       "--c",
       team === null ? "transparent" : TEAMS[team].css,
@@ -336,6 +345,9 @@ function tidyUp() {
   gifts.clear();
   winds.clear();
   scenery.clear();
+  scenes.clear();
+  audio.pause(false);
+  still(false);
   bombs.clear();
   crowns.clear();
   grinder.clear();
@@ -368,6 +380,7 @@ async function startRound(info) {
       net.course.seed === info.seed &&
       net.course.weather === info.weather;
   tidyUp();
+  if (info.round === 1) clearRating();
   app.round = info;
   stage = null;
   places = [];
@@ -376,7 +389,7 @@ async function startRound(info) {
   const first = info.round === 1;
   if (!same) raise(info);
   document.exitPointerLock?.();
-  const course = net.begin(info);
+  const course = net.begin(info, (id) => member(id)?.team ?? undefined);
   if (info.mode === "trial") trial.begin(course.id, app.rival);
   note("start:" + kindOf(info));
   commentary.clear();
@@ -399,6 +412,7 @@ async function startRound(info) {
   gifts.build(course);
   winds.build(course);
   scenery.build(course);
+  scenes.build(course, tier, env.ground);
   bombs.clear();
   if (people.has(GHOST)) fade(people.get(GHOST));
   giveEggs(course.egg);
@@ -410,13 +424,20 @@ async function startRound(info) {
   renderer.compile(scene, camera);
   for (const p of people.values()) p.play(null);
   // A guard looks at those who come.
-  input.yaw = member(net.id)?.guard ? 0 : Math.PI;
+  input.yaw =
+    course.type === "kabaddi"
+      ? (member(net.id)?.team ? -1 : 1) * (Math.PI / 2)
+      : member(net.id)?.guard
+        ? 0
+        : Math.PI;
   input.pitch = 0.25;
   input.follow = !course.arena;
   input.active = true;
   pwa.awake(true);
   input.jump = input.dive = false;
   watching = watchNext = 0;
+  // Every round is a new chance to run at full speed.
+  pace = app.rate;
   app.screen = "play";
   // Every course has a tune of its own, and takes turns with the funky ones.
   audio.music(tuneFor(course.id));
@@ -752,7 +773,7 @@ S.on("friend", ({ name, now }) =>
 S.on("connect", async () => {
   net.probe();
   document.body.classList.remove("offline");
-  account.hello();
+  account.hello().then(() => push.sync());
   // An invite link to a different room wins over an old seat in this tab.
   const s = session(),
     asked = new URLSearchParams(location.search).get("room");
@@ -927,6 +948,81 @@ S.on("bomb", ({ lit, pass, boom }) => {
   if (boom.length)
     (input.rumble(0.7, 300), (uHype.value = 1.4), commentary.say("boom"));
 });
+// Pakdam-Pakdai.
+S.on("caught", ({ first, pass = [], left }) => {
+  if (app.results || !net.world) return;
+  if (first) {
+    audio.play("gong", 0.5, 1.3);
+    if (first.includes(net.id)) banner("YOU ARE IT!", "Catch somebody", 1800);
+    else banner("RUN!", `${first.map(nameOf).join(" and ")} catching`, 1800);
+    return;
+  }
+  for (const [a, b] of pass) {
+    const p = b === net.id ? net.me : net.ghosts.get(b)?.p;
+    if (p) fx.burst({ x: p.x, y: p.y + 1, z: p.z }, 26, 0xff4a2e, 6);
+    say(`${nameOf(a)} caught ${nameOf(b)} · <b>${left}</b> free`);
+    audio.any(["hit01", "hit02"], b === net.id || a === net.id ? 1 : 0.4, 1.1);
+    if (b === net.id) {
+      banner("CAUGHT!", "Now you catch", 1500);
+      input.rumble(0.7, 240);
+      commentary.say("out_me");
+    } else if (a === net.id) banner("GOT ONE!", `${left} to go`, 1100);
+  }
+  if (left === 2) commentary.say("two");
+});
+// Statue!: somebody moved.
+S.on("moved", ({ id, out }) => {
+  if (app.results || !net.world) return;
+  const p = id === net.id ? net.me : net.ghosts.get(id)?.p;
+  if (p) fx.burst({ x: p.x, y: p.y + 2, z: p.z }, 22, 0xff3b1f, 5);
+  if (id === net.id) {
+    audio.play("whistle", 0.6);
+    input.rumble(0.7, 260);
+    if (!out)
+      banner("YOU MOVED!", "Back you go. Once more and you are out", 1900);
+  } else {
+    audio.play("whistle", 0.16, 1.2);
+    if (!out) say(`${nameOf(id)} moved`);
+  }
+});
+S.on("raid", (n) => {
+  if (app.results || !net.world) return;
+  const mine = member(net.id)?.team,
+    who = (id) => (id === net.id ? net.me : net.ghosts.get(id)?.p);
+  if (n.next === net.id) banner("YOU ARE NEXT", "Get to the line", 1700);
+  if (n.raid) {
+    audio.play("whistle", 0.4);
+    if (n.raid === net.id)
+      (banner("RAID!", "Touch them and run home", 1700),
+        input.rumble(0.4, 160));
+    else
+      banner(
+        `${nameOf(n.raid)} raids`,
+        member(n.raid)?.team === mine ? "" : "Hold on together",
+        1200,
+      );
+  }
+  if (n.touch) {
+    const p = who(n.touch);
+    if (p) fx.burst({ x: p.x, y: p.y + 1.2, z: p.z }, 18, 0xffd24a, 5);
+    audio.any(["hit01", "hit02"], 0.7, 1.2, p);
+  }
+  if (n.grab) audio.play("heave", 0.5, 1.1, who(n.grab));
+  if (n.end) {
+    const team = TEAMS[n.team],
+      text = n.got ? `${team.name} +${n.got}` : "Nobody touched",
+      how = {
+        home: n.got ? "HOME!" : "EMPTY RAID",
+        tackle: "HELD!",
+        breath: "OUT OF BREATH",
+      }[n.end];
+    banner(how, n.all >= 0 ? `${text} · all out, 2 more` : text, 1700);
+    audio.play(n.got ? "bell" : "click", 0.6);
+    audio.play("applause", n.got ? 0.4 : 0.15);
+    if (n.got) uHype.value = 1.3;
+    if (n.end === "tackle") commentary.say("knock");
+  }
+});
 S.on("crown", ({ from, to }) => {
   if (app.results || !net.world) return;
   if (to === net.id) {
@@ -989,11 +1085,15 @@ S.on(
     app.results && (app.results.until = performance.now() + left * 1000),
 );
 S.on("gain", onGain);
+S.on("rating", onRating);
+S.on("starts", onStarts);
 S.on("ranked", onRanked);
 S.on("results", (r) => {
   if (!app.lobby) return;
   note("finish:" + kindOf(app.round));
-  note(`fps:${app.quality}:${upTo(Math.round(fps), [15, 25, 40, 55, 60])}`);
+  note(
+    `fps:${app.quality}:${upTo(Math.round(fps), [15, 25, 40, 55, 60, 90, 120])}`,
+  );
   clearGain();
   finished(r);
   net.freeze();
@@ -1054,13 +1154,22 @@ let link = new URLSearchParams(location.search);
 function arrived() {
   if (!link) return;
   const race = link.get("race"),
-    course = link.get("course");
+    course = link.get("course"),
+    club = link.get("club"),
+    friends = link.has("friends");
   link = null;
   note("visit");
   note("load:" + upTo(performance.now() / 1000, [3, 6, 12, 25, 99]));
-  if (!race && !course) return;
+  if (!race && !course && !club && !friends) return;
   history.replaceState({}, "", location.pathname);
-  const go = () => (race ? openRace(race) : openCourse(course));
+  const go = () =>
+    race
+      ? openRace(race)
+      : course
+        ? openCourse(course)
+        : club
+          ? openClub(club.slice(0, 6))
+          : openFriends();
   if (net.socket.connected) go();
   else net.socket.once("connect", go);
 }
@@ -1231,6 +1340,110 @@ function strike(events, at) {
     (audio.any(["slam01", "slam02", "hit01"], 1, 1, at), fx.dust(at, 6));
 }
 let wasStun = 0;
+// Statue!: the picture cools down while nobody may move.
+let frozen = false;
+function still(on) {
+  if (frozen === on) return;
+  frozen = on;
+  document.body.classList.toggle("still", on);
+}
+function statues(tick) {
+  const m = music(net.course, Math.max(0, tick)),
+    over = !!app.results || net.tick < 0 || net.me?.done || net.me?.out,
+    soon = m.on && m.next - tick < WARN;
+  audio.pause(!m.on && net.tick > 0 && !app.results, soon ? 0.8 : 1);
+  still(!m.on && !over);
+  if (!over && heard !== m.at) {
+    if (!m.on) (banner("FREEZE!", "", 900), audio.play("gong", 0.4, 1.7));
+    else if (m.at) banner("GO!", "", 600);
+  }
+  heard = m.at;
+  if ($("#sub") && !app.results)
+    label(
+      $("#sub"),
+      net.tick < 0 || over
+        ? ""
+        : !m.on
+          ? "Do not move"
+          : soon
+            ? "Slow down!"
+            : "Run while it plays",
+    );
+}
+let heard = 0;
+// Kabaddi: who raids, the breath that is left, and the points.
+const GOLD = 0xffcf3a,
+  RED = 0xff3b1f,
+  WHITE = 0xffffff;
+let seated = false;
+function raiding(tick) {
+  const [
+      phase = 0,
+      at = 0,
+      slot = -1,
+      a = 0,
+      b = 0,
+      grip = 0,
+      holds = 0,
+      hit = 0,
+    ] = net.game || [],
+    { me } = net,
+    marked = [];
+  for (const m of app.lobby.members) {
+    const g = m.id === net.id ? null : net.ghosts.get(m.id),
+      p = g
+        ? net.lerp(g.p, g.prev, g.err)
+        : me && net.lerp(me, net.prev, net.err),
+      bit = 1 << m.slot;
+    if (!p || (m.id !== net.id && !g) || (g?.p || me).sit) continue;
+    const hex =
+      m.slot === slot ? GOLD : holds & bit ? RED : hit & bit ? WHITE : null;
+    if (hex !== null) marked.push({ ...p, hex, arrow: m.slot === slot });
+  }
+  // From the bench one looks at the mat.
+  if (me && !!me.sit !== seated) {
+    seated = !!me.sit;
+    input.yaw = (me.team ? -1 : 1) * (Math.PI / 2);
+    input.pitch = seated ? 0.4 : 0.25;
+    if (seated)
+      banner("ON THE BENCH", "A point for your team brings you back", 1900);
+    else if (net.tick > 60) banner("BACK IN!", "", 1000);
+  }
+  if (app.results) return marked;
+  const raider = app.lobby.members.find((m) => m.slot === slot),
+    left = Math.max(0, BREATH - (tick - at) / TICK),
+    own = raider?.id === net.id,
+    place = $("#place"),
+    bar = $("#hp i");
+  if (place)
+    place.innerHTML = [a, b]
+      .map((n, i) => `<b style="color:${TEAMS[i].css}">${n}</b>`)
+      .join(" – ");
+  if (bar) {
+    bar.style.transform = `scaleX(${phase === 1 ? clamp01(left / BREATH) : phase ? 0 : 1})`;
+    bar.classList.toggle("low", left < 5 || grip > 50);
+  }
+  if ($("#sub"))
+    label(
+      $("#sub"),
+      net.tick < 0 || !raider
+        ? ""
+        : phase === 0
+          ? `Next raid: ${own ? "you" : raider.name}`
+          : phase === 1
+            ? holds
+              ? own
+                ? "Break free!"
+                : `Held ${grip}%`
+              : own
+                ? hit
+                  ? "Now home!"
+                  : "Touch somebody"
+                : `${raider.name} · ${Math.ceil(left)} s of breath`
+            : "",
+    );
+  return marked;
+}
 // The edges of the screen glow for whoever holds a bomb.
 let hot = false;
 function danger(on) {
@@ -1256,6 +1469,18 @@ function parcels(dt, tick) {
   gifts.update(performance.now() / 1000, net.world, tick, bodies, fx);
   winds.update(dt, tick, net.course, fx, camera.position);
   scenery.update(dt, net.world, tick, net.course.tubs ? bodies : [], fx);
+  scenes.update(
+    dt,
+    tick,
+    fx,
+    net.course.court && net.course.type === "kabaddi"
+      ? raiding(tick)
+      : net.course.catch
+        ? holders.map((h) => ({ ...h, hex: RED, arrow: true }))
+        : [],
+  );
+  if (net.course.music) statues(tick);
+  if (net.course.catch) return chased(holders);
   if (net.course.crown) return reign(dt, tick, holders);
   if (net.course.boss) return fight(dt);
   if (net.course.duo) {
@@ -1282,6 +1507,24 @@ function parcels(dt, tick) {
     label(sub, left ? `Fuse ${Math.ceil(left)}` : "");
     sub.classList.toggle("low", mine || (left > 0 && left < 4));
   }
+}
+// Pakdam-Pakdai: how many are free, and whether I am.
+function chased(holders) {
+  const it = holders.some((h) => h.me),
+    all = app.lobby.members.filter((m) => m.slot >= 0).length;
+  if (app.results) return danger(false);
+  danger(it && net.tick > 0);
+  if ($("#place"))
+    $("#place").innerHTML = `<b>${all - holders.length}</b> free`;
+  if ($("#sub"))
+    label(
+      $("#sub"),
+      net.tick < 0 || !holders.length
+        ? "Spread out!"
+        : it
+          ? "Catch them all"
+          : "Do not get caught",
+    );
 }
 // The Grinder: what is left of it.
 function fight(dt) {
@@ -1547,7 +1790,10 @@ function playFrame(dt) {
   parcels(dt, tick);
   // The last twenty seconds.
   const rest = (net.endAt - net.serverTick) / TICK;
-  audio.hurry(!alone() && !pulling() && net.tick > 0 && rest < 20 && rest > 0);
+  if (!net.course.music)
+    audio.hurry(
+      !alone() && !pulling() && net.tick > 0 && rest < 20 && rest > 0,
+    );
   remarks(dt, rest, me);
   if (pitch) return kickabout(dt, tick, pitch);
   if (net.serverTick < -3 * TICK && !app.results) return flyover();
@@ -1833,16 +2079,34 @@ function thinOut() {
     per.shade(early || id === net.id || d < (per.dim ? 26 : 30));
   }
 }
-const STEP = 1000 / 60;
-app.saver = store("saver") === "1";
+// What was asked for, and what this device has shown it can hold.
+app.setRate = (n) => {
+  if (n) store("rate", n);
+  app.rate = rateFor(
+    store("rate") ?? (store("saver") === "1" ? 30 : null),
+    tier,
+    input.touch,
+  );
+  pace = app.rate;
+  app.saver = app.rate === 30;
+};
+let pace = 60,
+  hz = 60,
+  gaps = [],
+  called = 0;
+app.setRate();
 let shadowTurn = 0,
   fps = 60,
   manual = !!store("quality");
 function frame(now) {
   requestAnimationFrame(frame);
-  // Hard 60 fps cap on faster displays, 30 to save the battery.
+  // The rhythm of the screen itself, whatever is drawn.
+  if (now - called > 2 && now - called < 40)
+    gaps.push(now - called) > 90 && gaps.shift();
+  called = now;
+  // Never more than was asked for.
   if (now < slot - 2.5) return;
-  const step = app.saver ? STEP * 2 : STEP;
+  const step = 1000 / pace;
   slot = Math.max(slot + step, now - step);
   const dt = Math.min(0.1, (now - last) / 1000);
   // Loading and shader stalls say nothing about steady speed: start over.
@@ -1852,7 +2116,8 @@ function frame(now) {
   if (document.hidden) return;
   // Light tiers redraw the shadow map every other frame.
   if (!renderer.shadowMap.autoUpdate)
-    renderer.shadowMap.needsUpdate = ++shadowTurn % 2 === 0 || app.saver;
+    renderer.shadowMap.needsUpdate =
+      ++shadowTurn % Math.max(1, Math.round(pace / 30)) === 0;
   uTime.value += dt;
   uHype.value = damp(uHype.value, app.screen === "play" ? 0.45 : 0.15, 0.5, dt);
   if (app.screen === "play" && net.world)
@@ -1882,6 +2147,7 @@ function frame(now) {
     fps = (frames * 1000) / (now - fpsAt);
     fpsAt = now;
     frames = 0;
+    app.hz = hz = refresh(gaps);
     $("#fpsbox").textContent =
       `${Math.round(fps)} fps · ${Math.round(renderer.getPixelRatio() * 100)}% · ${renderer.info.render.calls} draws · ${Math.round(net.rtt * 1000)} ms`;
     adapt();
@@ -1889,13 +2155,19 @@ function frame(now) {
 }
 function adapt() {
   if (window.__noadapt) return;
-  const goal = app.saver ? 30 : 60;
+  const goal = Math.min(pace, hz),
+    // Smoothness beyond 60 is not worth a blurry picture.
+    floor = goal > 60 ? Math.max(0.85, tier.floor) : tier.floor;
   slowFor =
-    fps < goal - 4
+    fps < goal * 0.93
       ? Math.max(0, slowFor) + 1
       : Math.max(-60, Math.min(0, slowFor) - 1);
-  if (slowFor >= 2 && scale > tier.floor) {
-    scale = Math.max(tier.floor, scale * (fps < goal * 0.67 ? 0.75 : 0.88));
+  if (slowFor >= 2 && goal > 60 && scale <= floor) {
+    // Even frames at the next lower rate beat uneven ones.
+    pace = goal > 90 ? 90 : 60;
+    slowFor = 0;
+  } else if (slowFor >= 2 && scale > floor) {
+    scale = Math.max(floor, scale * (fps < goal * 0.67 ? 0.75 : 0.88));
     // A raise that did not hold: wait longer before trying again.
     if (performance.now() - raisedAt < 6000)
       patience = Math.min(60, patience * 2);

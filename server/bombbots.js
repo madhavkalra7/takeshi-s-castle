@@ -17,7 +17,7 @@ export function bombInput(game, world, p, brain, tick, level, rand) {
   const k = SKILL[level] || SKILL.normal,
     R = world.course.reach,
     others = game.players.filter((q) => q !== p && !q.out && q.down <= 0),
-    foe = (q) => p.team === undefined || q.team !== p.team;
+    foe = (q) => game.all || p.team === undefined || q.team !== p.team;
   brain.held = p.bomb;
   brain.next =
     tick + Math.round((k.think * strain.k * (0.7 + rand() * 0.6)) / DT);

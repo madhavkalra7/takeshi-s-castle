@@ -114,3 +114,40 @@ self.addEventListener("message", (e) => {
     })(),
   );
 });
+// An invitation from a friend while the game is closed.
+self.addEventListener("push", (e) => {
+  let d = {};
+  try {
+    d = e.data.json();
+  } catch {}
+  e.waitUntil(
+    self.registration.showNotification(d.title || "HEADLONG", {
+      body: d.body || "",
+      icon: "/icons/192.png",
+      badge: "/icons/192.png",
+      tag: d.tag,
+      renotify: !!d.tag,
+      data: { url: d.url || "/" },
+    }),
+  );
+});
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  // Only ever a page of this game.
+  const url = new URL(e.notification.data?.url || "/", location.origin);
+  if (url.origin !== location.origin) return;
+  e.waitUntil(
+    (async () => {
+      const open = await self.clients.matchAll({
+        type: "window",
+        includeUncontrolled: true,
+      });
+      for (const c of open)
+        try {
+          await c.focus();
+          return await c.navigate(url.href);
+        } catch {}
+      return self.clients.openWindow(url.href);
+    })(),
+  );
+});

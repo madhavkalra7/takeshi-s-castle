@@ -98,7 +98,9 @@ export class Net {
     this.over = true;
     for (const g of this.ghosts.values()) g.input = { x: 0, z: 0 };
   }
-  begin(info) {
+  // team(id): which side somebody is on, where the rules of a course ask.
+  begin(info, team = () => undefined) {
+    this.team = team;
     this.reset();
     this.course = buildCourse(info.course, info.seed, info.weather, info.plain);
     this.world = new World(this.course);
@@ -190,7 +192,10 @@ export class Net {
         ((f >> 9) & 3) === 1
           ? Math.max(1, sp / 6.3)
           : 1,
-      bomb: this.course.bomb && f & 2048 ? 1 : 0,
+      bomb: (this.course.bomb || this.course.catch) && f & 2048 ? 1 : 0,
+      sit: f & 8192 ? 1 : 0,
+      raid: f & 16384 ? 1 : 0,
+      team: this.course.type === "kabaddi" ? this.team(a[0]) : undefined,
       crown: this.course.crown && f & 2048 ? 1 : 0,
     });
     g.input =
@@ -232,6 +237,8 @@ export class Net {
       !h.ball === !srv.ball &&
       (h.boon || 0) === (srv.boon || 0) &&
       !h.bomb === !srv.bomb &&
+      !h.sit === !srv.sit &&
+      !h.raid === !srv.raid &&
       !h.crown === !srv.crown
     )
       return;
@@ -266,6 +273,8 @@ export class Net {
       cp: p.cp,
       boon: p.boon,
       bomb: p.bomb,
+      sit: p.sit,
+      raid: p.raid,
       crown: p.crown,
     });
   }

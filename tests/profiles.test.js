@@ -72,7 +72,7 @@ const give = (profiles, who, more) =>
   Object.assign(profiles.get(who).data, more);
 
 // The month and the week have tests of their own (social.test.js).
-const plain = ({ season, league, ...rest }) => rest;
+const plain = ({ season, league, ranked, ...rest }) => rest;
 
 test("a player is the hash of a code, however the code is typed", async () => {
   const { profiles, store } = make(),

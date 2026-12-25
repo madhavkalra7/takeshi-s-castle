@@ -1,6 +1,6 @@
 # HEADLONG
 
-A 3D obstacle game show for the browser. Up to 12 contestants race, dive and shove their way across twenty-eight courses above a very cold lake. Play online with friends, against bots, or a mix of both.
+A 3D obstacle game show for the browser. Up to 12 contestants race, dive and shove their way across thirty-four courses above a very cold lake. Play online with friends, against bots, or a mix of both.
 
 ![Boulder Gully](docs/gully.jpg)
 
@@ -30,7 +30,8 @@ npm start
 - **Last Light:** six stages from morning to night. Twelve start; ten, eight, six, four and three go on, and the last three race to the lighthouse.
 - **Knockout:** twelve start, eight go on, then five, then three. The last round leaves one champion. Whoever is out watches.
 - **Time trial:** alone on a course that never changes, against the ghost of your best run, for bronze, silver and gold.
-- **Full show:** five rounds with points: two races, a survival round, one special game (Egg Run, High Tide, Crown Chase, Tug of War or Lake Football) and the finale.
+- **Full show:** five rounds with points: two races, a survival round, one special game (Egg Run, High Tide, Crown Chase, Tug of War, Lake Football, Kabaddi, Statue! or The Grinder) and the finale.
+- **Ranked:** three rounds against whoever is there, with bots for the empty places. A rating goes up and down from Bronze to Champion; leaving early counts as last. A new season starts every month, half way down.
 - **Teams:** Orange against Teal, 6 against 6. The points of a team are added up.
 - **Weather:** clear, rain, night or storm. Wet boards are slippery.
 
@@ -58,35 +59,41 @@ opens fast; playing still needs the server.
 
 ## Courses
 
-| Course         | Type       | What happens                                                |
-| -------------- | ---------- | ----------------------------------------------------------- |
-| Splinter Run   | Race       | Walls of doors: some burst open, some are solid             |
-| Log Drive      | Race       | Spinning logs over water                                    |
-| Boulder Gully  | Race       | Uphill while boulders come down                             |
-| Barrel Bay     | Race       | Floating barrels, some of which sink                        |
-| Broadside      | Race       | Narrow jetties under cannon fire                            |
-| Wrecking Yard  | Race       | Swinging steel balls                                        |
-| Turntables     | Race       | Rotating discs and sweeping arms                            |
-| Slick Rise     | Race       | A slippery inflatable run                                   |
-| Springboard    | Race       | Trampolines over open water                                 |
-| Punch Line     | Race       | Conveyor belts and rams that punch from the side            |
-| Big Blow       | Race       | Giant fans push from the side, updrafts carry over the gaps |
-| Lily Pads      | Race       | Only the pads in flower hold, the others go under           |
-| Hedgerow       | Race       | A garden maze with blind alleys and runaway mowers          |
-| Top Shelf      | Race       | Giant books that slip away after a moment                   |
-| Rope Walk      | Race       | A swinging bridge between cannons                           |
-| Tub Run        | Race       | Down a water slide in a bathtub, round the buoys            |
-| The Lighthouse | Race       | The finale of Last Light, with something of everything      |
-| Bomb Tag       | Survival   | Touch somebody to hand the bomb over before the fuse ends   |
-| Egg Run        | Race       | Carry an egg: hard knocks, dives and long drops break it    |
-| The Sweep      | Survival   | Jump the bar as it speeds up                                |
-| Fallthrough    | Survival   | Tiles drop once touched, over four floors                   |
-| Crossfire      | Survival   | Cannons on every side of a shrinking deck                   |
-| High Tide      | Climb      | Climb faster than the water; a flooded checkpoint is gone   |
-| Crown Chase    | Crown      | Hold the crown the longest while everybody hunts you        |
-| Tug of War     | Tug of war | Two teams on one rope: pull on the beat of the drum         |
-| Lake Football  | Football   | Two teams, two goals: pass, lob, shoot, tackle head first   |
-| The Long Haul  | Race       | The finale: a bit of everything                             |
+| Course         | Type       | What happens                                                    |
+| -------------- | ---------- | --------------------------------------------------------------- |
+| Splinter Run   | Race       | Walls of doors: some burst open, some are solid                 |
+| Log Drive      | Race       | Spinning logs over water                                        |
+| Boulder Gully  | Race       | Uphill while boulders come down                                 |
+| Barrel Bay     | Race       | Floating barrels, some of which sink                            |
+| Broadside      | Race       | Narrow jetties under cannon fire                                |
+| Wrecking Yard  | Race       | Swinging steel balls                                            |
+| Turntables     | Race       | Rotating discs and sweeping arms                                |
+| Slick Rise     | Race       | A slippery inflatable run                                       |
+| Springboard    | Race       | Trampolines over open water                                     |
+| Punch Line     | Race       | Conveyor belts and rams that punch from the side                |
+| Big Blow       | Race       | Giant fans push from the side, updrafts carry over the gaps     |
+| Lily Pads      | Race       | Only the pads in flower hold, the others go under               |
+| Hedgerow       | Race       | A garden maze with blind alleys and runaway mowers              |
+| Top Shelf      | Race       | Giant books that slip away after a moment                       |
+| Rope Walk      | Race       | A swinging bridge between cannons                               |
+| Tub Run        | Race       | Down a water slide in a bathtub, round the buoys                |
+| The Lighthouse | Race       | The finale of Last Light, with something of everything          |
+| Bomb Tag       | Survival   | Touch somebody to hand the bomb over before the fuse ends       |
+| Egg Run        | Race       | Carry an egg: hard knocks, dives and long drops break it        |
+| The Sweep      | Survival   | Jump the bar as it speeds up                                    |
+| Fallthrough    | Survival   | Tiles drop once touched, over four floors                       |
+| Crossfire      | Survival   | Cannons on every side of a shrinking deck                       |
+| High Tide      | Climb      | Climb faster than the water; a flooded checkpoint is gone       |
+| Crown Chase    | Crown      | Hold the crown the longest while everybody hunts you            |
+| Midnight Fair  | Race       | Teacups that ride round and hammers that stamp, always at night |
+| Snowball Pass  | Race       | Rolling snowballs, drifting ice, a run between pines            |
+| Dune Run       | Race       | Sandstorms, crumbling pillars, fort gates that slide            |
+| Statue!        | Race       | Run while the music plays, freeze when it stops                 |
+| Pakdam-Pakdai  | Survival   | Whoever is caught catches too                                   |
+| Kabaddi        | Kabaddi    | Cross the line, touch, and get home on one breath               |
+| Tug of War     | Tug of war | Two teams on one rope: pull on the beat of the drum             |
+| Lake Football  | Football   | Two teams, two goals: pass, lob, shoot, tackle head first       |
+| The Long Haul  | Race       | The finale: a bit of everything                                 |
 
 A dive tackles any rival it hits, solid doors knock you back, and crates and rocks give real cover.
 
@@ -104,9 +111,17 @@ Set `MONGODB_URI` to a MongoDB database, or `DATABASE_URL` to a Postgres one, to
 
 Without it they go to a file in `DATA_DIR` (default `data/`). Hosts with a temporary disk, such as Render's free plan, forget that file on every restart. The game then takes back what the player's own device remembers, up to 3000 coins and level 12, but the day's leaderboard starts again.
 
+## Clubs and notifications
+
+A club has a name, two to four letters, a flag and up to thirty members. Coins its members win in matches are points in a weekly table; on Monday the best three clubs are paid.
+
+Players can ask for a notification when a friend invites them while the game is closed (on iPhone only from the home screen). The server makes its own pair of keys and keeps it in the store. To use your own, set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` to a `mailto:` or `https:` address.
+
+Ratings, clubs and the addresses of phones live in the same store as the profiles: without a database they are forgotten when the server restarts.
+
 ## Graphics settings
 
-Low, Medium, High and Ultra are chosen from the graphics chip and can be changed in Settings. The frame rate is capped at 60, and internal resolution drops when a device cannot keep up. "Save battery" in Settings caps it at 30.
+Low, Medium, High and Ultra are chosen from the graphics chip and can be changed in Settings. The frame rate can be 30, 60, 90 or 120, up to what the screen shows. Internal resolution drops when a device cannot keep up, and above 60 the game goes to a lower rate before the picture gets blurry.
 
 Low and Medium load lighter skies and rocks. `tools/smaller.py` and `tools/lite.mjs` make those copies; run them again after changing an original.
 

@@ -257,6 +257,7 @@ export class Person {
           o.material.alphaTest = 0.2;
           o.material.roughness = 1;
         }
+        o.material.defines = { ...o.material.defines, RIM: "" };
       }
     });
     this.tilt.add(this.body);

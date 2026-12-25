@@ -12,6 +12,14 @@ THREE.ShaderChunk.tonemapping_pars_fragment =
       return c * mix( vec3( .97, 1., 1.05 ), vec3( 1.03, 1.005, .96 ), smoothstep( 0., .6, l ) );
     }`,
   );
+// Contestants stand out from what is behind them: a thin edge of light from the
+// sky, in whatever light there is.
+THREE.ShaderChunk.opaque_fragment =
+  `#ifdef RIM
+  float rim = 1. - clamp( dot( normal, normalize( vViewPosition ) ), 0., 1. );
+  outgoingLight += rim * rim * rim * ( .35 + .65 * smoothstep( -.3, .7, ( vec4( normal, 0. ) * viewMatrix ).y ) ) * ( vec3( .05, .06, .075 ) + reflectedLight.indirectDiffuse * 1.6 + reflectedLight.directDiffuse * .5 );
+#endif
+` + THREE.ShaderChunk.opaque_fragment;
 // Throws when the browser has no WebGL 2.
 export function createRenderer(canvas, tier) {
   const renderer = new THREE.WebGLRenderer({

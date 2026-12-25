@@ -12,6 +12,8 @@ import { Profiles } from "./profiles.js";
 import { google } from "./google.js";
 import { serveGame } from "./static.js";
 import { Social, Stats, sameKey, statsPage } from "./social.js";
+import { Clubs } from "./clubs.js";
+import { Push } from "./push.js";
 import { TICK } from "../shared/sim.js";
 import { pack } from "../shared/wire.js";
 import { FREE_EMOTES, PHRASES, PLAIN } from "../shared/catalog.js";
@@ -38,6 +40,8 @@ const store = await openStore(),
     tell: (tag, event, data) => seats(tag).forEach((s) => s.emit(event, data)),
     room: (tag) => seats(tag).find((s) => s.data.room)?.data.room ?? null,
   });
+const push = (social.push = new Push(social)),
+  clubs = (social.clubs = new Clubs(social, profiles));
 app.disable("x-powered-by");
 app.get("/health", (_req, res) =>
   res.json({
@@ -122,14 +126,24 @@ function tell(m, event, data) {
   if (to) io.to(to).emit(event, data);
 }
 const hooks = {
-  round: (m, what) =>
-    reward(
-      m,
-      profiles.round(m.who, {
-        ...what,
-        festival: festivalOn(dayOf(Date.now()))?.name,
-      }),
-    ),
+  round(m, what) {
+    const gain = profiles.round(m.who, {
+      ...what,
+      festival: festivalOn(dayOf(Date.now()))?.name,
+    });
+    if (gain)
+      clubs
+        .score(m.who, gain.coins)
+        ?.catch((e) => console.error("club", e.message));
+    reward(m, gain);
+  },
+  rating: (m) => (m.who ? profiles.rating(m.who) : 0),
+  ranked(m, what) {
+    const r = profiles.rate(m.who, what);
+    if (!r) return;
+    social.rank(m.who, r).catch((e) => console.error("ranked", e.message));
+    tell(m, "rating", { ...r, place: what.place, field: what.field });
+  },
   practice: (m) => reward(m, profiles.practice(m.who)),
   daily: (m, date, time) =>
     profiles
@@ -162,7 +176,8 @@ function comeBack(code, back, socket) {
   if (!back || typeof back !== "object") return null;
   if (!/^[A-HJ-NP-Z2-9]{5}$/.test(code)) return null;
   // Runs for one simply start over.
-  if (["practice", "daily", "trial"].includes(back.settings?.mode)) return null;
+  if (["practice", "daily", "trial", "ranked"].includes(back.settings?.mode))
+    return null;
   let room = rooms.get(code);
   if (!room) {
     room = createRoom({}, code);
@@ -215,7 +230,8 @@ const welcome = (room, m) => ({
   left: room.phase === "results" && !room.solo ? room.wait / TICK : null,
 });
 // What others see of an account, copied onto its owner's place in the room.
-const badge = (who) => (who ? { who, ...profiles.badge(who) } : {});
+const badge = (who) =>
+  who ? { club: undefined, who, ...profiles.badge(who) } : {};
 
 io.on("connection", (socket) => {
   let packets = 0,
@@ -375,6 +391,56 @@ io.on("connection", (socket) => {
         : { error: "Open a room first." },
     ),
   );
+  // Clubs, the ranking of the season, and notifications.
+  on(
+    "ranking",
+    friendly((who) => social.ranking(who)),
+  );
+  // A new club badge shows at once.
+  const badged = (fn) =>
+    friendly(async (who, d) => {
+      const r = await fn(who, d);
+      if (r.ok) show();
+      return r.gain ? mine(r) : r;
+    });
+  on(
+    "club",
+    friendly((who) => clubs.look(who)),
+  );
+  on(
+    "club:new",
+    badged((who, d) => clubs.create(who, d)),
+  );
+  on(
+    "club:join",
+    badged((who, d) => clubs.join(who, d?.id)),
+  );
+  on(
+    "club:leave",
+    badged((who, d) =>
+      clubs.leave(who, typeof d?.tag === "string" ? d.tag : null),
+    ),
+  );
+  on(
+    "club:prize",
+    badged((who) => clubs.collect(who)),
+  );
+  on("push:key", async (_d, reply) =>
+    reply({ ok: true, key: await push.key() }),
+  );
+  on(
+    "push:on",
+    friendly((_who, d) => push.on(socket.data.tag, d?.to)),
+  );
+  on(
+    "push:off",
+    friendly((_who, d) =>
+      push.off(
+        socket.data.tag,
+        typeof d?.endpoint === "string" ? d.endpoint : null,
+      ),
+    ),
+  );
   // "Beat my time": the run that has just ended in this room.
   on("dare", async (d, reply, room, m) => {
     if (busy(8)) return reply({ error: "Too many requests. Wait a moment." });
@@ -426,11 +492,11 @@ io.on("connection", (socket) => {
   on("forget", async (_d, reply, room, m) => {
     const { who } = socket.data;
     if (!who) return reply({ error: "There is nothing to delete." });
-    const { tag, made } = profiles.get(who)?.data ?? {};
+    const { tag, made, club } = profiles.get(who)?.data ?? {};
     const r = await profiles.forget(who);
     if (r.error) return reply(r);
     await social
-      .forget({ tag, made })
+      .forget({ tag, made, club })
       .catch((e) => console.error("forget", e.message));
     drop();
     if (m) {
@@ -482,7 +548,7 @@ io.on("connection", (socket) => {
     const alone = ["practice", "daily", "trial"].includes(d.mode);
     if (d.mode === "join") {
       room = rooms.get(code);
-      if (!room || room.solo)
+      if (!room || room.solo || room.ranked)
         return reply({ error: "Room not found. Check the code." });
     } else if (d.mode === "quick") {
       room =
@@ -493,6 +559,14 @@ io.on("connection", (socket) => {
               (a.phase === "lobby" ? 0 : 1) - (b.phase === "lobby" ? 0 : 1) ||
               b.humans().length - a.humans().length,
           )[0] || createRoom({ isPublic: true });
+    } else if (d.mode === "ranked") {
+      if (!socket.data.who)
+        return reply({ error: "Still opening your account." });
+      room =
+        [...rooms.values()].find(
+          (r) =>
+            r.ranked && r.phase === "lobby" && r.humans().length < r.room(),
+        ) || createRoom({ ranked: true });
     } else if (alone) room = createRoom({ mode: d.mode, map: d.map });
     else if (d.mode === "create" || d.mode === "solo")
       room = createRoom({

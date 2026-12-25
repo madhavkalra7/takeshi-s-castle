@@ -53,6 +53,8 @@ const SOME = [
   "crown",
   "team",
   "guard",
+  "raid",
+  "sit",
 ];
 export const BODY = [...PLAIN, ...SOME];
 const whole = (v, k) =>

@@ -1,5 +1,5 @@
 // Graphics tiers. Within a tier the internal resolution also adapts so the
-// game holds 60 fps; if even the floor is too slow it steps down a tier.
+// game holds its frame rate; if even the floor is too slow it steps down a tier.
 export const TIERS = {
   low: {
     pbr: false,
@@ -58,6 +58,18 @@ export const TIERS = {
     terrain: 1,
   },
 };
+// Frames a second to choose from. More than the screen shows is never drawn.
+export const RATES = [30, 60, 90, 120];
+export const rateFor = (saved, tier, touch) =>
+  RATES.includes(+saved) ? +saved : tier.pbr && !touch ? 120 : 60;
+// How often a screen refreshes, from the time between its last frames.
+export function refresh(gaps) {
+  if (gaps.length < 20) return 60;
+  const mid = [...gaps].sort((a, b) => a - b)[gaps.length >> 1];
+  return [60, 72, 75, 90, 100, 120, 144, 165, 240].reduce((a, b) =>
+    Math.abs(1000 / b - mid) < Math.abs(1000 / a - mid) ? b : a,
+  );
+}
 export const ORDER = ["low", "medium", "high", "ultra"];
 export function detect() {
   const saved = localStorage.getItem("hl-quality");

@@ -48,7 +48,8 @@ export function season(s, date) {
 }
 
 // Leagues ---------------------------------------------------------------------
-export const DIVISIONS = ["Bronze", "Silver", "Gold", "Platinum", "Diamond"];
+// Not to be confused with the ranks of ranked.js.
+export const DIVISIONS = [5, 4, 3, 2, 1].map((n) => "Division " + n);
 // Points in a week that take you up, and those it takes to stay.
 export const UP = [200, 400, 700, 1000, Infinity],
   STAY = [0, 60, 150, 300, 500],

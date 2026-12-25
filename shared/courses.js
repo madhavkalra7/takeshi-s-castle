@@ -2,6 +2,8 @@ import { euler } from "./sim.js";
 import { BOONS } from "./sim.js";
 import { compose, planInfo, tidyPlan } from "./plans.js";
 import { CUT, GOAL, LONG, SIDE, WIDE, lineUp } from "./football.js";
+import * as mat from "./kabaddi.js";
+import { score } from "./statue.js";
 // Every course runs towards -Z above a lake (water level y = 0).
 export const COURSES = [
   {
@@ -141,6 +143,69 @@ export const COURSES = [
     sky: "lakeside_sunrise",
     time: 140,
     blurb: "Everything at once, out to the light at the end of the pier.",
+  },
+  {
+    id: "fair",
+    name: "Midnight Fair",
+    type: "race",
+    scene: "fair",
+    always: "night",
+    since: "2026-12-28",
+    sky: "lakeside",
+    time: 130,
+    blurb: "Spinning teacups, stamping hammers and a thousand little lights.",
+  },
+  {
+    id: "snow",
+    name: "Snowball Pass",
+    type: "race",
+    scene: "snow",
+    always: "clear",
+    since: "2026-12-28",
+    sky: "montorfano",
+    time: 130,
+    blurb:
+      "Up through rolling snowballs, over drifting ice, down between pines.",
+  },
+  {
+    id: "desert",
+    name: "Dune Run",
+    type: "race",
+    scene: "desert",
+    always: "clear",
+    since: "2026-12-28",
+    sky: "lakeside_sunrise",
+    time: 130,
+    blurb: "Sandstorms, crumbling pillars and a fort whose gates never rest.",
+  },
+  {
+    id: "statue",
+    name: "Statue!",
+    type: "race",
+    statue: true,
+    sky: "lakeside_sunrise",
+    time: 120,
+    blurb:
+      "Run while the music plays. Freeze when it stops. Two slips and out.",
+  },
+  {
+    id: "pakdam",
+    name: "Pakdam-Pakdai",
+    type: "survival",
+    catch: true,
+    stay: true,
+    sky: "lakeside",
+    time: 100,
+    blurb: "Whoever is caught catches too. Be the last one free.",
+  },
+  {
+    id: "kabaddi",
+    name: "Kabaddi",
+    type: "kabaddi",
+    stay: true,
+    sky: "lakeside_sunrise",
+    time: 170,
+    blurb: "Cross the line, touch them, and get home on one breath.",
   },
   {
     id: "sweep",
@@ -288,6 +353,7 @@ export function rng(seed) {
 class Builder {
   constructor(seed) {
     this.r = rng(seed);
+    this.seed = seed;
     this.parts = [];
     this.checkpoints = [];
     this.hints = [];
@@ -1022,6 +1088,184 @@ class Builder {
       motion: { k: "spin", c, w, ph, ...extra },
     });
   }
+  // ---- Midnight Fair -------------------------------------------------------
+  // Turning plates with cups that ride along. There is room between them.
+  teacups(count) {
+    for (let i = 0; i < count; i++) {
+      const R = 4.6,
+        dir = this.pick([-1, 1]),
+        from = this.r() * 6;
+      this.z -= 0.9;
+      const c = [i % 2 ? 1.2 : -1.2, this.z - R],
+        motion = { k: "spin", c, w: dir * (0.5 + this.r() * 0.15), ph: 0 };
+      this.cyl(c[0], this.y - 0.25, c[1], R, 0.5, "disc", { motion });
+      this.cyl(c[0], this.y + 0.6, c[1], 0.5, 1.2, "hub");
+      for (let j = 0; j < 4; j++) {
+        const a = from + (j / 4) * Math.PI * 2;
+        this.cyl(
+          c[0] + Math.sin(a) * 2.9,
+          this.y + 0.62,
+          c[1] + Math.cos(a) * 2.9,
+          0.85,
+          1.24,
+          "cup",
+          {
+            tint: [0xd8342b, 0x1f8a8c, 0xe0a81c, 0x7a4fa3][j],
+            motion: { ...motion },
+          },
+        );
+      }
+      this.hint(this.z + 1, this.z - R * 2, [c[0] + 1.6, c[0] - 1.6]);
+      this.z -= R * 2;
+    }
+    this.z -= 0.9;
+  }
+  // Hammers that stamp on the walkway, one after the other.
+  stampers(len, count, w = 4.4) {
+    const z0 = this.z,
+      ph = this.r(),
+      per = 2.7 + this.r() * 0.4;
+    this.deck(w, len, "steel");
+    this.hint(z0, z0 - len, [0]);
+    for (let i = 0; i < count; i++) {
+      const z = z0 - ((i + 0.65) / count) * len;
+      this.box(0, this.y + 2.75, z, w - 0.3, 1.5, 1.3, "stamper", {
+        hit: 8,
+        tint: i % 2 ? 0x1f8a8c : 0xd8342b,
+        motion: { k: "slide", a: [0, 1.85, 0], per, ph: ph + i * 0.37 },
+      });
+      this.prop("frame", 0, this.y, z, w);
+    }
+  }
+  // ---- Snowball Pass -------------------------------------------------------
+  // Ice floes that drift from side to side; the current carries whoever stands
+  // on one.
+  floes(rows) {
+    const far = 1.1;
+    for (let i = 0; i < rows; i++) {
+      this.z -= 3;
+      const per = 5.5 + this.r() * 2.5,
+        ph = this.r();
+      for (const x of [-3.2, 0.2, 3.6])
+        this.cyl(x, this.y - 0.3, this.z, 1.45, 0.6, "floe", {
+          motion: { k: "slide", a: [far, 0, 0], per, ph },
+        });
+    }
+    this.hint(this.z + rows * 3 + 1, this.z - 1.4, [-3, 0, 3]);
+    this.z -= 1.9;
+  }
+  // Downhill on ice, between pines.
+  piste(len, down, rows, w = 10) {
+    const a = Math.atan2(-down, len),
+      L = Math.hypot(down, len),
+      y0 = this.y,
+      z0 = this.z;
+    this.box(
+      0,
+      y0 - down / 2 - 0.3 / Math.cos(a),
+      z0 - len / 2,
+      w,
+      0.6,
+      L + 0.2,
+      "ice",
+      { rot: [a, 0, 0], slip: 0.24 },
+    );
+    for (const s of [-1, 1])
+      this.box(
+        s * (w / 2 + 0.4),
+        y0 - down / 2 + 0.25,
+        z0 - len / 2,
+        0.8,
+        1.2,
+        L,
+        "bank",
+        { rot: [a, 0, 0] },
+      );
+    let side = this.pick([-1, 1]);
+    for (let i = 0; i < rows; i++) {
+      const k = (i + 0.9) / (rows + 0.7),
+        open = side * (1.3 + this.r() * 1.5);
+      for (const x of [open - side * 2.6, open - side * 5, open + side * 2.6])
+        if (Math.abs(x) < w / 2 - 0.5)
+          this.cyl(x, y0 - down * k + 1, z0 - len * k, 0.34, 2.6, "pine");
+      this.hint(z0 - len * k + (len / rows) * 0.9, z0 - len * k - 0.6, [open]);
+      side = -side;
+    }
+    this.hint(z0 - len * 0.75, z0 - len, [0]);
+    this.y -= down;
+    this.z -= len;
+  }
+  // ---- Dune Run ------------------------------------------------------------
+  // Columns that crumble under whoever stands on them, and rise again.
+  pillars(rows) {
+    const lanes = [-2.9, 0, 2.9];
+    let good = 1;
+    this.hint(this.z + 3, this.z - rows * 2.5 - 1, lanes);
+    for (let i = 0; i < rows; i++) {
+      this.z -= 2.5;
+      good = Math.max(0, Math.min(2, good + this.pick([-1, 0, 1])));
+      lanes.forEach((x, j) => {
+        if (j !== good && this.r() < 0.2) return;
+        const h = 4.4;
+        this.cyl(
+          x + (this.r() - 0.5) * 0.3,
+          this.y - h / 2 + (this.r() - 0.5) * 0.24,
+          this.z,
+          1.12,
+          h,
+          "pillar",
+          {
+            motion: {
+              k: "tile",
+              delay: 1.2 + this.r() * 0.5,
+              back: 1.8,
+              ph: this.r() * 6,
+            },
+          },
+        );
+      });
+    }
+    this.z -= 1.8;
+  }
+  // Fort walls with one opening each, and both halves slide.
+  gates(count) {
+    const z0 = this.z,
+      each = 6.4,
+      w = 12;
+    this.deck(w, count * each + 1.6, "paved");
+    for (let i = 0; i < count; i++) {
+      const z = z0 - 3.6 - i * each,
+        per = 6 + this.r() * 1.6,
+        ph = this.r(),
+        way = i % 2 ? 1 : -1;
+      for (const s of [-1, 1])
+        this.box(s * 5.2, this.y + 1.7, z, 7.6, 3.4, 0.9, "fort", {
+          motion: { k: "slide", a: [way * 2.5, 0, 0], per, ph },
+        });
+      this.hint(z + 3.4, z - 1, [-2.2, 0, 2.2]);
+    }
+    this.hint(this.z + 2, this.z, [0]);
+  }
+  // Loaded carts on rails, back and forth across the road.
+  carts(count, w = 6) {
+    const z0 = this.z,
+      len = count * 3.6 + 1.4;
+    this.deck(w, len, "paved");
+    this.hint(z0, z0 - len, [0]);
+    for (let i = 0; i < count; i++) {
+      const z = z0 - 2.4 - i * 3.6;
+      this.box(0, this.y + 0.62, z, 2, 1.2, 1.3, "cart", {
+        hit: 8.5,
+        motion: {
+          k: "slide",
+          a: [(i % 2 ? 1 : -1) * 6, 0, 0],
+          per: 4.2 + this.r() * 1.2,
+          ph: this.r(),
+        },
+      });
+      this.prop("rails", 0, this.y, z, w);
+    }
+  }
   slick(len, rise, tyres, w = 9) {
     this.gap(2.3);
     const a = Math.atan2(rise, len),
@@ -1686,6 +1930,135 @@ function segs(pts) {
     );
 }
 const LAYOUT = {
+  fair(b) {
+    b.teacups(2);
+    b.checkpoint();
+    b.stampers(17, 5);
+    b.checkpoint();
+    b.sliders(3);
+    b.springs(3, 1.4);
+    b.checkpoint();
+    b.teacups(2);
+    b.stampers(11, 3);
+  },
+  snow(b) {
+    b.gully(26, 5, 3);
+    b.checkpoint(12, 7);
+    b.floes(6);
+    b.checkpoint();
+    b.piste(40, 7, 6);
+    b.checkpoint();
+    b.floes(5);
+    b.checkpoint(12, 7);
+    b.gully(20, 4.5, 2);
+  },
+  desert(b) {
+    b.gusts(18, 4, 3.8);
+    b.checkpoint();
+    b.carts(4);
+    b.pillars(6);
+    b.checkpoint(12, 7);
+    b.gates(3);
+    b.checkpoint();
+    b.pillars(5);
+    b.gusts(14, 3, 3.8);
+    b.carts(3);
+  },
+  // Broad boards with things to run round, wet patches that make stopping hard,
+  // and the big radio at the end.
+  statue(b) {
+    const w = 13,
+      field = (len, rows) => {
+        const z0 = b.z;
+        b.deck(w, len, "lawn");
+        for (const s of [-1, 1])
+          b.box(
+            s * (w / 2 - 0.08),
+            b.y + 0.5,
+            z0 - len / 2,
+            0.16,
+            1,
+            len,
+            "rail",
+          );
+        b.hint(z0, b.z, [-3.6, 0, 3.6]);
+        for (let i = 0; i < rows; i++) {
+          const z = z0 - ((i + 0.6) / rows) * len,
+            wet = b.pick([-3.6, 0, 3.6]);
+          if (i % 2)
+            b.box(wet, b.y + 0.02, z, 3.6, 0.06, 3.2, "slick", { slip: 0.1 });
+          else
+            for (const x of [-4.8, -1.8, 1.8, 4.8])
+              if (b.r() < 0.75)
+                b.box(
+                  x + (b.r() - 0.5) * 0.8,
+                  b.y + 0.62,
+                  z,
+                  1.25,
+                  1.25,
+                  1.25,
+                  "crate",
+                );
+        }
+      };
+    field(26, 5);
+    b.checkpoint(w, 6);
+    b.gap(2);
+    field(28, 6);
+    b.checkpoint(w, 6);
+    b.crossLogs(2, 0.6);
+    field(26, 5);
+    b.music = score(rng(b.seed ^ 0x3a1c));
+    b.prop("radio", 0, b.y, b.z - 21, 1);
+  },
+  // Two halves of a mat. The benches stand behind the back lines.
+  kabaddi(b) {
+    b.spots = Array.from({ length: 12 }, (_, i) => {
+      const [x, z] = mat.lineUp(i);
+      return [x, b.y + 0.05, z];
+    });
+    b.box(
+      0,
+      b.y - 0.25,
+      0,
+      (mat.LONG + 3) * 2,
+      0.5,
+      (mat.WIDE + 1.6) * 2,
+      "matting",
+    );
+    b.court = [mat.LONG, mat.WIDE];
+    b.reach = mat.LONG;
+  },
+  // A yard among low roofs: up by the crates and the trampolines, down anywhere.
+  pakdam(b) {
+    const R = 11.6;
+    b.box(0, b.y - 0.25, 0, R * 2, 0.5, R * 2, "deck");
+    for (const s of [-1, 1])
+      for (let i = 0; i < 4; i++) {
+        const at = ((i + 0.5) / 4 - 0.5) * 2 * R;
+        b.box(s * R, b.y + 0.6, at, 0.3, 1.2, R / 2, "rail");
+        b.box(at, b.y + 0.6, s * R, R / 2, 1.2, 0.3, "rail");
+      }
+    const roof = (x, z, w, d) =>
+      b.box(x, b.y + 0.65, z, w, 1.3, d, "pad", {
+        tint: b.pick([0xc7603a, 0xd99a3a, 0x3f7f86]),
+      });
+    for (const s of [-1, 1]) {
+      roof(s * 6.6, s * 5.8, 5.2, 4.4);
+      roof(-s * 7, s * 6.4, 4, 3.6);
+      b.box(s * 6.6, b.y + 0.35, s * 2.9, 1.8, 0.7, 1.3, "crate");
+      b.box(s * 3.3, b.y + 0.35, s * 6.4, 1.3, 0.7, 1.8, "crate");
+      b.box(-s * 4.3, b.y + 0.35, s * 6.4, 1.3, 0.7, 1.8, "crate");
+      b.cyl(-s * 7, b.y + 0.12, s * 3.2, 0.95, 0.24, "tramp", { bounce: 9.4 });
+      // A plank from roof to roof is too easy: jump.
+      b.box(s * 10.6, b.y + 0.62, -s * 0.8, 1.25, 1.25, 1.25, "crate");
+      b.box(s * 1.2, b.y + 0.62, s * 10.4, 1.25, 1.25, 1.25, "crate");
+    }
+    b.cyl(0, b.y + 0.55, 0, 1.9, 1.1, "tramp", { bounce: 10.4 });
+    b.court = [R, R];
+    b.reach = R;
+    b.ring = 3.8;
+  },
   splinter(b) {
     b.doors(3);
     b.doors(2);
@@ -2216,12 +2589,14 @@ function lay(b, seed) {
 export function buildCourse(id, seed = 1, weather = "clear", plain = false) {
   const info = courseInfo(id);
   if (!info) throw new Error("Unknown course " + id);
+  weather = info.always || weather;
   const b = new Builder(seed);
   if (info.high) b.y = info.high;
   // An arena is one place seen from all sides; everything else runs to -Z.
   const survival = info.type === "survival",
     arena =
-      survival || ["tug", "football", "crown", "boss"].includes(info.type);
+      survival ||
+      ["tug", "football", "crown", "boss", "kabaddi"].includes(info.type);
   if (arena) {
     LAYOUT[id](b);
     b.checkpoints = [
@@ -2247,10 +2622,15 @@ export function buildCourse(id, seed = 1, weather = "clear", plain = false) {
     checkpoints: b.checkpoints,
     hints: b.hints,
     steps: b.steps,
-    gifts: info.type === "race" && !info.egg && !plain ? lay(b, seed) : [],
+    gifts:
+      info.type === "race" && !info.egg && !info.statue && !plain
+        ? lay(b, seed)
+        : [],
     reach: b.reach,
     stage: b.stage,
     winds: b.winds,
+    music: b.music,
+    court: b.court,
     ...(b.plates.length && { plates: b.plates, stations: b.stations }),
     stooge: b.stooge,
     finishZ: b.finishZ,

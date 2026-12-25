@@ -29,6 +29,42 @@ export class Social {
     this.room = room;
     this.notes = new Map(); // key -> promise of a note
     this.here = new Map(); // tag -> sockets
+    // server/push.js and server/clubs.js, once they are there.
+    this.push = this.clubs = null;
+  }
+  // The best of the season, a hundred of them.
+  async rank(who, { season, now: rp }) {
+    const v = this.profiles.view(who);
+    if (!v?.tag) return;
+    const key = "ranked:" + season,
+      job = (this.ranks ?? Promise.resolve()).then(async () => {
+        const rows = (await this.note(key)) ?? [],
+          next = rows.filter((r) => r.tag !== v.tag);
+        if (rp > 0)
+          next.push({
+            tag: v.tag,
+            name: publicName(v.name),
+            look: v.look,
+            club: v.club?.tag,
+            rp,
+          });
+        next.sort((a, b) => b.rp - a.rp);
+        await this.keep(key, next.slice(0, 100));
+      });
+    this.ranks = job.catch((e) => console.error("ranked", e.message));
+    await this.ranks;
+  }
+  async ranking(who) {
+    const v = this.profiles.view(who);
+    if (!v) return { error: "Your account is not ready yet." };
+    const rows = (await this.note("ranked:" + v.ranked.season)) ?? [];
+    return {
+      ok: true,
+      rows: rows
+        .slice(0, 50)
+        .map(({ tag, ...r }) => ({ ...r, me: tag === v.tag })),
+      place: rows.findIndex((r) => r.tag === v.tag) + 1,
+    };
   }
   // One copy of each note, so that two changes at once never lose one another.
   note(key) {
@@ -118,6 +154,10 @@ export class Social {
             online: this.here.has(t),
             playing: this.room(t)?.phase === "play",
             // Nobody has to be called who is here already.
+            // Their phone would show an invitation.
+            reach:
+              !this.here.has(t) &&
+              !!(await this.push?.reaches(t).catch(() => 0)),
             here: !!this.room(t) && this.room(t) === this.room(tag),
           }),
         };
@@ -158,6 +198,7 @@ export class Social {
         this.keep("friend:" + to, card),
       ]);
       this.tell(to, "friend", { name: mine.name, now: true });
+      this.nudge(to, me, `${mine.name} said yes`, "You are friends now.");
       return { ok: true, friends: true };
     }
     if (!card.asks.includes(me)) {
@@ -166,8 +207,19 @@ export class Social {
       card.asks.push(me);
       await this.keep("friend:" + to, card);
       this.tell(to, "friend", { name: mine.name });
+      this.nudge(to, me, `${mine.name} wants to be friends`, "Tap to answer.");
     }
     return { ok: true, asked: true };
+  }
+  // News for somebody who is not here.
+  nudge(to, from, title, body) {
+    if (!this.here.has(to))
+      this.push?.tell(to, from, {
+        title,
+        body,
+        url: "/?friends",
+        about: "friends",
+      });
   }
   // No longer friends, or a request that is not welcome.
   async unfriend(who, other) {
@@ -192,13 +244,26 @@ export class Social {
     const mine = await this.refresh(who),
       to = clean(other, 8);
     if (!mine?.friends.includes(to)) return { error: "You are not friends." };
-    if (!this.here.has(to)) return { error: "They are not online any more." };
-    this.tell(to, "invited", { name: mine.name, code: room });
-    return { ok: true };
+    if (this.here.has(to)) {
+      this.tell(to, "invited", { name: mine.name, code: room });
+      return { ok: true };
+    }
+    // Not in the game: perhaps their phone can tell them.
+    const sent = await this.push?.tell(to, this.profiles.view(who).tag, {
+      title: `${mine.name} invites you`,
+      body: "They are waiting in a HEADLONG room. Tap to join.",
+      url: "/?room=" + room,
+      about: "invite",
+    });
+    return sent
+      ? { ok: true, pushed: true }
+      : { error: "They cannot be reached right now." };
   }
 
   // Everything somebody has put here, when they delete their account.
-  async forget({ tag, made = [] }) {
+  async forget({ tag, made = [], club }) {
+    if (club) await this.clubs?.forget(club, tag);
+    if (tag) await this.push?.off(tag);
     const card = await this.card(tag).catch(() => null);
     for (const t of card?.friends ?? []) {
       const c = await this.card(t);
@@ -293,7 +358,7 @@ function ghostOf(raw) {
 // How the game is played, counted by day and never by person: what is started,
 // finished and left, and how fast it runs. Read at /stats with STATS_KEY.
 const EVENTS =
-  /^(visit|enter:\w{1,12}|start:\w{1,16}|finish:\w{1,16}|quit:\w{1,16}|fps:(low|medium|high|ultra):(15|25|40|55|60)|load:(3|6|12|25|99)|share:\w{1,12}|panel:\w{1,12})$/;
+  /^(visit|enter:\w{1,12}|start:\w{1,16}|finish:\w{1,16}|quit:\w{1,16}|fps:(low|medium|high|ultra):(15|25|40|55|60|90|120)|load:(3|6|12|25|99)|share:\w{1,12}|panel:\w{1,12})$/;
 export class Stats {
   constructor(store, now = Date.now) {
     this.store = store;
@@ -386,7 +451,7 @@ export function statsPage(list) {
       })
       .sort((a, b) => b[6] - a[6])
       .map((r) => r.slice(0, 6)),
-    speeds = [15, 25, 40, 55, 60];
+    speeds = [15, 25, 40, 55, 60, 90, 120];
   return `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>HEADLONG stats</title>
 <style>body{font:16px/1.5 system-ui;margin:0 auto;max-width:900px;padding:20px 16px 60px;background:#12262a;color:#eef3f1}h1,h2{line-height:1.2}h2{margin-top:36px}p{color:#b8c8c5}.t{overflow-x:auto}table{border-collapse:collapse;width:100%}td,th{padding:8px 12px;text-align:right;border-bottom:1px solid #2b4348;white-space:nowrap}td:first-child,th:first-child{text-align:left}th{color:#b8c8c5;font-weight:600}</style>
 <h1>HEADLONG, last ${list.length} days</h1><p>Counts only, no names. A round counts as finished when the player is there for its results.</p>
@@ -407,7 +472,16 @@ export function statsPage(list) {
     keys("enter:").map((k) => [k, sum((x) => x === "enter:" + k)]),
   )}
 <h2>Frame rate, by graphics setting</h2>${table(
-    ["Setting", "under 25", "25–40", "40–55", "55–60", "steady 60"],
+    [
+      "Setting",
+      "under 25",
+      "25–40",
+      "40–55",
+      "55–60",
+      "steady 60",
+      "to 90",
+      "to 120",
+    ],
     ["low", "medium", "high", "ultra"].map((q) => [
       q,
       ...speeds.map((f) => sum((k) => k === `fps:${q}:${f}`)),

@@ -53,7 +53,7 @@ export function openMissions(_profile, play, tab = "today") {
       `<h2>Rewards</h2><div class="seg" role="group" aria-label="Rewards">${[
         ["today", "Today"],
         ["season", "Season"],
-        ["league", "League"],
+        ["league", "This week"],
       ]
         .map(([id, t]) => `<button data-tab="${id}">${t}</button>`)
         .join("")}</div><div class="page"></div>`,

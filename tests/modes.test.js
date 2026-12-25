@@ -83,7 +83,10 @@ test("after a match the vote picks the next one; without players it is the lobby
   play(room, () => room.phase === "play", 2 * TICK);
   assert.equal(room.course.id, vote[1].id);
   assert.equal(room.weather, vote[1].weather);
-  assert.equal(room.members.length, vote[1].id === "football" ? 6 : 5);
+  assert.equal(
+    room.members.length,
+    ["football", "kabaddi"].includes(vote[1].id) ? 6 : 5,
+  );
   assert.ok(!events.some(([e]) => e === "tolobby"));
   play(room, () => room.phase === "lobby");
   assert.ok(last("tolobby"));
@@ -121,14 +124,20 @@ test("rematch: the same match again, for one player among bots", () => {
   assert.deepEqual([room.round, room.playlist], [1, playlist]);
   assert.equal(a.score, 0);
   // Football needs three on each side.
-  assert.equal(room.members.length, playlist.includes("football") ? 6 : 5);
+  assert.equal(
+    room.members.length,
+    ["football", "kabaddi"].some((id) => playlist.includes(id)) ? 6 : 5,
+  );
   assert.equal(last("round").course, playlist[0]);
   room.clear();
   room.configure({ mode: "single", map: "random", weather: "storm" });
   room.start();
   const { id } = room.course;
   assert.ok(room.restart());
-  assert.deepEqual([room.course.id, room.weather], [id, "storm"]);
+  assert.deepEqual(
+    [room.course.id, room.weather],
+    [id, room.course.always ?? "storm"],
+  );
   room.join("B", 2, "s2");
   assert.equal(room.restart(), false, "not over somebody else's head");
 });

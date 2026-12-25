@@ -17,6 +17,15 @@ import {
   squirt,
 } from "./tank.js";
 import { layPitch } from "./pitch.js";
+import {
+  PLACE_MATS,
+  dress,
+  extra,
+  placeMaterials,
+  placeMover,
+  placePart,
+  placeProp,
+} from "./places.js";
 import { farmMaterials, farmMover, farmPart, farmProp, strew } from "./farm.js";
 
 const col = new THREE.Color();
@@ -413,6 +422,8 @@ export class CourseMesh {
   async build(course, tier) {
     const mats = (this.mats ||= await materials(tier)),
       r = rng(course.seed + 5);
+    if (extra[course.scene] && !mats[extra[course.scene]])
+      Object.assign(mats, await placeMaterials(tier, course.scene));
     if (course.egg && !mats.straw)
       Object.assign(mats, await farmMaterials(tier));
     // Only what this course has, and the light rocks for light devices.
@@ -479,12 +490,26 @@ export class CourseMesh {
         (p.s
           ? s.map((v) => v.toFixed(1)).join("x")
           : (p.r || 0).toFixed(1) + "h" + (p.h || 0).toFixed(1)) +
-        (p.layer ?? "");
+        (p.layer ?? "") +
+        (p.mat === "cup" || p.mat === "stamper" ? p.tint : "");
       if (p.motion || p.door) {
         mover(p.door ? `door${p.tint}` : key, p, () =>
-          this.moverGeometry(p, s, r, { crate, barrel, tyre, fine: tier.pbr }),
+          PLACE_MATS.has(p.mat) ||
+          (p.mat === "boulder" && course.scene === "snow")
+            ? placeMover(p, s, r, course.scene)
+            : this.moverGeometry(p, s, r, {
+                crate,
+                barrel,
+                tyre,
+                fine: tier.pbr,
+              }),
         );
         if (course.tide) tideStand(p, put, course);
+        continue;
+      }
+      if (course.scene && dress(p, s, m, course.scene, { put, r })) continue;
+      if (PLACE_MATS.has(p.mat)) {
+        placePart(p, s, m, { put, r });
         continue;
       }
       switch (course.tide && p.mat === "rail" ? "handrail" : p.mat) {
@@ -1146,6 +1171,7 @@ export class CourseMesh {
     }
     for (const q of course.props) {
       this.prop(q, put, group, cannon, r, course);
+      placeProp(q, { put });
       if (course.egg) farmProp(q, { put, pile, r });
     }
     if (course.egg) strew(course, { put, matrixOf, r });

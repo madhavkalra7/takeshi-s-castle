@@ -40,7 +40,7 @@ export function podiumSpot(course, water = 0) {
     stands =
       course.id === "crossfire"
         ? [0.785, 2.356, 3.927, 5.498]
-        : course.type === "tug" || course.bomb || course.crown
+        : course.type === "tug" || course.bomb || course.crown || course.catch
           ? [3.14]
           : [0.4, 1.25, 2.1, 3.14, 4.18, 5.03, 5.88];
   const a = stands.reduce((x, y) =>
@@ -614,7 +614,8 @@ export class Podium {
       ready.push(renderer.compileAsync(body, camera, this.scene));
       for (const [o, m] of old) o.material = m;
     }
-    await Promise.all(ready);
+    this.busy = Promise.all(ready);
+    await this.busy;
   }
   // Local stage coordinates to the world.
   at(x, y, z, out = this.v) {
@@ -801,12 +802,16 @@ export class Podium {
     }
     for (const [o, old] of this.swapped)
       if (o.material === this.warm.get(old)) o.material = old;
-    for (const m of this.warm.values()) m.dispose();
+    // Whoever leaves early must not pull materials from under the compiler.
+    const old = [...this.warm.values(), ...(this.group ? this.owned : [])];
+    Promise.resolve(this.busy)
+      .catch(() => {})
+      .then(() => old.forEach((o) => o.dispose()));
+    this.busy = null;
     this.warm.clear();
     this.swapped = [];
     if (!this.group) return;
     this.scene.remove(this.group);
-    for (const o of this.owned) o.dispose();
     this.group = this.page = this.pen = null;
     this.rows = this.owned = [];
   }

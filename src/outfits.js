@@ -64,8 +64,9 @@ function dyeMap(file) {
   return maps.get(file);
 }
 function dye(base, map, hex) {
-  const m = base.clone(),
-    colour = { value: new THREE.Color(hex) };
+  const m = base.clone();
+  m.defines = { ...m.defines, RIM: "" };
+  const colour = { value: new THREE.Color(hex) };
   m.onBeforeCompile = (s) => {
     s.uniforms.dyeMap = map;
     s.uniforms.dye = colour;

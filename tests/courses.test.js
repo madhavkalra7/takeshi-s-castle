@@ -8,7 +8,15 @@ import { newBrain, botInput } from "../server/bots.js";
 const [k, n] = (process.env.COURSE_SHARD || "1/1").split("/").map(Number),
   weather = process.env.COURSE_WEATHER || "clear";
 // Tug of War and football have their own rules and their own tests.
-const OWN = ["tug", "football", "bombtag", "crown", "grinder"];
+const OWN = [
+  "tug",
+  "football",
+  "bombtag",
+  "crown",
+  "grinder",
+  "pakdam",
+  "kabaddi",
+];
 COURSES.filter(
   (c, i) => i % n === k - 1 && !OWN.includes(c.type) && !OWN.includes(c.id),
 ).forEach(({ id }) =>

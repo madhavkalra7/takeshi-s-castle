@@ -25,6 +25,9 @@ export const MEDALS = {
   ropewalk: [15, 18.5, 26],
   tubrun: [16.5, 19, 25],
   lighthouse: [24, 31, 44],
+  fair: [23, 28, 39],
+  snow: [27, 33, 45],
+  desert: [22, 27, 38],
 };
 export const NAMES = ["Gold", "Silver", "Bronze"];
 export const medal = (id, time) =>

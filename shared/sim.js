@@ -209,6 +209,25 @@ function contain(p, { x, z0, z1 }) {
     p.vz = 0;
   }
 }
+// Nobody gets over these walls. In Kabaddi nobody leaves their own half either,
+// but for the raider.
+function confine(p, course) {
+  const [long, wide] = course.court,
+    x = long - 0.4,
+    z = wide - 0.4;
+  let lo = -x,
+    hi = x;
+  if (course.type === "kabaddi" && p.team !== undefined && !p.raid)
+    p.team ? (lo = 0.45) : (hi = -0.45);
+  if (p.x < lo || p.x > hi) {
+    p.x = Math.max(lo, Math.min(hi, p.x));
+    p.vx = 0;
+  }
+  if (Math.abs(p.z) > z) {
+    p.z = Math.sign(p.z) * z;
+    p.vz = 0;
+  }
+}
 export function boundRadius(part) {
   return part.shape === "box"
     ? Math.hypot(...part.s)
@@ -596,7 +615,7 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
   const course = world.course;
   p.ev = 0;
   // Someone holding the tug-of-war rope goes where the rope goes.
-  if (p.out || p.rope) return;
+  if (p.out || p.rope || p.sit) return;
   if (p.down > 0) {
     p.down -= dt;
     if (p.down <= 0) {
@@ -604,7 +623,10 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
       // whoever the rope dragged in.
       const flooded =
         course.tide && course.checkpoints[p.cp].p[1] < world.water(tick) + 0.4;
-      if ((course.arena && !course.crown && !course.boss) || flooded)
+      if (
+        (course.arena && !course.crown && !course.boss && !course.stay) ||
+        flooded
+      )
         p.out = tick;
       else respawn(course, p);
     }
@@ -734,6 +756,7 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
   }
   if (world.gifts.length && !p.done) gather(world, p, tick, dry);
   if (course.tide) contain(p, course.tide);
+  if (course.court) confine(p, course);
   if (course.plates && p.ground && !dry)
     for (const q of course.plates)
       if (
@@ -993,10 +1016,10 @@ const BODY = 0.66;
 export function separate(players) {
   for (let i = 0; i < players.length; i++) {
     const a = players[i];
-    if (a.out || a.down > 0 || a.gone || a.rope) continue;
+    if (a.out || a.down > 0 || a.gone || a.rope || a.sit) continue;
     for (let j = i + 1; j < players.length; j++) {
       const b = players[j];
-      if (b.out || b.down > 0 || b.gone || b.rope) continue;
+      if (b.out || b.down > 0 || b.gone || b.rope || b.sit) continue;
       if (Math.abs(a.y - b.y) > 1.5) continue;
       const dx = b.x - a.x,
         dz = b.z - a.z,

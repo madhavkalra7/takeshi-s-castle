@@ -4,6 +4,7 @@ import { $, $$, closeModal, esc, modal, toast } from "./kit.js";
 import { panel } from "./panel.js";
 import { bust } from "./icons.js";
 import { copy, invite } from "./share.js";
+import { push } from "../push.js";
 import { cleanLook } from "../../shared/catalog.js";
 import { DIVISIONS } from "../../shared/season.js";
 // Friends: who is here, who asks, and this week's table among them.
@@ -16,7 +17,7 @@ export function openFriends() {
       "Friends",
       `<h2>Friends</h2><div class="mytag"></div>
       <form class="add"><label for="ftag">Add a friend</label><div class="row"><input id="ftag" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="THEIR CODE"><button class="go">Ask</button></div></form>
-      <div class="asks"></div><div class="mates" aria-live="polite"><p>Loading…</p></div>`,
+      <div class="bell"></div><div class="asks"></div><div class="mates" aria-live="polite"><p>Loading…</p></div>`,
       () => (open = false),
     ),
     act = async (event, tag, done) => {
@@ -25,6 +26,26 @@ export function openFriends() {
       if (done) toast(typeof done === "function" ? done(r) : done);
       load();
     };
+  // Offered here, where it makes sense, and only while it is off.
+  const bell = () => {
+    const el = $(".bell", box),
+      text = {
+        off: "Get a notification when a friend invites you, even when the game is closed.",
+        install:
+          "To get invitations on an iPhone, add the game to your home screen first (Share, then Add to Home Screen).",
+      }[push.state];
+    if (!el) return;
+    el.innerHTML = text
+      ? `<p>${text}</p>${push.state === "off" ? "<button>Turn on</button>" : ""}`
+      : "";
+    if ($("button", el))
+      $("button", el).onclick = async () => {
+        const error = await push.turnOn();
+        toast(error || "You will hear when a friend invites you.");
+        bell();
+      };
+  };
+  bell();
   async function load() {
     const r = await app.net.request("friends");
     if (!open) return;
@@ -65,7 +86,7 @@ export function openFriends() {
               `<div class="mate${f.me ? " me" : ""}"><em>${i + 1}</em>${bust(cleanLook(f.look))}<span><b>${esc(f.name)}</b><small>${f.me ? "You" : f.playing ? "Playing now" : f.online ? "Online" : "Away"} · ${DIVISIONS[f.tier]}</small></span><strong>${f.score}</strong>${
                 f.me
                   ? ""
-                  : `${f.online ? `<button data-call="${f.tag}" class="go">Invite</button>` : ""}<button data-off="${f.tag}" class="thin" aria-label="Remove ${esc(f.name)}">×</button>`
+                  : `${f.online || f.reach ? `<button data-call="${f.tag}" class="${f.online ? "go" : ""}">${f.online ? "Invite" : "Call"}</button>` : ""}<button data-off="${f.tag}" class="thin" aria-label="Remove ${esc(f.name)}">×</button>`
               }</div>`,
           )
           .join("")}`
@@ -107,7 +128,7 @@ let pals = [],
 const called = new Map(); // tag -> when
 const row = (f) => {
   const sent = Date.now() - (called.get(f.tag) ?? 0) < 20000;
-  return `<div class="mate">${bust(cleanLook(f.look))}<span><b>${esc(f.name)}</b><small>${f.online ? (f.playing ? "Playing now" : "Online") : "Away"}</small></span>${f.online ? `<button data-pal="${f.tag}" class="go" ${sent ? "disabled" : ""}>${sent ? "Sent" : "Invite"}</button>` : ""}</div>`;
+  return `<div class="mate">${bust(cleanLook(f.look))}<span><b>${esc(f.name)}</b><small>${f.online ? (f.playing ? "Playing now" : "Online") : "Away"}</small></span>${f.online || f.reach ? `<button data-pal="${f.tag}" class="${f.online ? "go" : ""}" ${sent ? "disabled" : ""}>${sent ? "Sent" : f.online ? "Invite" : "Call"}</button>` : ""}</div>`;
 };
 function bindPals(box, again) {
   $$("[data-pal]", box).forEach(
@@ -117,7 +138,10 @@ function bindPals(box, again) {
         b.disabled = true;
         const r = await app.net.request("invite", { tag });
         if (r.error) toast(r.error);
-        else called.set(tag, Date.now());
+        else {
+          called.set(tag, Date.now());
+          if (r.pushed) toast("Their phone is ringing.");
+        }
         again();
       }),
   );
@@ -168,7 +192,9 @@ export function openInvite() {
 async function call(tag) {
   if (app.lobby) {
     const r = await app.net.request("invite", { tag });
-    return toast(r.error || "Invited.");
+    return toast(
+      r.error || (r.pushed ? "Their phone is ringing." : "Invited."),
+    );
   }
   wanted = tag;
   closeModal();
@@ -179,7 +205,12 @@ export async function callWaiting() {
   const tag = wanted;
   wanted = null;
   const r = await app.net.request("invite", { tag });
-  toast(r.error || "Invited. Waiting for them here.");
+  toast(
+    r.error ||
+      (r.pushed
+        ? "Their phone is ringing. Waiting for them here."
+        : "Invited. Waiting for them here."),
+  );
 }
 let late = null;
 // An invitation that came in the middle of a match waits until the menu.

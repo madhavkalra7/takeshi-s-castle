@@ -38,10 +38,10 @@ const finish = (room, max = 300 * TICK) => {
 };
 
 test("power-ups lie on solid ground, in races only", () => {
-  for (const { id, type, egg } of COURSES)
+  for (const { id, type, egg, statue } of COURSES)
     for (const seed of [1, 7]) {
       const c = buildCourse(id, seed);
-      assert.equal(c.gifts.length > 0, type === "race" && !egg, id);
+      assert.equal(c.gifts.length > 0, type === "race" && !egg && !statue, id);
       const w = new World(c);
       for (const g of c.gifts) {
         assert.ok(!c.parts[g.id], "its number is its own");

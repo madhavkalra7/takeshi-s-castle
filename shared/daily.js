@@ -9,7 +9,10 @@ const hash = (s) => {
 export function dailyChallenge(date) {
   const day = Math.floor(Date.parse(date + "T00:00:00Z") / 864e5);
   // Walk through the races in an order that is shuffled again every turn.
-  const races = COURSES.filter((c) => c.type === "race"),
+  // A new course joins on a day of its own: a day never changes half way.
+  const races = COURSES.filter(
+      (c) => c.type === "race" && !c.statue && !(date < c.since),
+    ),
     turn = Math.floor(day / races.length),
     shuffled = (n) =>
       races
@@ -20,13 +23,14 @@ export function dailyChallenge(date) {
   // The last course of one turn must not open the next.
   if (order[0] === shuffled(turn - 1).at(-1)) order.push(order.shift());
   const h = hash(date);
+  const id = order[day % races.length];
   return {
     date,
-    course: order[day % races.length],
+    course: id,
     seed: 1 + (h % 1e6),
-    weather: ["clear", "clear", "clear", "night", "rain", "night"][
-      (h >>> 20) % 6
-    ],
+    weather:
+      races.find((c) => c.id === id).always ??
+      ["clear", "clear", "clear", "night", "rain", "night"][(h >>> 20) % 6],
     ends: (day + 1) * 864e5,
   };
 }

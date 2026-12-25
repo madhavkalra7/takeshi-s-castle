@@ -23,6 +23,7 @@ import {
   openBox,
   season,
 } from "../shared/season.js";
+import { change, ranked } from "../shared/ranked.js";
 import { FESTIVE } from "../shared/festival.js";
 import { cleanName, publicName } from "./names.js";
 
@@ -136,6 +137,19 @@ function tidy(raw) {
       moved: [-1, 1].includes(l.moved) ? l.moved : 0,
     };
   if (isDay(b.last)) d.box = { last: b.last, days: whole(b.days, 9999) };
+  const k = Object(r.ranked);
+  if (/^\d{4}-\d\d$/.test(k.season))
+    d.ranked = {
+      season: k.season,
+      rp: whole(k.rp, 99999),
+      best: whole(k.best, 99999),
+      games: whole(k.games),
+      wins: whole(k.wins),
+    };
+  const c = Object(r.club);
+  if (/^[A-HJ-NP-Z2-9]{6}$/.test(c.id) && /^[A-Z0-9]{2,4}$/.test(c.tag))
+    d.club = { id: c.id, tag: c.tag };
+  if (isDay(r.clubPaid)) d.clubPaid = r.clubPaid;
   // Coins from the track or the league that wait to be collected.
   if (whole(r.owed)) d.owed = whole(r.owed, 9999);
   // Their public code for friends, and what they have published.
@@ -151,10 +165,12 @@ function tidy(raw) {
 // The month and the week may have turned since they last played.
 function turn(d, today) {
   const { late: a, ...s } = season(d.season, today),
-    { late: b, ...l } = league(d.league, today);
+    { late: b, ...l } = league(d.league, today),
+    { late: c, ...k } = ranked(d.ranked, today);
   d.season = s;
   d.league = l;
-  if (a + b) d.owed = (d.owed || 0) + a + b;
+  d.ranked = k;
+  if (a + b + c) d.owed = (d.owed || 0) + a + b + c;
 }
 // What a device says it had, for a server that has forgotten.
 function claimed(copy, today, durable) {
@@ -172,6 +188,12 @@ function claimed(copy, today, durable) {
     // A public code belongs to whoever the server knows by it.
     tag: null,
     made: null,
+    club: null,
+    ranked: d.ranked && {
+      ...d.ranked,
+      rp: Math.min(900, d.ranked.rp),
+      best: Math.min(900, d.ranked.best),
+    },
     owed: 0,
     league: d.league && {
       ...d.league,
@@ -408,7 +430,32 @@ export class Profiles {
   }
   badge(who) {
     const d = this.get(who)?.data;
-    return d ? { level: levelOf(d.xp), look: { ...d.look } } : null;
+    return d
+      ? {
+          level: levelOf(d.xp),
+          look: { ...d.look },
+          ...(d.club && { club: d.club.tag }),
+        }
+      : null;
+  }
+  rating(who) {
+    const d = this.get(who)?.data;
+    return d ? ranked(d.ranked, this.today).rp : 0;
+  }
+  // A ranked match is over. -> {was, now, delta}
+  rate(who, { place, field }) {
+    const p = this.get(who);
+    if (!p) return null;
+    turn(p.data, this.today);
+    const r = p.data.ranked,
+      was = r.rp,
+      delta = change(was, place, field);
+    r.rp += delta;
+    r.best = Math.max(r.best, r.rp);
+    r.games++;
+    r.wins += place === 1;
+    this.touch(p);
+    return { was, now: r.rp, delta, season: r.season };
   }
   rename(who, name, avatar) {
     const p = this.get(who);

@@ -5,6 +5,7 @@ import { account } from "../account.js";
 import { $, $$, clock, esc, nth } from "./kit.js";
 import { ICON, WEATHER, course, picture } from "./labels.js";
 import { showGain } from "./rewards.js";
+import { showRating } from "./ranked.js";
 import { AVATARS } from "../people.js";
 import { TEAMS } from "../../shared/catalog.js";
 // The panel beside the podium (or the course) once a round is over.
@@ -41,11 +42,13 @@ function headline(r) {
   }
   const show =
     r.rounds > 1 && r.final
-      ? r.mode === "lastlight"
-        ? " Last Light"
-        : r.keep
-          ? " the knockout"
-          : " the show"
+      ? r.mode === "ranked"
+        ? " the match"
+        : r.mode === "lastlight"
+          ? " Last Light"
+          : r.keep
+            ? " the knockout"
+            : " the show"
       : "";
   if (r.teams || r.side !== null) {
     const best = r.teams
@@ -74,14 +77,33 @@ function result(r, m) {
       [...some(m.goals, "goal"), ...some(m.saves, "save")].join(", ") || "–"
     );
   }
+  if (r.type === "kabaddi") {
+    const some = (n, word) => (n ? [`${n} ${word}${n > 1 ? "s" : ""}`] : []);
+    return (
+      [...some(m.touches, "point"), ...some(m.tackles, "tackle")].join(", ") ||
+      "–"
+    );
+  }
+  if (r.catch) {
+    const n = m.catches ? `, caught ${m.catches}` : "";
+    return m.caught === null
+      ? "never caught"
+      : m.caught === 0
+        ? `first catcher${n}`
+        : `free for ${m.caught.toFixed(0)} s${n}`;
+  }
   if (m.done) return clock(m.time);
   if (r.type === "race") return "did not finish";
   if (m.out)
     return `${r.type === "climb" ? "caught at" : "out at"} ${clock(m.time)}`;
   return r.type === "climb" ? "still climbing" : "survived";
 }
+const clubOf = (m) => {
+  const c = member(m.id)?.club;
+  return c ? `<i class="ctag">${esc(c)}</i>` : "";
+};
 const row = (r, m) =>
-  `<tr class="${m.id === app.net.id ? "me" : ""}${r.keep && !m.through ? " gone" : ""}"><td${m.team != null ? ` style="box-shadow:inset 5px 0 ${TEAMS[m.team].css}"` : ""}>${m.guard ? "·" : placeOf(r, m)}</td><td><img src="${file(`thumbs/${AVATARS[m.avatar]}.webp`)}" alt=""></td><td>${esc(m.name)}${m.bot || m.id === app.net.id ? "" : `<button class="befriend" data-friend="${m.id}" aria-label="Add ${esc(m.name)} as a friend">+</button>`}</td><td>${result(r, m)}</td>${r.keep ? `<td>${m.through ? (r.keep > 1 ? "In" : "1st") : "Out"}</td>` : `<td>+${m.gained}</td>`}${r.rounds > 1 && !r.keep ? `<td><b>${m.score}</b></td>` : ""}</tr>`;
+  `<tr class="${m.id === app.net.id ? "me" : ""}${r.keep && !m.through ? " gone" : ""}"><td${m.team != null ? ` style="box-shadow:inset 5px 0 ${TEAMS[m.team].css}"` : ""}>${m.guard ? "·" : placeOf(r, m)}</td><td><img src="${file(`thumbs/${AVATARS[m.avatar]}.webp`)}" alt=""></td><td>${clubOf(m)}${esc(m.name)}${m.bot || m.id === app.net.id ? "" : `<button class="befriend" data-friend="${m.id}" aria-label="Add ${esc(m.name)} as a friend">+</button>`}</td><td>${result(r, m)}</td>${r.keep ? `<td>${m.through ? (r.keep > 1 ? "In" : "1st") : "Out"}</td>` : `<td>+${m.gained}</td>`}${r.rounds > 1 && !r.keep ? `<td><b>${m.score}</b></td>` : ""}</tr>`;
 
 let gain = null,
   filed = null;
@@ -112,9 +134,9 @@ export function showResults(r, actions) {
     r,
   )
     .map((m) => row(r, m))
-    .join("")}</table></div><div id="gain"></div>
-  ${r.final ? `<div class="votes" role="group" aria-label="Vote for the next match">${r.vote.map(ballot).join("")}</div>` : ""}
-  <footer><span>${r.final ? "Vote! Next match in" : "Next round in"} <b id="wait"></b></span>${
+    .join("")}</table></div><div id="rating"></div><div id="gain"></div>
+  ${r.final && !r.ranked ? `<div class="votes" role="group" aria-label="Vote for the next match">${r.vote.map(ballot).join("")}</div>` : ""}
+  <footer><span>${r.ranked && r.final ? "Next match in" : r.final ? "Vote! Next match in" : "Next round in"} <b id="wait"></b></span>${
     r.final
       ? `<button id="clip" hidden>${ICON.film}Clip</button><button id="share" aria-label="Share">${ICON.share}</button>${isHost() ? '<button id="tolobby">Lobby</button>' : ""}`
       : `<button id="clip" hidden>${ICON.film}Clip</button><button class="go" data-vote="0">Ready<i></i></button>`
@@ -145,6 +167,7 @@ export function showResults(r, actions) {
     $("tr.me", ui)?.scrollIntoView({ block: "nearest" }),
   ).observe($(".rows", ui));
   owed();
+  if (r.final) showRating();
 }
 const ballot = (v, i) =>
   `<button data-vote="${i}">${picture(v.id)}<b>${v.again ? "Again" : course(v.id).name}</b><small>${v.weather && v.weather !== "clear" ? WEATHER[v.weather] : ""}</small><i></i></button>`;
