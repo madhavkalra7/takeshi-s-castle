@@ -3,7 +3,8 @@
 //
 //   ELEVENLABS_API_KEY=... node tools/voice.mjs
 //
-// VOICE_ID chooses a voice. Without it a popular Hindi voice is taken from the
+// VOICE_ID chooses a voice. Without it the newest one made with Voice Design in
+// the account is used; if there is none, a popular Hindi voice is taken from the
 // library, or designed when the account may not use the library, or is one of the
 // standard ones.
 import { spawnSync } from "node:child_process";
@@ -144,10 +145,13 @@ async function choose() {
     if (!free) throw new Refused("The chosen voice cannot be used, see above.");
     console.log("The library needs a paid plan: finding another voice.");
   }
-  // The one from last time.
+  // One made for this account: on the website with Voice Design, or here last time.
   const { voices = [] } = await call("/v1/voices"),
-    old = voices.find((v) => v.name?.startsWith(NAME));
-  if (old && (await works(old.voice_id, old.name))) return old.voice_id;
+    own = voices
+      .filter((v) => v.category === "generated" || v.name?.startsWith(NAME))
+      .sort((a, b) => (b.created_at_unix || 0) - (a.created_at_unix || 0));
+  for (const v of own.slice(0, 3))
+    if (await works(v.voice_id, v.name)) return v.voice_id;
   // The voices every account has, which speak Hindi too.
   const standard = async () => {
     const lively = (v) =>
