@@ -18,6 +18,10 @@ From [ambientCG](https://ambientcg.com): Grass005 (the football pitch).
 
 Trees and spectators are sprites rendered from Poly Haven and Rocketbox models.
 
+## Commentator
+
+Spoken by Kokoro-82M (voice `hf_alpha`), an open text-to-speech model by hexgrad, Apache License 2.0. The lines are our own; `tools/voice.py` records them.
+
 ## Music
 
 Written for this game: the score is `tools/music.py`. It is played by the instruments of FluidR3 GM, Copyright (c) 2000-2002, 2008 Frank Wen, released under the MIT licence.

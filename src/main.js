@@ -35,6 +35,7 @@ import { createRenderer, applyShadows } from "./renderer.js";
 import { SOLO, app, member } from "./app.js";
 import { tuneFor } from "./tunes.js";
 import { Clip, canFilm } from "./clip.js";
+import { commentary } from "./commentary.js";
 import { count as note, upTo } from "./count.js";
 import { register } from "../shared/courses.js";
 import { festivalOn } from "../shared/festival.js";
@@ -324,6 +325,7 @@ const stageWorld = {
 
 function tidyUp() {
   app.clip = null;
+  commentary.clear();
   app.results = null;
   app.act = null;
   if (replay) cut();
@@ -377,8 +379,10 @@ async function startRound(info) {
   const course = net.begin(info);
   if (info.mode === "trial") trial.begin(course.id, app.rival);
   note("start:" + kindOf(info));
+  commentary.clear();
   // Before the first snapshot, which may well arrive while assets load.
   recorder.reset(course, net.world, { boost: favourites() });
+  if (!SOLO.includes(info.mode)) setTimeout(() => commentary.prepare(), 2500);
   try {
     await Promise.all([
       !same && insist(course, token),
@@ -547,6 +551,14 @@ function celebrate(r) {
     board: () => openDaily(app.panel),
   });
   offerClip();
+  boastOf(r);
+}
+// What the commentator makes of the result.
+function boastOf(r) {
+  const [a, b] = r.table;
+  if (r.boss) return r.boss.won && commentary.say("boss_won");
+  if (!alone() && a?.done && b?.done && b.time - a.time < 0.3)
+    commentary.say("photo");
 }
 async function share(r) {
   if (r.mode === "daily")
@@ -820,6 +832,10 @@ S.on("finish", (d) => {
     .get(d.id)
     ?.play(d.place < 4 ? member(d.id)?.look?.dance || "cheer" : "clap", true);
   uHype.value = 1.4;
+  if (!alone()) {
+    if (mine) commentary.say(d.place === 1 ? "first_me" : "done_me");
+    else if (d.place === 1) commentary.say("first");
+  }
   if (festival?.fireworks && (d.place < 4 || mine))
     for (const k of [0, 1, 2])
       setTimeout(
@@ -879,6 +895,9 @@ S.on("out", (d) => {
       `${d.left} still in`,
     );
   audio.play("crowd_ooh", 0.5);
+  if (d.id === net.id) commentary.say("out_me");
+  else if (d.left === 2) commentary.say("two");
+  else commentary.say("out");
 });
 S.on("bomb", ({ lit, pass, boom }) => {
   if (!net.world || app.results) return;
@@ -905,7 +924,8 @@ S.on("bomb", ({ lit, pass, boom }) => {
       Math.min(1, 9 / (4 + camera.position.distanceTo(v.set(p.x, p.y, p.z)))),
     );
   }
-  if (boom.length) (input.rumble(0.7, 300), (uHype.value = 1.4));
+  if (boom.length)
+    (input.rumble(0.7, 300), (uHype.value = 1.4), commentary.say("boom"));
 });
 S.on("crown", ({ from, to }) => {
   if (app.results || !net.world) return;
@@ -917,6 +937,7 @@ S.on("crown", ({ from, to }) => {
     banner("LOST IT", to ? `${member(to)?.name} has the crown` : "", 1200);
     audio.play("crowd_ooh", 0.4);
   } else if (to) audio.play("bell", 0.25, 1.5);
+  if (to) commentary.say("crown");
   const p = to && (to === net.id ? net.me : net.ghosts.get(to)?.p);
   if (p) fx.burst({ x: p.x, y: p.y + 2, z: p.z }, 24, 0xffd24a, 5);
 });
@@ -937,9 +958,11 @@ S.on("boss", ({ id, hp, max }) => {
   }
   if (hp === 0)
     (banner("SMASHED!", "Well done, all of you"), audio.play("fanfare", 0.6));
+  else if (hp === Math.round(max / 2)) commentary.say("boss");
 });
 S.on("knock", ({ from }) => {
   if (app.results) return;
+  commentary.say("knock");
   say(`${nameOf(from)} sent somebody swimming`);
 });
 S.on("shove", (d) => {
@@ -1239,6 +1262,7 @@ function parcels(dt, tick) {
     const mate = [...net.ghosts.values()][0]?.p;
     if (plates.update(dt, bodies, net.world, tick)) {
       audio.play("level", 0.35, 1.4);
+      commentary.say("gate");
     }
     if ($("#sub") && !app.results)
       label($("#sub"), net.tick < 0 ? "" : advice(net.course, net.me, mate));
@@ -1344,7 +1368,8 @@ function myEvents(ev, me, p) {
     (audio.any(["splash1", "splash2"], 1),
       audio.play("crowd_ooh", 0.35),
       input.rumble(0.5, 200),
-      fx.splash(p.x, p.z, sea));
+      fx.splash(p.x, p.z, sea),
+      commentary.fell(net.id));
   if (ev & EV.EGG)
     (audio.play("crowd_ooh", 0.5),
       banner(
@@ -1505,6 +1530,7 @@ function playFrame(dt) {
     if (!g.p.rope) drawPerson(per, g.p, p, dt, id, net.tick);
     else if (per) placeTag(per, id, per.root.position, !app.results);
     if (g.events && per) strike(g.events, per.root.position);
+    if (g.events & 8 && !app.results) commentary.fell(id);
     g.events = 0;
     if (!g.p.out && !g.p.done) watch.push([id, p]);
   }
@@ -1522,6 +1548,7 @@ function playFrame(dt) {
   // The last twenty seconds.
   const rest = (net.endAt - net.serverTick) / TICK;
   audio.hurry(!alone() && !pulling() && net.tick > 0 && rest < 20 && rest > 0);
+  remarks(dt, rest, me);
   if (pitch) return kickabout(dt, tick, pitch);
   if (net.serverTick < -3 * TICK && !app.results) return flyover();
   if (pulling()) {
@@ -1741,6 +1768,22 @@ function rocket(y, z) {
   fx.firework(p.x, p.y, p.z, 1 + Math.random() * 0.5);
   audio.play("cannon", 0.16, 1.5);
 }
+// Who leads, and when time runs out: for the commentator.
+function remarks(dt, rest, me) {
+  if (alone() || app.results || net.tick < 0) return;
+  if (rest < 20 && rest > 18 && !me?.done) commentary.say("hurry");
+  if (net.course.type !== "race" || net.tick < 4 * TICK) return;
+  if (net.course.duo) return;
+  let best = me && !me.done && !me.guard ? net.id : null,
+    z = best ? me.z : 1e9;
+  for (const [id, g] of net.ghosts) {
+    if (g.guard) continue;
+    if (g.p.done) return;
+    if (g.p.z < z) ((z = g.p.z), (best = id));
+  }
+  if (me?.done) return;
+  if (best) commentary.leader(best, dt);
+}
 // The countdown: n seconds to go, 0 is the start.
 function count(n, was) {
   if (n > 0) return (banner(n, "", 900), audio.play("bell", 0.7, 1));
@@ -1757,6 +1800,7 @@ function count(n, was) {
   } else banner(pulling() ? "PULL!" : "GO!", "", 900);
   audio.play(kicking() ? "whistle" : "gong", kicking() ? 0.5 : 0.8);
   audio.play("applause", 0.35);
+  commentary.say("go");
   uHype.value = 1.3;
 }
 let last = performance.now(),

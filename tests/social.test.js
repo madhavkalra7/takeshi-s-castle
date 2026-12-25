@@ -1,6 +1,8 @@
 // Friends, races to beat, courses people build, and what brings them back.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { FileStore } from "../server/store.js";
 import { Profiles } from "../server/profiles.js";
 import { Social, Stats, sameKey, statsPage } from "../server/social.js";
@@ -18,6 +20,7 @@ import {
   season,
   weekOf,
 } from "../shared/season.js";
+import { LINES } from "../src/lines.js";
 import { startServer, client } from "./helpers.js";
 
 const key = (n) => "ABCDEFGHJKLMNPQ" + "23456789"[n],
@@ -258,6 +261,20 @@ test("festivals come and go", () => {
   assert.equal(festivalOn("2027-07-01"), null);
   assert.ok(register(festivalOn("2027-01-01").plan));
 });
+test("every line of the commentator has its recording", () => {
+  const voice = fileURLToPath(
+      new URL("../public/game/audio/voice/", import.meta.url),
+    ),
+    files = new Set(readdirSync(voice));
+  for (const [id, list] of Object.entries(LINES))
+    list.forEach(([shown, spoken], i) => {
+      assert.ok(shown.length < 60, shown);
+      assert.match(spoken, /[\u0900-\u097f]/, id);
+      assert.ok(files.delete(`${id}${i + 1}.mp3`), id + (i + 1));
+    });
+  assert.deepEqual([...files], [], "no recording without a line");
+});
+
 test("over the wire: a course is published, opened and raced", async () => {
   const s = await startServer(3431);
   try {
