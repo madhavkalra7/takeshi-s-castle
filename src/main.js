@@ -637,7 +637,14 @@ S.on("connect", async () => {
   const s = session(),
     asked = new URLSearchParams(location.search).get("room");
   if (s && (app.lobby || !asked || asked.toUpperCase() === s.code)) {
-    const r = await net.request("enter", { mode: "resume", ...s });
+    let r;
+    // No answer is not a no: a slow phone or a weak signal keeps its seat.
+    for (let n = 0; n < 5; n++) {
+      r = await net.request("enter", { mode: "resume", ...s });
+      if (!r.late) break;
+      // Connected anew, or gone through another door in the meantime.
+      if (!S.connected || session()?.token !== s.token) return;
+    }
     if (!r.error) return accept(r);
     session(null);
     if (app.lobby)

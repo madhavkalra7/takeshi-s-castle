@@ -108,6 +108,25 @@ try {
   await alone.reload();
   await on(alone, "lobby");
   assert.equal(await alone.textContent("#copy"), mine);
+  // An answer that comes too late does not cost anybody their seat.
+  await alone.evaluate(() => {
+    const { net } = __hl,
+      ask = net.request.bind(net);
+    let late = 2;
+    window.__resumed = 0;
+    net.request = async (event, data, ...rest) => {
+      if (data?.mode !== "resume") return ask(event, data, ...rest);
+      if (late-- > 0) return { error: "late", late: true };
+      const r = await ask(event, data, ...rest);
+      window.__resumed = r.error ? -1 : 1;
+      return r;
+    };
+    net.socket.disconnect().connect();
+  });
+  await alone.waitForFunction(() => window.__resumed);
+  assert.equal(await alone.evaluate(() => window.__resumed), 1);
+  await on(alone, "lobby");
+  assert.equal(await alone.textContent("#copy"), mine);
   await alone.context().close();
 
   const phone = await open("Phone", {

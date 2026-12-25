@@ -58,7 +58,7 @@ export class Net {
         .emit(event, data, (err, r) =>
           res(
             err
-              ? { error: "The server did not respond. Try again." }
+              ? { error: "The server did not respond. Try again.", late: true }
               : r || { error: "Unexpected response." },
           ),
         ),
