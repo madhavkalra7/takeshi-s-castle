@@ -30,6 +30,7 @@ import { NAMES, Trial, medal } from "./trial.js";
 import { pwa } from "./pwa.js";
 import { createRenderer, applyShadows } from "./renderer.js";
 import { SOLO, app, member } from "./app.js";
+import { tuneFor } from "./tunes.js";
 import { account } from "./account.js";
 import { $, clock, closeModal, esc, nth, store, toast } from "./ui/kit.js";
 import { banner, hud, placeBanner, say, updateHud } from "./ui/hud.js";
@@ -378,8 +379,8 @@ async function startRound(info) {
   input.jump = input.dive = false;
   watching = watchNext = 0;
   app.screen = "play";
-  // Every course has a tune of its own.
-  audio.music(course.id);
+  // Every course has a tune of its own, and takes turns with the funky ones.
+  audio.music(tuneFor(course.id));
   audio.dunk(0);
   audio.crowd(0.55);
   if (first && !same) audio.play("horn", 0.5);
@@ -469,7 +470,7 @@ function celebrate(r) {
     });
     audio.play("fanfare", 0.55);
     audio.duck(2.5, 0.2);
-    audio.music("podium");
+    audio.music(tuneFor("podium"));
   } else net.socket.emit("seen");
   showResults(r, {
     share: () => share(r),
@@ -506,9 +507,11 @@ async function toMenu(kind) {
   tidyUp();
   giveEggs(false);
   app.round = null;
-  audio.music("menu");
+  audio.music(tuneFor("menu"));
   audio.dunk(0);
-  audio.crowd(0.18);
+  // The stands are empty here.
+  audio.crowd(0);
+  audio.hush();
   app.screen = kind;
   if (kind === "home") home();
   else lobbyUI();

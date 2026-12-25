@@ -4,6 +4,8 @@ import { LOOPS } from "./music.js";
 import { file } from "./files.js";
 // The crowd is a backdrop. It must never cover the music.
 const CROWD = 0.42,
+  // The recording is 39 seconds of clapping; this much of it is enough.
+  CLAPPING = 6,
   // More voices than this at once are only noise.
   VOICES = 22;
 const SFX = [
@@ -56,6 +58,7 @@ export class Audio {
   constructor() {
     this.vol = { music: num("hl-music", 0.45), sfx: num("hl-sfx", 0.8) };
     this.buffers = {};
+    this.live = new Set();
     this.listener = { x: 0, y: 0, z: 0, yaw: 0 };
     const go = () => this.unlock();
     for (const e of ["pointerdown", "keydown", "touchend"])
@@ -247,13 +250,31 @@ export class Audio {
       g = this.ctx.createGain(),
       p = this.ctx.createStereoPanner();
     this.voices++;
-    s.onended = () => this.voices--;
+    const one = { n, s, g };
+    this.live.add(one);
+    s.onended = () => (this.voices--, this.live.delete(one));
     s.buffer = b;
     s.playbackRate.value = rate * (0.95 + Math.random() * 0.1);
     g.gain.value = gain;
+    if (n === "applause") {
+      // One audience: new clapping takes over from the old.
+      for (const o of this.live) if (o !== one && o.n === n) this.fade(o, 0.3);
+      g.gain.setTargetAtTime(0, this.ctx.currentTime + CLAPPING - 1.5, 0.5);
+    }
     p.pan.value = pan;
     s.connect(g).connect(p).connect(this.bus.sfx);
     s.start(this.ctx.currentTime + delay);
+    if (n === "applause") s.stop(this.ctx.currentTime + delay + CLAPPING + 1);
+  }
+  fade({ s, g }, seconds) {
+    const t = this.ctx.currentTime;
+    g.gain.cancelScheduledValues(t);
+    g.gain.setTargetAtTime(0, t, seconds / 3);
+    s.stop(t + seconds * 2);
+  }
+  // Leaving a match: whatever still rings belongs to it.
+  hush() {
+    for (const o of this.live) this.fade(o, 0.4);
   }
   any(list, ...a) {
     this.play(list[Math.floor(Math.random() * list.length)], ...a);

@@ -238,6 +238,15 @@ try {
 
   const three = await open("Cy");
   await on(three, "home");
+  // Who made it, one click from the home screen.
+  await three.click("#about");
+  assert.match(await three.textContent("#modal"), /Developed by Madhav Kalra/);
+  assert.deepEqual(
+    await three.$$eval(".links a", (l) => l.map((a) => new URL(a.href).host)),
+    ["www.linkedin.com", "www.instagram.com", "github.com", "madhavkalra.dev"],
+  );
+  await three.keyboard.press("Escape");
+  await three.waitForFunction(() => !document.querySelector(".links"));
   await three.click("#solo");
   await three.click("[data-map=tug]");
   await on(three, "play");
@@ -282,6 +291,22 @@ try {
     () => !__hl.net.me.ball && __hl.foot.track?.owner !== __hl.net.me.slot,
   );
   assert.equal(await seven.locator("#pitch .score i").count(), 2);
+  // The clapping of a match does not follow anyone to the menu.
+  await seven.waitForFunction(() => __hl.app.audio.buffers.applause);
+  const claps = () =>
+    seven.evaluate(
+      () => [...__hl.app.audio.live].filter((o) => o.n === "applause").length,
+    );
+  await seven.evaluate(() => __hl.app.audio.play("applause", 0.8));
+  assert.ok((await claps()) > 0);
+  await seven.evaluate(() => __hl.app.leave());
+  await on(seven, "home");
+  await seven.waitForFunction(
+    () => ![...__hl.app.audio.live].some((o) => o.n === "applause"),
+    null,
+    { timeout: 5000 },
+  );
+  assert.equal(await seven.evaluate(() => __hl.app.audio.level), 0);
   assert.deepEqual(problems, []);
   console.log("features test passed");
 } finally {

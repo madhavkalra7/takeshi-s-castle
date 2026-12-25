@@ -1083,7 +1083,7 @@ body:has(#modal.for-dock) #ui {
   gap: 8px;
 }
 /* Little room at the top: the mark alone, or only inside the account panel. */
-@media (max-width: 420px) {
+@media (max-width: 500px) {
   #signin span {
     display: none;
   }
@@ -1485,5 +1485,49 @@ body:has(#modal.for-dock) #ui {
   .account .code button {
     padding-left: 9px;
     padding-right: 9px;
+  }
+}
+/* Who made it. */
+.maker {
+  margin: 18px 0 10px;
+  font-size: 18px;
+}
+.links {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 8px;
+}
+.links a {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 56px;
+  padding: 8px 14px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  color: inherit;
+  text-decoration: none;
+}
+.links a:hover,
+.links a:focus-visible {
+  background: rgba(255, 255, 255, 0.18);
+}
+.links span {
+  font-size: 14px;
+  opacity: 0.8;
+}
+/* Room for one more button at the top. */
+@media (max-width: 700px) {
+  #help span {
+    display: none;
+  }
+  #help::after {
+    content: "Help";
+  }
+}
+/* Settings has these as well. */
+@media (max-width: 600px) {
+  .home nav .phone {
+    display: none;
   }
 }

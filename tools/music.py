@@ -46,19 +46,35 @@ DRUMS = {
  "epic": {KICK: "X-----x-X---x---", SNARE: "----X-------X-..", LOWT: "X-----x-X-------", HAT: "x-x-x-x-x-x-x-x-"},
  "easy": {KICK: "x-------x-----x-", RIM: "----x-------x---", SHAKER: "x-x-x-x-x-x-x-x-"},
  "none": {},
+ # The grooves: sixteen steps with ghost notes, some two bars long.
+ "funk": {KICK: "X--x------x--x--X-x-------xx--x-", SNARE: "----X--.-.--X--.----X--.-.--X-..", HAT: "x.x.x.x.x.x.x.--x.x.x.x.x.x.x.x-", OPEN: "--------------x-----------------", TAMB: "----x-------x---"},
+ "boogie": {KICK: "X---X---X---X---", CLAP: "----X-------X---", SNARE: "----x--.----x-..", OPEN: "--x---x---x---x-", HAT: "x..-x..-x..-x..-", CONGA: "--.x--x---.x-xx-"},
+ "slow": {KICK: "X-----x---x-----X--x------x-----", CLAP: "--------X---------------X------.", RIM: "---x--------------x-------------", HAT: "x-x-x-x-x-x-x...x-x-x...x-x-x-x-", SHAKER: ".-..x-...-..x-.."},
+ "bossa": {KICK: "x--xx--xx--xx--x", RIM: "x--x--x---x--x----x--x---x--x---", SHAKER: "x.x.x.x.x.x.x.x.", TRI: "------------.---"},
+ "dembow": {KICK: "X---X---X---X---", SNARE: "---x--x----x--x-", RIM: "---X--x----X--x-", HAT: "x-x-x-x-x-x-x-x-", LOWC: "------.-----x-.-", SHAKER: "x..xx..xx..xx..x"},
+ "house": {KICK: "X---X---X---X---", CLAP: "----X-------X--.", OPEN: "--x---x---x---x-", SHAKER: "x.x.x.x.x.x.x.x.", RIM: "---.--.----.--.-", CONGA: "-------x--x----."},
+ "chacha": {KICK: "x-----x-x-----x-", COW: "x---x---x---x-x-", CONGA: "--x-X-x---x-X-xx", LOWC: "------------x-x-", CLAVES: "x--x--x-----x---", SHAKER: "x.x.x.x.x.x.x.x.", RIM: "----x-------x---"},
+ "soul": {KICK: "X------x--x-----X--x---x--x-----", SNARE: "----X--.----X---", HAT: "x-xxx-x-x-x.x-x-", SHAKER: ".-x-.-x-.-x-.-x-"},
+ "brush": {RIDE: "x---x--xx---x--x", KICK: ".-------.-------", SNARE: "----.-------.--.", RIM: "------------.---"},
 }
 # Accompaniment and bass: x plays the chord, digits its notes from the bottom.
 COMP = {"off": "--x---x---x---x-", "eighth": "x-x-x-x-x-x-x-x-", "arp": "0-1-2-3-2-1-0-1-", "roll": "0-2-3-1-2-3-0-3-",
         "skank": "----x-------x-x-", "funk": "x--x--x---x--x--", "hold": "h---------------", "half": "h-------h-------",
         "jig": "--x-x---x-x-", "tresillo": "x-----x-----x---", "ostinato": "0-2-1-2-0-2-1-2-", "stab": "x-----x-------x-",
+        "clav": "x-.x--x-.x-.x--.", "chank": "--x.--x.--x.--xx", "rhodes": "l-----x---l-----", "bed": "l-------------x-", "nylon": "x--x--x-x---x-x-",
+        "house": "x--x--x---x--x--", "montuno": "0-x1-x-x2-x-1-x-", "brass": "------------x-x-", "lazy": "--l-----x--l----",
         "samba": "x--x--x-x--x-x--", "jig2": "x--x-xx-x--x-xx-", "wide": "0---2---3---2---"}
 BASS = {"two": "R-------5-------", "root8": "R-R-R-R-R-R-R-R-", "gallop": "R--RR---R--RR---", "calypso": "R-----5-8-----5-",
         "jig": "R-----5-----", "funk": "R--R--8---5-7-8-", "disco": "R-8-R-8-R-8-R-8-", "walk": "R---3---5---6---",
         "tango": "R-----5-8---5---", "long": "R---------------", "march": "R---5---R---5---", "samba": "R-----5-5-----R-",
+        "slap": "R--8--gR-7-8--57R-g8--R--5-4-5-7", "octave": "R-8-g-8-R-8-g-75", "sub": "R-------R--5----R------7--5---4-", "bossa": "R-----5-5-----5-",
+        "dembow": "R-----R-R--5--8-", "deep": "--R--R-g--R--5-7", "tumbao": "R-----5-----8---", "soul": "R------8--5--7--R--g---5--4-3---", "pfunk": "R-gR----7-8--g5-R-gR--8-7-5-4-3-",
         "epic": "R--R--R-R--R--5-", "surf": "R---R-5-8---5---"}
 
-def T(key, mode, bpm, A, a, B, b, lead, second, comp, bass, drums, harmony=None, pad=None, swing=0, unit=8, warm=9000, oct=0, room=.35):
+def T(key, mode, bpm, A, a, B, b, lead, second, comp, bass, drums, harmony=None, pad=None, swing=0, unit=8, warm=9000, oct=0, room=.35, fine=False, shuffle=0, kit=0, pump=0, low=104):
     return locals()
+def G(*a, **k):
+    return T(*a, **{"fine": True, "warm": 12500, **k})
 P = dict  # instruments by General MIDI number
 SONGS = {
  "splinter": T(62, "major", 126, "I I IV V I I IV V/I", "1 3 5 3 1' 5 3:2|1 3 5 3 2:2 5,:2|4 6 1' 6 4 6 5 4|5 4 3 2 7,:2 5,:2|5 2 4 7, 1:2 r:2",
@@ -121,21 +137,52 @@ SONGS = {
    "bVI bVII i i bVI bVII V V/i", "3':3 1' 6:4|2':3 7 4:4|1':2 7 5 3:4|5:4 1':4|#7:2 2':2 1':4", 56, 60, [(48, "ostinato", 58), (46, "arp", 46)], (43, "epic"), "epic", 57, 48, oct=0, room=.55),
  "podium": T(55, "major", 116, "I IV I V I IV I V/I", "5, 1 3 5 3 5 1':2|6 4 6 1' 6:4|5 3 5 1' 5 3 1:2|2 3 4 2 5:4|7, 2 4 2 1:4",
    "IV I V I IV I V I", "1':3 6 4:4|5:3 3 1:4|7:3 5 4 2 7,:2|3 4 5 3 1:4|5 4 3 2 1:4", 56, 71, [(0, "off", 60), (24, "off", 46)], (58, "two"), "polka", 57, None, swing=.2),
+ # Funky ones and slow ones, written in sixteenths.
+ "funk": G(64, "dorian", 106, "i7 i7 IV9 i7 i7 i7 IV9 V7/i7", "5:2 r 5 7 r 5 4 r 3 4 3 1:2 r:2|r:4 1 3 r 4 r 3 1 7, 1:2 r:2|6:2 r 6 1' r 6 5 r 4 6 4 2:2 r:2|r:2 5 7 r 5 4 3 4:2 3 1 r:4|5 r 4 r 2 4 2 7, 1:4 r:4",
+   "bIIImaj7 IV9 i7 i7 bIIImaj7 IV9 bVII i7", "7:3 5:3 3:2 5:4 r:4|1':3 6:3 4:2 6:4 r:4|7 r 7 1' r 7 5 r 4 5 4 3 1:4|r:2 1 3 4 r 5 r 7:3 5:3 r:2|7, r 7, 1 r 3 r 1 r:4 5:2 1':2",
+   65, 61, [(7, "clav", 62), (28, "chank", 56)], (36, "slap"), "funk", 57, None, shuffle=.12),
+ "boogie": G(57, "minor", 116, "i7 iv7 bVII9 bIIImaj7 i7 iv7 bVII9 V7/i7", "5:2 5 r 3 r 5:2 r:2 7 5 3:2 r:2|4:2 4 r 1 r 4:2 r:2 6 4 1:2 r:2|4:3 2:3 7,:2 2:2 4:2 7:4|5:6 3:2 r:2 3 4 5:2 r:2|#7,:2 2:2 5:2 4:2 1:4 r:4",
+   "bVImaj7 bVII i7 i7 bVImaj7 bVII i7 V7/i7", "3':3 1':3 7:2 5:4 r:4|2':3 7:3 4:2 7:4 r:4|1':2 r 7 r 5 r:2 3 4 5 7 1':2 r:2|7:2 5:2 r:2 5 3 4:2 3:2 1:4|#7:2 5:2 2:2 5:2 1':4 r:4",
+   61, 48, [(27, "chank", 58), (4, "house", 54)], (36, "octave"), "boogie", 57, 48, pump=.3),
+ "velvet": G(62, "minor", 78, "bVImaj7 V7 i9 i9 bVImaj7 V7 i9 V7/i9", "5:3 3:3 5:2 7:6 r:2|#7:4 5:2 4:2 5:6 r:2|r:2 5 7 1':4 7:2 5:2 4:2 3:2|5:6 4:2 3:2 1:4 r:2|4:2 2:2 #7,:4 1:6 r:2",
+   "iv9 bVII9 bIIImaj7 bVImaj7 iv9 bVII9 bIIImaj7 V7/i9", "6:4 1':2 6:2 5:4 4:4|4:4 7:2 4:2 2':6 r:2|7:3 5:3 3:2 5:4 7:4|1':4 7:2 5:2 3:6 r:2|5:2 #7:2 2':4 1':6 r:2",
+   65, 11, [(4, "rhodes", 60), (26, "lazy", 44)], (35, "sub"), "slow", None, 89, shuffle=.15, kit=25, room=.6, low=94),
+ "bossa": G(64, "minor", 126, "i9 iv9 bVII9 bIIImaj7 i9 iv9 bVII9 V7/i9", "5:3 3:3 5:6 r:4|6:3 4:3 1':6 7:2 6:2|7:3 4:3 2:4 4:2 2:2 r:2|5:6 7:2 5:6 r:2|4:3 2:3 #7,:2 1:6 r:2",
+   "bVImaj7 V7 i9 i9 bVImaj7 V7 i9 V7/i9", "3':4 1':2 3':2 1':6 r:2|2':4 #7:2 2':2 5:6 r:2|1':3 7:3 5:2 3:4 5:4|4:3 5:3 4:2 3:6 r:2|4:3 2:3 #7,:2 1:6 r:2",
+   65, 73, [(24, "nylon", 62), (4, "bed", 46)], (32, "bossa"), "bossa", None, None, room=.5, low=88),
+ "latin": G(59, "minor", 96, "i bVI bIII bVII i bVI bIII V7/i", "5:3 5:3 3:2 5:3 7:3 5:2|6:3 6:3 5:2 3:6 r:2|5:3 7:3 1':2 7:3 5:3 3:2|4:3 4:3 2:2 4:6 r:2|#7:3 5:3 4:2 1:6 r:2",
+   "iv bVII i i iv bVII i V7/i", "1' r 1' r 7 r 6:4 r:2 4:2 6:2|2' r 2' r 1' r 7:4 r:2 4:2 7:2|3':3 1':3 7:2 5:4 r:4|3 4 5:2 r:2 5 7 1':4 r:4|2':3 #7:3 5:2 1':6 r:2",
+   59, 56, [(24, "tresillo", 62), (12, "arp", 48)], (38, "dembow"), "dembow", 57, 48, kit=24, pump=.2, low=82),
+ "house": G(65, "minor", 121, "i9 bIIImaj7 bVImaj7 bVII9 i9 bIIImaj7 bVImaj7 bVII9/i9", "r:3 5:2 7:3 5:2 3:2 5:4|r:3 5:2 3:3 2:2 3:2 r:4|r:3 1':2 7:3 5:2 3:2 5:4|r:3 4:2 2:3 4:2 7:2 4:4|4:2 r 4 2:2 r:2 1:6 r:2",
+   "iv9 iv9 i9 i9 iv9 iv9 bVImaj7 bVII9/i9", "1':3 6:3 5:2 6:4 r:4|1':3 6:3 4:2 5:4 r:4|5:3 3:3 1:2 5:4 3:4|5:3 7:3 1':2 7:6 r:2|4:3 2:3 7,:2 1:6 r:2",
+   66, 11, [(4, "house", 64), (26, "chank", 44)], (38, "deep"), "house", None, 89, kit=24, pump=.45, oct=-1),
+ "chacha": G(60, "dorian", 116, "i7 IV9 i7 IV9 i7 IV9 i7 V7/i7", "5 r 5 3 r 5 r:2 7:2 5:2 r:4|6 r 6 4 r 6 r:2 1':2 6:2 r:4|5 4 3 r 1 r 3:2 5:2 3:2 1:2 r:2|4:2 r 6 r 4 r:2 1:2 4:2 r:4|#7:2 r 5 r 2 4:2 1:4 r:4",
+   "bIIImaj7 bVII9 i7 IV9 bIIImaj7 bVII9 i7 V7/i7", "7:3 5:3 3:2 7:4 r:4|2':3 7:3 4:2 2':4 r:4|1':2 7 5 r 7 5:2 4:2 3:2 1:4|6:2 r 4 r 6 1':2 6:4 r:4|2':2 r #7 r 5 4:2 1:4 r:4",
+   56, 73, [(1, "montuno", 60), (61, "brass", 48)], (32, "tumbao"), "chacha", 57, None),
+ "neosoul": G(55, "minor", 90, "iv9 V7 i9 bVII9 iv9 V7 i9 V7/i9", "1':3 6:3 5 6 5:2 4:2 r:4|#7:3 5:3 4:2 5:4 r:4|r:2 3 5 7:3 5:3 3 4 3:2 1:2|r:2 2 4 7:4 4:2 2:4 r:2|4:2 2:2 #7,:4 1:6 r:2",
+   "bVImaj7 bVII9 i9 i9 bVImaj7 bVII9 i9 V7/i9", "5:2 3 5 r 5 7:2 5:4 r:4|4:2 2 4 r 4 7:2 4:4 r:4|1':4 7:2 5:2 7:4 5:4|3:2 4 3 1:4 r:2 3 4 5:4|4:2 2:2 #7,:4 1:6 r:2",
+   59, 65, [(4, "rhodes", 62), (28, "chank", 42)], (33, "soul"), "soul", None, 89, shuffle=.34, room=.45, low=118),
+ "pfunk": G(62, "dorian", 98, "i7 i7 i7 IV9 i7 i7 i7 bVII9/i7", "1':2 r 7 r 5 r:2 3 4 5 r 3:2 1:2|r:4 5, 7, 1 r 3 r 1:2 r:4|1':2 r 7 r 5 r:2 7 1' 3' r 1':2 7:2|6:2 r 4 r 6 4:2 1:4 r:4|4 2 7, r 2 r 4:2 1:4 r:4",
+   "bIIImaj7 IV9 i7 i7 bIIImaj7 IV9 i7 bVII9/i7", "5:4 7:4 5:2 3:2 5:4|6:4 1':4 6:2 4:2 6:4|5:2 r 3 r 5 7:2 5:4 r:4|1':2 r 7 r 5 3:2 1:4 r:4|4 2 7, r 2 r 4:2 1:4 r:4",
+   62, 65, [(7, "clav", 60), (28, "chank", 52)], (39, "pfunk"), "funk", 57, 50, shuffle=.2, low=90),
+ "midnight": G(57, "minor", 92, "i9 iv9 i9 V7 i9 iv9 i9 V7/i9", "r:2 5:2 1':3 7:1 5:6 r:2|6:3 5:1 4:4 1:6 r:2|3:3 4:1 5:4 7:4 5:4|#7:4 5:4 4:2 2:4 r:2|#7,:2 2:2 4:2 2:2 1:6 r:2",
+   "bVImaj7 bIIImaj7 iv9 V7 bVImaj7 bIIImaj7 iv9 V7/i9", "3':4 1':2 7:2 5:6 r:2|5:4 7:2 5:2 3:6 r:2|4:3 5:1 6:4 1':4 6:4|#7:6 2':2 5:6 r:2|#7:2 2':2 5:4 1':6 r:2",
+   66, 11, [(26, "lazy", 56), (4, "bed", 48)], (32, "walk"), "brush", None, 48, shuffle=.34, kit=40, room=.65, oct=-1),
 }
 
 def chord(name, song):
-    m = re.fullmatch(r"(b?)([IViv]+)(7?)", name)
+    m = re.fullmatch(r"(b?)([IViv]+)(maj7|7|9|)", name)
     flat, num, seven = m.groups()
     # In a minor mode plain III, VI and VII are the ones of the scale.
     if song["mode"] != "major" and num in ("III", "VI", "VII"): flat = "b"
     root = ROMAN[num.upper()] - (1 if flat else 0)
-    return [root, root + (4 if num.isupper() else 3), root + 7] + ([root + 10] if seven else [])
+    return [root, root + (4 if num.isupper() else 3), root + 7] + {"": [], "7": [root + 10], "maj7": [root + 11], "9": [root + 10, root + 14]}[seven]
 def bars(text, song):
     out = []
     for bar in text.split("|"):
         notes, at = [], 0
         for tok in bar.split():
-            m = re.fullmatch(r"(r|([#b]?)([1-7])([',]*))(?::(\d))?", tok)
+            m = re.fullmatch(r"(r|([#b]?)([1-7])([',]*))(?::(\d+))?", tok)
             assert m, (tok, bar)
             n = int(m[5] or 1)
             if m[1] != "r":
@@ -143,9 +190,9 @@ def bars(text, song):
                 if m[2]:
                     # Accidentals count from the major scale.
                     p = MODES["major"][int(m[3]) - 1] + 12 * (m[4].count("'") - m[4].count(",")) - (m[2] == "b")
-                notes.append((at, n, p))
+                notes.append((at / 2, n / 2, p) if song["fine"] else (at, n, p))
             at += n
-        assert at == song["unit"], (at, bar)
+        assert at == song["unit"] * (2 if song["fine"] else 1), (at, bar)
         out.append(notes)
     assert len(out) == 5, text
     return out[:4] + out[:3] + out[4:]
@@ -163,7 +210,7 @@ def compose(name, song):
         chords, tune = parts[which]
         for i in range(8):
             bar, names = (s * 8 + i) * S, chords[i].split("/")
-            def at_step(k): return chord(names[min(len(names) - 1, k * len(names) // S)], song)
+            def at_step(k): return chord(names[min(len(names) - 1, int(k * len(names) / S))], song)
             # The tune: quiet first, then with company, then in another voice.
             if part != 3:
                 ch = 1 if part == 2 else 0
@@ -183,7 +230,9 @@ def compose(name, song):
                 if part == 0 and c > 0: continue
                 for k, x in enumerate((COMP[pat] * 2)[:S]):
                     if x == "-": continue
-                    tones, base = at_step(k), key + (12 if key < 58 else 0)
+                    tones = at_step(k)
+                    # Five notes are too thick; the bass has the root.
+                    if len(tones) == 5: tones = tones[1:]
                     options = []
                     for inv in range(-3, 4):
                         v = sorted(key + t + 12 * ((j + inv) // len(tones)) for j, t in enumerate(tones))
@@ -191,10 +240,10 @@ def compose(name, song):
                         options.append((abs(mid - (last or 63)) + abs(mid - 63) * .7, v))
                     v = min(options)[1]
                     if c == 0: last = sum(v) / len(v)
-                    n = S * .96 / len(names) if x == "h" else (3.2 if x.isdigit() else 1.5)
+                    n = S * .96 / len(names) if x == "h" else {"l": 5.5, ".": .5}.get(x, 3.2 if x.isdigit() else 1.1 if song["fine"] else 1.5)
                     if pat == "half": n = 7.6
                     picks = [(v + [v[0] + 12])[int(x)]] if x.isdigit() else v
-                    for q in picks: add(3 + c, bar + k, n, q, vel + (5 if k % 8 == 0 else 0) + (6 if part == 3 else 0))
+                    for q in picks: add(3 + c, bar + k, n, q, vel - (20 if x == "." else 0) + (5 if k % 8 == 0 else 0) + (6 if part == 3 else 0))
             if song["pad"] is not None and part > 0:
                 for h, nm in enumerate(names):
                     for q in chord(nm, song): 
@@ -203,19 +252,20 @@ def compose(name, song):
                         while q < 53: q += 12
                         add(6, bar + h * S // len(names), S / len(names) * .97, q, [0, 38, 46, 50, 44][part])
             inst, pat = song["bass"]
-            for k, x in enumerate(BASS[pat][:S]):
+            riff = BASS[pat][S * (i % 2):][:S] if len(BASS[pat]) > S else BASS[pat][:S]
+            for k, x in enumerate(riff):
                 if x == "-": continue
                 t = at_step(k); third, fifth = t[1], t[2]
-                p = {"R": t[0], "3": third, "5": fifth, "6": t[0] + 9 if t[1] - t[0] == 4 else t[0] + 8, "7": t[0] + 10, "8": t[0] + 12}[x]
-                nxt = next((j for j in range(k + 1, S) if BASS[pat][j] != "-"), S)
+                p = {"R": t[0], "g": t[0], "4": t[0] + 5, "3": third, "5": fifth, "6": t[0] + 9 if t[1] - t[0] == 4 else t[0] + 8, "7": t[0] + 10, "8": t[0] + 12}[x]
+                nxt = next((j for j in range(k + 1, S) if riff[j] != "-"), S)
                 q = low + p
                 while q > 57: q -= 12
-                add(7, bar + k, (nxt - k) * .85, q, 78 + (6 if k == 0 else 0) - (12 if part == 0 else 0))
+                add(7, bar + k, .4 if x == "g" else (nxt - k) * (.7 if song["fine"] else .85), q, (46 if x == "g" else 78) + (6 if k == 0 else 0) - (12 if part == 0 else 0))
             fill = i == 7 and part != 0
             for inst, line in DRUMS[song["drums"]].items():
                 if part == 0 and inst in (SNARE, CLAP, OPEN, AGOGO, COW): continue
                 if part == 3 and i < 4 and inst in (KICK, SNARE, CLAP): continue
-                for k, x in enumerate(line[:S]):
+                for k, x in enumerate(line[S * (i % 2):][:S] if len(line) > S else line[:S]):
                     if x == "-" or (fill and k >= S - 4 and inst in (SNARE, HAT, OPEN)): continue
                     add(9, bar + k, .9, inst, {"X": 88, "x": 66, ".": 42}[x] * (.72 if inst in (SHAKER, HAT, OPEN, RIDE, TAMB, COW, TRI, AGOGO) else 1))
             if fill and song["drums"] not in ("none", "mist", "tiptoe"):
@@ -234,10 +284,12 @@ def render(name, song):
     ev = []
     pans = {0: 64, 1: 74, 2: 50, 3: 44, 4: 84, 5: 64, 6: 64, 7: 64, 9: 64}
     vols = {0: 100, 1: 100, 2: 76, 3: 84, 4: 72, 6: 68, 7: 96, 9: 84}
-    prog = {0: song["lead"], 1: song["second"], 2: song["harmony"] or 0, 6: song["pad"] or 0, 7: song["bass"][0]}
+    # A groove belongs to the bass and the drums; the tune sits in it.
+    if song["fine"]: vols.update({0: 92, 1: 92, 7: song["low"], 9: 94})
+    prog = {9: song["kit"], 0: song["lead"], 1: song["second"], 2: song["harmony"] or 0, 6: song["pad"] or 0, 7: song["bass"][0]}
     for c, (inst, *_ ) in enumerate(song["comp"]): prog[3 + c] = inst
     for ch in vols:
-        if ch != 9: ev.append((0, 0, mido.Message("program_change", channel=ch, program=prog.get(ch, 0))))
+        ev.append((0, 0, mido.Message("program_change", channel=ch, program=prog.get(ch, 0))))
         for cc, v in ((7, vols[ch]), (10, pans[ch]), (91, 30 + int(50 * song["room"])), (93, 0)):
             ev.append((0, 1, mido.Message("control_change", channel=ch, control=cc, value=v)))
     played = [(ch, at, n, p, v, r.gauss(0, .004)) for ch, at, n, p, v in notes]
@@ -245,6 +297,8 @@ def render(name, song):
         for ch, at, n, p, v, off in played:
             # Swing delays every second eighth.
             late = song["swing"] * 2 * step if song["swing"] and int(at) % 4 == 2 else 0
+            # Funk leans on the sixteenths in between.
+            if song["shuffle"] and int(at) % 2 == 1: late = song["shuffle"] * step
             t = max(0, again * loop + at * step + late + (off if at else 0))
             ev.append((ticks(t) + 20, 3, mido.Message("note_on", channel=ch, note=p, velocity=v)))
             ev.append((ticks(t + max(.05, n * step)) + 20, 2, mido.Message("note_off", channel=ch, note=p)))
@@ -258,8 +312,13 @@ def render(name, song):
                         "-o", "synth.reverb.damp=0.4", "-g", "0.45", "-r", str(RATE), "-F", d + "/a.wav", FONT, d + "/a.mid"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         _, x = wavfile.read(d + "/a.wav")
         x = x.astype(float) / 32768
+        if song["pump"]:
+            # The kick pushes everything else down for a moment.
+            beat = ((np.arange(len(x)) / RATE - 20 / TPB / 2) / (step * 4)) % 1
+            x *= (1 - song["pump"] * np.exp(-((beat - .16) / .13) ** 2))[:, None]
         # Out of the way of voices and effects: no rumble, a soft top.
         x = sosfilt(butter(2, 38, "high", fs=RATE, output="sos"), x, axis=0)
+        if song["fine"]: x += .2 * sosfilt(butter(1, 130, "low", fs=RATE, output="sos"), x, axis=0)
         x = sosfilt(butter(1, song["warm"], "low", fs=RATE, output="sos"), x, axis=0)
         # The second time round carries the echo of the first. Its last moments
         # melt into what comes before its start, so the ends meet.
@@ -283,7 +342,7 @@ def clashes(name, song):
         for i, (cs, bar) in enumerate(zip(song[w].split(), bars(song[t], song))):
             cs = cs.split("/")
             for at, n, p in bar:
-                tones = [c % 12 for c in chord(cs[min(len(cs) - 1, at * len(cs) // song["unit"])], song)]
+                tones = [c % 12 for c in chord(cs[min(len(cs) - 1, int(at * len(cs) / song["unit"]))], song)]
                 if n > 1 and p % 12 not in tones and any((p - c) % 12 in (1, 11) for c in tones): out.append(f"{w}{i+1}@{at}")
     return out
 

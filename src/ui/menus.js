@@ -70,7 +70,7 @@ export function home() {
   <div class="row"><button id="create">Create room</button><form id="join"><input id="code" maxlength="5" placeholder="CODE" aria-label="Room code" value="${esc(code)}"><button class="${code ? "go" : ""}">Join</button></form></div>
   <div class="row"><button id="daily" class="two">Daily race<small>${course(day.course).name}</small></button><button id="trial" class="two">Time trial<small>Beat your ghost</small></button><button id="practice" class="two${rookie ? " new" : ""}">Warm-up<small>${rookie ? "New? Start here" : "Learn the moves"}</small></button></div></section>
   <section class="wardrobe"><button id="prev" aria-label="Previous contestant">‹</button><span>${who()}</span><button id="next" aria-label="Next contestant">›</button><button id="outfit">Outfit</button></section>
-  <nav><button id="missions">Missions <b>${tally(account.profile)}</b></button><button id="account" aria-label="Your account">${chip(app.panel)}</button><button id="signin" aria-label="Sign in with Google" hidden>${GOOGLE}<span>Sign in</span></button><button id="help">How to play</button><button id="settings">Settings</button><span class="phone">${phoneButtons()}</span></nav>`;
+  <nav><button id="missions">Missions <b>${tally(account.profile)}</b></button><button id="account" aria-label="Your account">${chip(app.panel)}</button><button id="signin" aria-label="Sign in with Google" hidden>${GOOGLE}<span>Sign in</span></button><button id="help" aria-label="How to play"><span>How to play</span></button><button id="settings">Settings</button><button id="about">About</button><span class="phone">${phoneButtons()}</span></nav>`;
   bindPhone(ui);
   $("#solo").onclick = soloDialog;
   $("#quick").onclick = () => app.enter("quick");
@@ -89,6 +89,7 @@ export function home() {
   refreshChip();
   $("#help").onclick = help;
   $("#settings").onclick = settings;
+  $("#about").onclick = about;
   const turn = (d) => {
     app.avatar = (app.avatar + d + AVATARS.length) % AVATARS.length;
     store("avatar", app.avatar);
@@ -239,6 +240,21 @@ function matchOptions() {
   $("#done").onclick = closeModal;
 }
 
+// Who made it, and where to find him.
+const LINKS = [
+  ["LinkedIn", "madhav-kalra", "https://www.linkedin.com/in/madhav-kalra"],
+  ["Instagram", "@madhavkalra._", "https://www.instagram.com/madhavkalra._/"],
+  ["GitHub", "madhavkalra7", "https://github.com/madhavkalra7"],
+  ["Portfolio", "madhavkalra.dev", "https://madhavkalra.dev"],
+];
+export function about() {
+  modal(
+    `<h2>About</h2><p>HEADLONG is a free obstacle race for the browser: ${COURSES.length} courses, twelve contestants and one very cold lake.</p><p class="maker">Developed by <b>Madhav Kalra</b></p><div class="links">${LINKS.map(
+      ([where, who, url]) =>
+        `<a href="${url}" target="_blank" rel="noopener noreferrer"><b>${where}</b><span>${who}</span></a>`,
+    ).join("")}</div>`,
+  );
+}
 export function help() {
   const keys = [
       ["Move", "WASD or arrow keys. The mouse turns the camera."],
