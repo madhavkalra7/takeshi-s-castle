@@ -110,6 +110,14 @@ Low, Medium, High and Ultra are chosen from the graphics chip and can be changed
 
 Low and Medium load lighter skies and rocks. `tools/smaller.py` and `tools/lite.mjs` make those copies; run them again after changing an original.
 
+## How it is played
+
+Set `STATS_KEY` to a long secret of your own and open `/stats?key=<that secret>`: rounds started, finished and left per course, frame rates and loading times, for the last 14 days (`&days=60` for more). These are counts per day; no names and no accounts. Friends, races to beat, published courses and these counts live in the same store as the profiles, so without a database they are forgotten when the server restarts.
+
+## The commentator
+
+Lines are in `src/lines.js`, and the browser's own Hindi or Indian English voice reads them. To use recordings instead, put them in `public/game/audio/voice/` under the names in `docs/commentary.md`.
+
 ## Loading
 
 The build gives every file under `/game/` a fingerprint in its address and stores compressed copies of text files (`tools/files.js`). The server lets browsers keep fingerprinted files for a year, so an update only sends what changed.

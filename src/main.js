@@ -31,6 +31,12 @@ import { pwa } from "./pwa.js";
 import { createRenderer, applyShadows } from "./renderer.js";
 import { SOLO, app, member } from "./app.js";
 import { tuneFor } from "./tunes.js";
+import { Clip, canFilm } from "./clip.js";
+import { commentary } from "./commentary.js";
+import { count as note, upTo } from "./count.js";
+import { register } from "../shared/courses.js";
+import { festivalOn } from "../shared/festival.js";
+import { dayOf } from "../shared/daily.js";
 import { account } from "./account.js";
 import { $, clock, closeModal, esc, nth, store, toast } from "./ui/kit.js";
 import { banner, hud, placeBanner, say, updateHud } from "./ui/hud.js";
@@ -55,7 +61,10 @@ import {
   updateWait,
   winners,
 } from "./ui/results.js";
-import { boast } from "./ui/share.js";
+import { boast, film } from "./ui/share.js";
+import { dare, openRace } from "./ui/dare.js";
+import { befriend, callWaiting, invited, openFriends } from "./ui/friends.js";
+import { openCourse } from "./ui/build.js";
 import { openDaily } from "./ui/daily.js";
 import { stageView } from "./ui/wardrobe.js";
 
@@ -178,9 +187,13 @@ const roster = (list) =>
         ...list,
         {
           id: GHOST,
-          name: "Your best",
-          avatar: member(net.id)?.avatar ?? app.avatar,
-          look: { colour: "ice", hat: "none", dance: "cheer" },
+          name: trial.rival?.name || "Your best",
+          avatar: trial.rival?.avatar ?? member(net.id)?.avatar ?? app.avatar,
+          look: trial.rival?.look || {
+            colour: "ice",
+            hat: "none",
+            dance: "cheer",
+          },
         },
       ]
     : list;
@@ -256,6 +269,9 @@ function dropEgg(p) {
   p.egg = null;
 }
 
+// For the counters: courses that players built are all one kind.
+const kindOf = (r) => (r?.plan ? "built" : r?.course);
+
 // Scenery is built strictly one at a time; a build nobody wants is skipped.
 // Nothing is drawn meanwhile: without its sky a course would need every shader
 // twice.
@@ -297,6 +313,8 @@ const stageWorld = {
 };
 
 function tidyUp() {
+  app.clip = null;
+  commentary.clear();
   app.results = null;
   app.act = null;
   if (replay) cut();
@@ -327,6 +345,7 @@ async function insist(course, token) {
     }
 }
 async function startRound(info) {
+  if (info.plan) register(info.plan);
   const token = ++building,
     // A retry on the course that is already standing needs no loading.
     same =
@@ -344,7 +363,9 @@ async function startRound(info) {
   if (!same) raise(info);
   document.exitPointerLock?.();
   const course = net.begin(info);
-  if (info.mode === "trial") trial.begin(course.id);
+  if (info.mode === "trial") trial.begin(course.id, app.rival);
+  note("start:" + kindOf(info));
+  commentary.clear();
   // Before the first snapshot, which may well arrive while assets load.
   recorder.reset(course, net.world, { boost: favourites() });
   try {
@@ -428,12 +449,33 @@ function wrapUp(r) {
   if (!clip) return celebrate(r);
   replay = new Replay(clip, net.world);
   replay.hero = clip.id;
+  if (canFilm())
+    try {
+      filming = new Clip(canvas, {
+        title: clip.title,
+        name: member(clip.id)?.name || "",
+        light: !tier.pbr,
+        audio,
+      });
+    } catch (e) {
+      console.warn("No clip:", e.message);
+    }
   app.act = "replay";
   $("#ui").className = "replay";
   $("#ui").innerHTML =
     `<div class="caption"><small>Replay</small><b>${esc(clip.title)}</b><span>${nameOf(clip.id)}</span></div><button id="skip">Skip</button>`;
   $("#skip").onclick = endReplay;
   audio.play("woosh2", 0.7, 0.6);
+}
+let filming = null; // films the replay
+function offerClip() {
+  const b = $("#clip");
+  if (!b || !app.clip) return;
+  b.hidden = false;
+  b.onclick = () => {
+    note("share:clip");
+    film(app.clip.file, `${app.clip.caption}! My HEADLONG moment:`);
+  };
 }
 // Gives the world its tiles and the camera its lens back.
 function cut() {
@@ -443,6 +485,15 @@ function cut() {
 }
 function endReplay() {
   if (app.act !== "replay") return;
+  const reel = filming,
+    r = app.results,
+    caption = replay?.clip.title;
+  filming = null;
+  reel?.stop().then((file) => {
+    if (!file || !r || app.results !== r) return;
+    app.clip = { file, caption };
+    offerClip();
+  });
   cut();
   cam.snap = true;
   if (app.results) celebrate(app.results);
@@ -476,10 +527,20 @@ function celebrate(r) {
     share: () => share(r),
     again: retry,
     home: leave,
+    dare: () => trial.run && dare(trial.run),
     race: () => (leave(), soloDialog()),
     trials: () => (leave(), trialDialog()),
     board: () => openDaily(app.panel),
   });
+  offerClip();
+  boastOf(r);
+}
+// What the commentator makes of the result.
+function boastOf(r) {
+  const [a, b] = r.table;
+  if (r.boss) return r.boss.won && commentary.say("boss_won");
+  if (!alone() && a?.done && b?.done && b.time - a.time < 0.3)
+    commentary.say("photo");
 }
 async function share(r) {
   if (r.mode === "daily")
@@ -516,12 +577,13 @@ async function toMenu(kind) {
   if (kind === "home") home();
   else lobbyUI();
   await rolling;
+  if (kind === "lobby") callWaiting();
   if (app.screen !== kind) return;
   await showStage();
   if (app.screen !== kind) return;
   for (const p of people.values()) p.play(null);
   await cast();
-  if (app.screen === kind) lift();
+  if (app.screen === kind) (lift(), kind === "home" && arrived());
 }
 // The line-up on the menu stage.
 let trying = null;
@@ -587,6 +649,8 @@ async function knock(mode, extra = {}) {
     ...extra,
   });
   if (r.error) return toast(r.error);
+  note("enter:" + (extra.plan ? "built" : mode));
+  if (mode !== "trial") app.rival = null;
   accept(r, DIRECT.includes(mode));
   if (mode === "solo") {
     const s = await net.request("start");
@@ -596,6 +660,7 @@ async function knock(mode, extra = {}) {
 }
 function accept(r, direct) {
   net.id = r.id;
+  if (r.lobby.plan) register(r.lobby.plan);
   app.lobby = r.lobby;
   session({ code: r.lobby.code, token: r.token });
   history.replaceState(
@@ -621,6 +686,8 @@ function finished(r, left = r.wait) {
   if (app.screen === "lobby") celebrate(r);
 }
 function leave() {
+  if (app.screen === "play" && !app.results) note("quit:" + kindOf(app.round));
+  app.rival = null;
   net.socket.emit("leave");
   session(null);
   app.lobby = null;
@@ -629,6 +696,10 @@ function leave() {
   toMenu("home");
 }
 const S = net.socket;
+S.on("invited", invited);
+S.on("friend", ({ name, now }) =>
+  toast(now ? `${name} is your friend now.` : `${name} wants to be friends.`),
+);
 S.on("connect", async () => {
   net.probe();
   document.body.classList.remove("offline");
@@ -666,6 +737,7 @@ S.on("closed", thrown);
 S.on("lobby", (l) => {
   // News from a room this player has just left.
   if (l.code !== app.lobby?.code) return;
+  if (l.plan) register(l.plan);
   app.lobby = l;
   if (app.screen === "lobby" && !app.results) (lobbyUI(), cast());
   // When a new match is starting, startRound() brings its own cast.
@@ -685,6 +757,18 @@ S.on("finish", (d) => {
     .get(d.id)
     ?.play(d.place < 4 ? member(d.id)?.look?.dance || "cheer" : "clap", true);
   uHype.value = 1.4;
+  if (!alone()) {
+    if (mine) commentary.say(d.place === 1 ? "first_me" : "done_me");
+    else if (d.place === 1) commentary.say("first", { n: member(d.id)?.name });
+  }
+  if (festival?.fireworks && (d.place < 4 || mine))
+    for (const k of [0, 1, 2])
+      setTimeout(
+        () =>
+          app.screen === "play" &&
+          rocket(net.course.topY, net.course.finishZ - 14),
+        250 + k * 420,
+      );
   if (d.place < 4 || mine)
     fx.confetti(
       0,
@@ -736,6 +820,9 @@ S.on("out", (d) => {
       `${d.left} still in`,
     );
   audio.play("crowd_ooh", 0.5);
+  if (d.id === net.id) commentary.say("out_me");
+  else if (d.left === 2) commentary.say("two");
+  else commentary.say("out", { n: member(d.id)?.name, k: d.left });
 });
 S.on("bomb", ({ lit, pass, boom }) => {
   if (!net.world || app.results) return;
@@ -762,7 +849,8 @@ S.on("bomb", ({ lit, pass, boom }) => {
       Math.min(1, 9 / (4 + camera.position.distanceTo(v.set(p.x, p.y, p.z)))),
     );
   }
-  if (boom.length) (input.rumble(0.7, 300), (uHype.value = 1.4));
+  if (boom.length)
+    (input.rumble(0.7, 300), (uHype.value = 1.4), commentary.say("boom"));
 });
 S.on("crown", ({ from, to }) => {
   if (app.results || !net.world) return;
@@ -774,6 +862,7 @@ S.on("crown", ({ from, to }) => {
     banner("LOST IT", to ? `${member(to)?.name} has the crown` : "", 1200);
     audio.play("crowd_ooh", 0.4);
   } else if (to) audio.play("bell", 0.25, 1.5);
+  if (to) commentary.say("crown", { n: member(to)?.name });
   const p = to && (to === net.id ? net.me : net.ghosts.get(to)?.p);
   if (p) fx.burst({ x: p.x, y: p.y + 2, z: p.z }, 24, 0xffd24a, 5);
 });
@@ -800,6 +889,8 @@ S.on("gain", onGain);
 S.on("ranked", onRanked);
 S.on("results", (r) => {
   if (!app.lobby) return;
+  note("finish:" + kindOf(app.round));
+  note(`fps:${app.quality}:${upTo(Math.round(fps), [15, 25, 40, 55, 60])}`);
   clearGain();
   finished(r);
   net.freeze();
@@ -849,7 +940,27 @@ app.panel = {
   useCode: account.use,
   forget: account.forget,
 };
-Object.assign(app, { enter, leave, cast });
+Object.assign(app, { enter, leave, cast, befriend, friends: openFriends });
+const festival = (app.festival = festivalOn(dayOf(Date.now())));
+if (festival) {
+  fx.palette = festival.colours;
+  fx.powder = festival.powder;
+}
+// A link to a race or a course is opened once, when the menu stands.
+let link = new URLSearchParams(location.search);
+function arrived() {
+  if (!link) return;
+  const race = link.get("race"),
+    course = link.get("course");
+  link = null;
+  note("visit");
+  note("load:" + upTo(performance.now() / 1000, [3, 6, 12, 25, 99]));
+  if (!race && !course) return;
+  history.replaceState({}, "", location.pathname);
+  const go = () => (race ? openRace(race) : openCourse(course));
+  if (net.socket.connected) go();
+  else net.socket.once("connect", go);
+}
 account.swapped = () => app.screen === "home" && (home(), cast());
 account.change = () => {
   refreshChip();
@@ -1127,7 +1238,8 @@ function myEvents(ev, me, p) {
     (audio.any(["splash1", "splash2"], 1),
       audio.play("crowd_ooh", 0.35),
       input.rumble(0.5, 200),
-      fx.splash(p.x, p.z, sea));
+      fx.splash(p.x, p.z, sea),
+      commentary.fell(net.id));
   if (ev & EV.EGG)
     (audio.play("crowd_ooh", 0.5),
       banner(
@@ -1288,6 +1400,7 @@ function playFrame(dt) {
     if (!g.p.rope) drawPerson(per, g.p, p, dt, id, net.tick);
     else if (per) placeTag(per, id, per.root.position, !app.results);
     if (g.events && per) strike(g.events, per.root.position);
+    if (g.events & 8 && !app.results) commentary.fell(id);
     g.events = 0;
     if (!g.p.out && !g.p.done) watch.push([id, p]);
   }
@@ -1305,6 +1418,7 @@ function playFrame(dt) {
   // The last twenty seconds.
   const rest = (net.endAt - net.serverTick) / TICK;
   audio.hurry(!alone() && !pulling() && net.tick > 0 && rest < 20 && rest > 0);
+  remarks(dt, rest, me);
   if (pitch) return kickabout(dt, tick, pitch);
   if (net.serverTick < -3 * TICK && !app.results) return flyover();
   if (pulling()) {
@@ -1508,6 +1622,35 @@ function stageFrame(dt, now) {
     placeTag(p, id, { x, y: y - 0.07, z }, lob && !app.results);
   }
   env.follow(v.set(0, 2.4, -6));
+  if (festival?.fireworks && !CALM && now > nextRocket) {
+    nextRocket = now + 1600 + Math.random() * 2200;
+    rocket(2, 26);
+  }
+}
+let nextRocket = 0;
+// Somewhere in the sky over there.
+function rocket(y, z) {
+  const p = {
+    x: (Math.random() - 0.5) * 30,
+    y: y + 9 + Math.random() * 7,
+    z: z + (Math.random() - 0.5) * 8,
+  };
+  fx.firework(p.x, p.y, p.z, 1 + Math.random() * 0.5);
+  audio.play("cannon", 0.16, 1.5);
+}
+// Who leads, and when time runs out: for the commentator.
+function remarks(dt, rest, me) {
+  if (alone() || app.results || net.tick < 0) return;
+  if (rest < 20 && rest > 18 && !me?.done) commentary.say("hurry");
+  if (net.course.type !== "race" || net.tick < 4 * TICK) return;
+  let best = me && !me.done ? net.id : null,
+    z = best ? me.z : 1e9;
+  for (const [id, g] of net.ghosts) {
+    if (g.p.done) return;
+    if (g.p.z < z) ((z = g.p.z), (best = id));
+  }
+  if (me?.done) return;
+  if (best) commentary.leader(best, dt);
 }
 // The countdown: n seconds to go, 0 is the start.
 function count(n, was) {
@@ -1525,6 +1668,7 @@ function count(n, was) {
   } else banner(pulling() ? "PULL!" : "GO!", "", 900);
   audio.play(kicking() ? "whistle" : "gong", kicking() ? 0.5 : 0.8);
   audio.play("applause", 0.35);
+  commentary.say("go");
   uHype.value = 1.3;
 }
 let last = performance.now(),
@@ -1600,6 +1744,7 @@ function frame(now) {
   thinOut();
   if (composer) composer.render(dt);
   else renderer.render(scene, camera);
+  filming?.frame(now);
   frames++;
   if (now - fpsAt > 1000) {
     fps = (frames * 1000) / (now - fpsAt);

@@ -663,6 +663,76 @@ export const HATS = {
     },
   },
 
+  // A wedding turban: cloth wound round in slanting folds, and a jewel.
+  safa: {
+    weave: knit,
+    seat: [4, 0.1],
+    hide: 9.8,
+    size: [TW, 512],
+    rough: 1,
+    depth: 1.6,
+    build() {
+      const fold = (a, v) => 0.34 * Math.abs(sin(a * 1.5 + v * 9)) + 0.5 * v,
+        wound = (a, v) => {
+          const p = dome(a, 0.2 + 0.8 * v, 12.2, 1.1 + fold(a, v), 2.7);
+          p[1] += 0.9 * sin(a + 0.6) * v;
+          return p;
+        },
+        rim = line(
+          [-0.8, 0.2],
+          [0.7, -0.5],
+          [2.1, 0.5],
+          [2.5, 2.4],
+          [2.1, 4.4],
+          [1.2, 5.4],
+          [0.2, 5.6],
+        );
+      return [
+        sheet(ring(36), span(0, 1, 10), wound, [0, 330, TW, 0], (a, v) =>
+          max(0, 0.25 - v * 1.6),
+        ),
+        band(
+          ring(36),
+          span(0, 1, 7),
+          (v, a) => {
+            const p = rim(v);
+            return [p.x + 0.4 * sin(a * 4 + v * 5) * v, p.y + 0.5 * sin(a)];
+          },
+          [0, 500, TW, 340],
+        ),
+      ];
+    },
+    paint(c, b) {
+      fill(c, "#c4145f", 0, 0, TW, 512);
+      // Slanting folds in gold and orange.
+      for (let i = -4; i < 40; i++) {
+        c.fillStyle = b.fillStyle = "#000";
+        c.strokeStyle = i % 3 ? "rgba(80,0,40,.35)" : "#f2b632";
+        c.lineWidth = i % 3 ? 5 : 12;
+        c.beginPath();
+        c.moveTo(i * (TW / 32), 0);
+        c.lineTo(i * (TW / 32) + 120, 512);
+        c.stroke();
+        b.strokeStyle = "#5a5a5a";
+        b.lineWidth = 6;
+        b.beginPath();
+        b.moveTo(i * (TW / 32) + 8, 0);
+        b.lineTo(i * (TW / 32) + 128, 512);
+        b.stroke();
+      }
+      for (const x of [0, TW]) {
+        c.fillStyle = "#f2b632";
+        c.beginPath();
+        c.arc(x, 420, 34, 0, 7);
+        c.fill();
+        c.fillStyle = "#1b8f5a";
+        c.beginPath();
+        c.arc(x, 420, 19, 0, 7);
+        c.fill();
+      }
+    },
+  },
+
   hardhat: {
     seat: [5.4, 3.2],
     hide: 9.4,

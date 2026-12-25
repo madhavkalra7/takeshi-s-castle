@@ -15,6 +15,15 @@ import {
 } from "../shared/catalog.js";
 import { dayOf } from "../shared/daily.js";
 import { advance, missionsOf } from "../shared/missions.js";
+import {
+  AGAIN,
+  STEP,
+  TRACK,
+  league,
+  openBox,
+  season,
+} from "../shared/season.js";
+import { FESTIVE } from "../shared/festival.js";
 import { cleanName, publicName } from "./names.js";
 
 // Coins, levels, outfits and the daily challenge of everyone who plays. A player
@@ -108,8 +117,44 @@ function tidy(raw) {
       shows: whole(stats.shows),
     },
   };
+  const s = Object(r.season),
+    l = Object(r.league),
+    b = Object(r.box);
+  if (/^\d{4}-\d\d$/.test(s.id))
+    d.season = {
+      id: s.id,
+      xp: whole(s.xp),
+      got: TRACK.flatMap((_, i) =>
+        Array.isArray(s.got) && s.got.includes(i) ? [i] : [],
+      ),
+    };
+  if (isDay(l.week))
+    d.league = {
+      week: l.week,
+      score: whole(l.score),
+      tier: whole(l.tier, 4),
+      moved: [-1, 1].includes(l.moved) ? l.moved : 0,
+    };
+  if (isDay(b.last)) d.box = { last: b.last, days: whole(b.days, 9999) };
+  // Coins from the track or the league that wait to be collected.
+  if (whole(r.owed)) d.owed = whole(r.owed, 9999);
+  // Their public code for friends, and what they have published.
+  if (typeof r.tag === "string" && /^[A-HJ-NP-Z2-9]{8}$/.test(r.tag))
+    d.tag = r.tag;
+  if (Array.isArray(r.made) && r.made.length)
+    d.made = r.made
+      .filter((x) => typeof x === "string" && /^(race|course):\w{6}$/.test(x))
+      .slice(-30);
   for (const k of KINDS) if (!has(d, k, d.look[k])) d.look[k] = PLAIN[k];
   return d;
+}
+// The month and the week may have turned since they last played.
+function turn(d, today) {
+  const { late: a, ...s } = season(d.season, today),
+    { late: b, ...l } = league(d.league, today);
+  d.season = s;
+  d.league = l;
+  if (a + b) d.owed = (d.owed || 0) + a + b;
 }
 // What a device says it had, for a server that has forgotten.
 function claimed(copy, today, durable) {
@@ -124,6 +169,19 @@ function claimed(copy, today, durable) {
     // Nobody has more coins than they ever earned.
     coins: Math.min(d.coins, TRUST.coins, xp),
     owned: Object.fromEntries(KINDS.map((k) => [k, fits(k)])),
+    // A public code belongs to whoever the server knows by it.
+    tag: null,
+    made: null,
+    owed: 0,
+    league: d.league && {
+      ...d.league,
+      tier: Math.min(2, d.league.tier),
+      score: Math.min(1000, d.league.score),
+    },
+    season: d.season && {
+      ...d.season,
+      xp: Math.min(xp, d.season.xp, STEP * TRACK.length),
+    },
     stats: null,
     // No bonus twice in one day. And where nothing lasts, only the device knows how
     // many days in a row it has been: worth 60 coins a day at most.
@@ -334,9 +392,11 @@ export class Profiles {
     const d = this.get(who)?.data;
     if (!d) return null;
     const { last, streak, best } = d.daily,
-      today = this.today;
+      today = this.today,
+      { made, ...all } = structuredClone(d);
+    turn(all, today);
     return {
-      ...structuredClone(d),
+      ...all,
       level: levelOf(d.xp),
       // As it counts today: a missed day ends the streak.
       daily: {
@@ -366,6 +426,8 @@ export class Profiles {
       i = KINDS.includes(kind) && item(kind, id);
     if (!i) return { error: "That is not in the shop." };
     if (!i.price) return { error: "That one is free. Just put it on." };
+    if (i.season && !has(d, kind, id))
+      return { error: "That one is on the season track." };
     if (has(d, kind, id)) return { error: "You already have that." };
     if (i.level > levelOf(d.xp))
       return { error: `Reach level ${i.level} first.` };
@@ -404,12 +466,17 @@ export class Profiles {
   }
 
   // Everything earned goes through here: a coin is also a point of experience.
-  pay(p, lines) {
+  pay(p, lines, counts = true) {
     const d = p.data,
       was = levelOf(d.xp),
       coins = lines.reduce((sum, l) => sum + l.coins, 0);
     d.coins += coins;
     d.xp += coins;
+    if (counts) {
+      turn(d, this.today);
+      d.season.xp += coins;
+      d.league.score += coins;
+    }
     const level = levelOf(d.xp),
       levelUp = level > was;
     if (levelUp) this.show(p);
@@ -458,10 +525,51 @@ export class Profiles {
       for (const m of earned)
         lines.push({ text: `Mission: ${m.text}`, coins: m.coins });
     }
+    if (r.festival && rivals)
+      lines.push({
+        text: r.festival,
+        coins: Math.ceil(lines.reduce((n, l) => n + l.coins, 0) * FESTIVE),
+      });
     p.data.stats.rounds++;
     p.data.stats.wins += won;
     p.data.stats.shows += show;
     return this.pay(p, lines);
+  }
+  // Collects a step of the track, the box of the day, or what is owed.
+  claim(who, what, i, rand = Math.random) {
+    const p = this.get(who),
+      today = this.today;
+    if (!p) return LOST;
+    const d = p.data;
+    turn(d, today);
+    const give = (coins, text, more) => ({
+      ok: true,
+      ...more,
+      gain: this.pay(p, [{ text, coins }], false),
+    });
+    if (what === "box") {
+      const r = openBox(d.box, today, rand);
+      if (!r) return { error: "The next box comes tomorrow." };
+      d.box = r.box;
+      return give(r.coins, `Daily box: day ${r.box.days}`, { big: r.big });
+    }
+    if (what === "owed") {
+      const n = d.owed || 0;
+      if (!n) return { error: "There is nothing to collect." };
+      delete d.owed;
+      return give(n, "Rewards collected");
+    }
+    const step = what === "season" && Number.isInteger(i) && TRACK[i];
+    if (!step) return { error: "That does not exist." };
+    if (d.season.xp < (i + 1) * STEP)
+      return { error: "Play a little more for that one." };
+    if (d.season.got.includes(i)) return { error: "You have that already." };
+    d.season.got.push(i);
+    if (step.coins) return give(step.coins, `Season step ${i + 1}`);
+    if (has(d, step.kind, step.id)) return give(AGAIN, `Season step ${i + 1}`);
+    d.owned[step.kind].push(step.id);
+    this.touch(p);
+    return { ok: true, item: step };
   }
   practice(who) {
     const p = this.get(who);

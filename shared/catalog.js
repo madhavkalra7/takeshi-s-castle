@@ -19,6 +19,10 @@ const COLOURS = [
   { id: "sun", name: "Sunflower", price: 220, hex: 0xf0b323 },
   { id: "violet", name: "Violet", price: 260, hex: 0x6f3fb5 },
   { id: "flamingo", name: "Flamingo", price: 320, hex: 0xe9629a },
+  // Only from the monthly track (season.js).
+  { id: "marigold", name: "Marigold", price: 400, hex: 0xf28a1c, season: true },
+  { id: "peacock", name: "Peacock", price: 400, hex: 0x0c7f86, season: true },
+  { id: "rani", name: "Rani pink", price: 400, hex: 0xc4145f, season: true },
   { id: "ice", name: "Ice white", price: 420, hex: 0xf1f4f5, level: 5 },
   { id: "midnight", name: "Midnight", price: 420, hex: 0x20262e, level: 5 },
   { id: "gold", name: "Champion gold", price: 1800, hex: 0xd6a02a, level: 10 },
@@ -35,6 +39,7 @@ const HATS = [
   { id: "chef", name: "Chef's hat", price: 750, level: 6 },
   { id: "tophat", name: "Top hat", price: 950, level: 7 },
   { id: "horns", name: "Horned helmet", price: 1400, level: 9 },
+  { id: "safa", name: "Wedding safa", price: 800, season: true },
   { id: "crown", name: "Winner's crown", price: 3000, level: 12 },
 ];
 // Played on the podium, after a finish, and from the emote menu.
@@ -67,6 +72,14 @@ export const PHRASES = [
   "Haha!",
   "Thanks!",
   "Rematch?",
+  "Arre yaar!",
+  "Chalo chalo!",
+  "Bach gaya!",
+  "Kya baat hai!",
+  "Pakad ke dikha!",
+  "Ruko zara!",
+  "Maza aa gaya!",
+  "Ek aur?",
 ];
 export const FREE_EMOTES = ["wave", "cheer", "clap"];
 

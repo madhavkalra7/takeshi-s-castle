@@ -198,7 +198,7 @@ export function raise(info) {
   cover.dataset.kind = c ? "course" : "plain";
   $("#cover .slides").innerHTML =
     c && c.id !== "practice"
-      ? `<img src="${file(`shots/${c.id}.webp`)}" alt="">`
+      ? `<img src="${file(c.plan ? "intro/1-wide.webp" : `shots/${c.id}.webp`)}" alt="">`
       : '<img src="/share.jpg" alt="" class="soft">';
   if (c) {
     const line = [

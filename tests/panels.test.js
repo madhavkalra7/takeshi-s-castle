@@ -61,7 +61,9 @@ test("everything can be bought once the player is rich and seasoned", () => {
           ? "worn"
           : !i.price || p.owned[kind].includes(i.id)
             ? "own"
-            : "buy",
+            : i.season
+              ? "season"
+              : "buy",
       );
 });
 

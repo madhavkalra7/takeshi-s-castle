@@ -1516,18 +1516,419 @@ body:has(#modal.for-dock) #ui {
   font-size: 14px;
   opacity: 0.8;
 }
-/* Room for one more button at the top. */
-@media (max-width: 700px) {
-  #help span {
+/* Settings has it too. */
+@media (max-width: 1000px) {
+  #help {
     display: none;
-  }
-  #help::after {
-    content: "Help";
   }
 }
 /* Settings has these as well. */
 @media (max-width: 600px) {
   .home nav .phone {
     display: none;
+  }
+}
+
+/* The commentator. */
+#comm {
+  position: fixed;
+  left: 50%;
+  bottom: calc(var(--b, 0px) + 92px);
+  z-index: 3;
+  max-width: min(560px, 74vw);
+  padding: 8px 16px;
+  transform: translate(-50%, 10px);
+  border-radius: 6px;
+  background: rgba(10, 24, 28, 0.82);
+  color: #ffe2b8;
+  font-weight: 700;
+  font-size: 17px;
+  text-align: center;
+  opacity: 0;
+  transition:
+    opacity 0.2s,
+    transform 0.2s;
+  pointer-events: none;
+}
+#comm.on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+@media (max-height: 460px) {
+  #comm {
+    bottom: calc(var(--b, 0px) + 14px);
+    max-width: 44vw;
+    font-size: 14px;
+  }
+}
+/* A festival, on the home screen. */
+.party {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #7a2c8f, #c4386b);
+  color: #fff;
+  font-size: 14px;
+  line-height: 1.35;
+}
+.party span {
+  flex: 1;
+}
+.party b {
+  display: block;
+  font-size: 16px;
+}
+@media (max-height: 460px) {
+  .party {
+    padding: 4px 6px 4px 12px;
+    margin-bottom: 6px;
+    font-size: 0;
+  }
+  .party b,
+  .party button {
+    font-size: 14px;
+  }
+}
+#missions {
+  position: relative;
+}
+.dot {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: #ff5a36;
+}
+.dot[hidden] {
+  display: none;
+}
+/* Rewards. */
+.earn .box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin: 14px 0;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: rgba(255, 190, 90, 0.16);
+}
+.earn .box p {
+  flex: 1 1 200px;
+  margin: 0;
+}
+.earn .box b {
+  display: block;
+}
+.earn .box.done {
+  background: rgba(255, 255, 255, 0.06);
+}
+.earn .week {
+  display: flex;
+  gap: 5px;
+  flex-basis: 100%;
+}
+.earn .week i {
+  flex: 1;
+  height: 8px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.16);
+}
+.earn .week i.on,
+.earn .bar.big i {
+  background: #ffb347;
+}
+.earn .bar.big {
+  height: 12px;
+  margin: 12px 0 6px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.16);
+}
+.earn .bar.big i {
+  display: block;
+  height: 100%;
+}
+.earn .track {
+  display: grid;
+  gap: 6px;
+  margin: 14px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.earn .track li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 52px;
+  padding: 4px 12px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.earn .track em {
+  width: 24px;
+  font-style: normal;
+  font-weight: 700;
+  opacity: 0.7;
+}
+.earn .track span {
+  flex: 1;
+}
+.earn .track .pic {
+  width: 44px;
+  height: 36px;
+}
+.earn .track .can {
+  background: rgba(255, 179, 71, 0.22);
+}
+.earn .track .got {
+  opacity: 0.65;
+}
+.earn .rank {
+  display: grid;
+  justify-items: center;
+  margin: 16px 0;
+  padding: 18px;
+  border-radius: 8px;
+  background: #8a5a34;
+}
+.earn .rank.t1 {
+  background: #66757d;
+}
+.earn .rank.t2 {
+  background: #94700f;
+}
+.earn .rank.t3 {
+  background: #26736f;
+}
+.earn .rank.t4 {
+  background: #4a4fa8;
+}
+.earn .rank b {
+  font-size: 20px;
+}
+.earn .rank strong {
+  font-size: 44px;
+  line-height: 1.1;
+}
+/* Friends. */
+.friends .mytag {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 12px 0;
+}
+.friends .mytag span {
+  flex-basis: 100%;
+  font-size: 14px;
+  opacity: 0.85;
+}
+.friends .mytag b {
+  font-size: 24px;
+  letter-spacing: 0.06em;
+}
+.friends .add input {
+  flex: 1;
+  min-width: 0;
+  text-transform: uppercase;
+}
+.mate {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 4px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+.mate span {
+  flex: 1;
+  min-width: 0;
+}
+.mate span b,
+.mate span small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mate em {
+  width: 18px;
+  font-style: normal;
+  opacity: 0.7;
+}
+.mate.me {
+  color: #ffd08a;
+}
+.sheet .mate button {
+  flex: none;
+  padding: 9px 13px;
+  margin: 0;
+}
+.befriend {
+  min-width: 32px;
+  min-height: 32px;
+  margin-left: 8px;
+  padding: 0;
+  font-size: 18px;
+}
+#clip svg {
+  vertical-align: -6px;
+  margin-right: 6px;
+}
+#clip[hidden] {
+  display: none;
+}
+/* A race to beat. */
+.dare strong {
+  display: block;
+  margin: 4px 0;
+  font-size: 52px;
+  line-height: 1.1;
+}
+/* The course builder. */
+.build .plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 150px;
+  gap: 18px;
+}
+.build figure {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  margin: 0;
+  text-align: center;
+}
+.build canvas {
+  width: 100%;
+  max-height: 56vh;
+  object-fit: contain;
+  border-radius: 8px;
+  background: #1c5a68;
+}
+.build .steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+.build .steps li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.07);
+}
+.build .steps span {
+  flex: 1;
+  min-width: 0;
+}
+.build .steps b,
+.build .steps small,
+.build .stock b,
+.build .stock small {
+  display: block;
+}
+.build .steps small,
+.build .stock small {
+  font-size: 13px;
+  opacity: 0.8;
+}
+.sheet.build .steps button {
+  min-width: 42px;
+  min-height: 42px;
+  margin: 0;
+  padding: 6px 9px;
+}
+.build .steps .p1 {
+  background: #a8701a;
+}
+.build .steps .p2 {
+  background: #b23a26;
+}
+.build .steps .more {
+  padding: 0;
+  background: none;
+}
+.build .steps .more button {
+  flex: 1;
+}
+.build .stock {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 6px;
+}
+.sheet.build .stock button {
+  margin: 0;
+  padding: 9px 12px;
+  text-align: left;
+}
+.build footer {
+  margin-top: 14px;
+}
+.build .open input {
+  flex: 1;
+  min-width: 0;
+  text-transform: uppercase;
+}
+@media (max-width: 560px) {
+  .build .plan {
+    grid-template-columns: minmax(0, 1fr) 84px;
+    gap: 10px;
+  }
+  .build .steps small {
+    display: none;
+  }
+}
+.sheet button.go:not(.act) {
+  background: #d9541e;
+  color: #fff;
+}
+@media (max-width: 600px) and (orientation: portrait) {
+  .hero .ways {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
+/* No room for four: the one that matters less stays out. Both are in the
+   dialogs of Settings and Time trial. */
+@media (max-width: 760px) and (orientation: landscape) {
+  .ways.rookie #builder,
+  .ways:not(.rookie) #practice {
+    display: none;
+  }
+}
+@media (max-height: 640px) and (orientation: portrait) {
+  .party {
+    padding: 4px 6px 4px 12px;
+    margin-bottom: 6px;
+    font-size: 0;
+  }
+  .party b,
+  .party button {
+    font-size: 14px;
+  }
+  .hero h1 {
+    font-size: 44px;
+  }
+}
+@media (max-width: 600px) and (max-height: 340px) {
+  .hero h1 {
+    display: none;
+  }
+  .ways small {
+    display: none;
+  }
+  .ways .two {
+    padding: 11px 6px;
+    font-size: 12.5px;
   }
 }

@@ -238,6 +238,29 @@ try {
 
   const three = await open("Cy");
   await on(three, "home");
+  // The box of the day, the season and the builder open and work.
+  await three.click("#missions");
+  await three.click("[data-claim=box]");
+  await says(three, "#toast", "coins");
+  await three.click("[data-tab=season]");
+  assert.equal(await three.locator(".track li").count(), 15);
+  await three.click("[data-tab=league]");
+  await says(three, ".rank", "Bronze");
+  await three.keyboard.press("Escape");
+  // On a small screen the builder is behind the time trials.
+  await three.click("#trial");
+  await three.click("#own");
+  await three.click("#padd");
+  await three.click("[data-add=barrels]");
+  assert.equal(await three.locator(".steps li:not(.more)").count(), 4);
+  await three.click("#ptest");
+  await on(three, "play");
+  assert.equal(
+    await three.evaluate(() => __hl.net.course.plan.list.at(-1)[0]),
+    "barrels",
+  );
+  await three.evaluate(() => __hl.app.leave());
+  await on(three, "home");
   // Who made it, one click from the home screen.
   await three.click("#about");
   assert.match(await three.textContent("#modal"), /Developed by Madhav Kalra/);

@@ -71,6 +71,9 @@ function make({ store = new Moody(), durable = false, ...options } = {}) {
 const give = (profiles, who, more) =>
   Object.assign(profiles.get(who).data, more);
 
+// The month and the week have tests of their own (social.test.js).
+const plain = ({ season, league, ...rest }) => rest;
+
 test("a player is the hash of a code, however the code is typed", async () => {
   const { profiles, store } = make(),
     who = await profiles.open("ABCD-EFGH-JKLM-NPQ9");
@@ -106,7 +109,7 @@ test("a player is the hash of a code, however the code is typed", async () => {
 test("a first visit starts with nothing, and is not worth storing", async () => {
   const { profiles, store } = make(),
     who = await profiles.open(code(1), { name: " Zoë ", avatar: 3 });
-  assert.deepEqual(profiles.view(who), {
+  assert.deepEqual(plain(profiles.view(who)), {
     name: "Zoë",
     avatar: 3,
     coins: 0,
@@ -611,7 +614,7 @@ test("a server that forgot believes the device, within limits", async () => {
     },
     { profiles, store } = make(),
     who = await profiles.open(code(1), { copy: theirs });
-  assert.deepEqual(profiles.view(who), {
+  assert.deepEqual(plain(profiles.view(who)), {
     ...theirs,
     level: levelOf(1200),
     daily: { last: TODAY, streak: 4, best: null },

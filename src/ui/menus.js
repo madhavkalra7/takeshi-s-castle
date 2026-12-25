@@ -2,7 +2,7 @@ import { SOLO, app, isHost, member, touch } from "../app.js";
 import { account } from "../account.js";
 import { $, $$, clock, closeModal, esc, modal, store, toast } from "./kit.js";
 import { ICON, WEATHER, card, course, grid, levels, skies } from "./labels.js";
-import { openMissions, tally } from "./missions.js";
+import { openMissions, tally, waiting } from "./missions.js";
 import { MEDALS, NAMES, bestTrial, medal } from "../trial.js";
 import { bindTalk, talkButton } from "./talk.js";
 import { copy, invite } from "./share.js";
@@ -10,6 +10,10 @@ import { GOOGLE } from "./icons.js";
 import { chip } from "./rewards.js";
 import { openAccount } from "./account.js";
 import { openDaily } from "./daily.js";
+import { openFriends } from "./friends.js";
+import { openBuilder } from "./build.js";
+import { count } from "../count.js";
+import { voiceOn, commentary } from "../commentary.js";
 import { openWardrobe } from "./wardrobe.js";
 import { pwa } from "../pwa.js";
 import { AVATARS } from "../people.js";
@@ -62,15 +66,16 @@ export function home() {
   const code = new URLSearchParams(location.search).get("room") || "",
     day = dailyChallenge(dayOf(Date.now())),
     rookie = !account.profile?.practiced && store("practiced") !== "1",
+    party = app.festival,
     ui = $("#ui");
   ui.className = "home";
-  ui.innerHTML = `<section class="hero"><h1>HEADLONG</h1><p>Twelve contestants. ${COURSES.length} obstacle courses. One very cold lake.</p>
+  ui.innerHTML = `<section class="hero"><h1>HEADLONG</h1><p>Twelve contestants. ${COURSES.length} obstacle courses. One very cold lake.</p>${party ? `<div class="party"><span><b>${party.name}</b>${party.text} 25% more coins in every match.</span>${party.plan ? '<button id="party">Play</button>' : ""}</div>` : ""}
   <label for="name">Your name</label><input id="name" maxlength="16" autocomplete="nickname" value="${esc(store("name") || "")}" placeholder="Player">
   <div class="row"><button class="${code ? "" : "go"}" id="solo">Play vs bots</button><button id="quick">Quick match</button></div>
   <div class="row"><button id="create">Create room</button><form id="join"><input id="code" maxlength="5" placeholder="CODE" aria-label="Room code" value="${esc(code)}"><button class="${code ? "go" : ""}">Join</button></form></div>
-  <div class="row"><button id="daily" class="two">Daily race<small>${course(day.course).name}</small></button><button id="trial" class="two">Time trial<small>Beat your ghost</small></button><button id="practice" class="two${rookie ? " new" : ""}">Warm-up<small>${rookie ? "New? Start here" : "Learn the moves"}</small></button></div></section>
+  <div class="row ways${rookie ? " rookie" : ""}"><button id="daily" class="two">Daily race<small>${course(day.course).name}</small></button><button id="trial" class="two">Time trial<small>Beat your ghost</small></button><button id="practice" class="two${rookie ? " new" : ""}">Warm-up<small>${rookie ? "New? Start here" : "Learn the moves"}</small></button><button id="builder" class="two">Builder<small>Make a course</small></button></div></section>
   <section class="wardrobe"><button id="prev" aria-label="Previous contestant">‹</button><span>${who()}</span><button id="next" aria-label="Next contestant">›</button><button id="outfit">Outfit</button></section>
-  <nav><button id="missions">Missions <b>${tally(account.profile)}</b></button><button id="account" aria-label="Your account">${chip(app.panel)}</button><button id="signin" aria-label="Sign in with Google" hidden>${GOOGLE}<span>Sign in</span></button><button id="help" aria-label="How to play"><span>How to play</span></button><button id="settings">Settings</button><button id="about">About</button><span class="phone">${phoneButtons()}</span></nav>`;
+  <nav><button id="missions"><span>Rewards</span> <b>${tally(account.profile)}</b><i class="dot" ${waiting(account.profile) ? "" : "hidden"}></i></button><button id="friends">Friends</button><button id="account" aria-label="Your account">${chip(app.panel)}</button><button id="signin" aria-label="Sign in with Google" hidden>${GOOGLE}<span>Sign in</span></button><button id="help" aria-label="How to play"><span>How to play</span></button><button id="settings">Settings</button><button id="about">About</button><span class="phone">${phoneButtons()}</span></nav>`;
   bindPhone(ui);
   $("#solo").onclick = soloDialog;
   $("#quick").onclick = () => app.enter("quick");
@@ -79,9 +84,20 @@ export function home() {
     e.preventDefault(),
     app.enter("join", { code: $("#code").value })
   );
+  $("#friends").onclick = () => (count("panel:friends"), openFriends());
+  $("#builder").onclick = () => (count("panel:builder"), openBuilder());
+  if ($("#party"))
+    $("#party").onclick = () =>
+      app.enter("solo", {
+        plan: party.plan,
+        settings: { mode: "single", bots: 11, weather: "night" },
+      });
   $("#daily").onclick = () => openDaily(app.panel);
   $("#trial").onclick = trialDialog;
-  $("#missions").onclick = () => openMissions(account.profile, soloDialog);
+  $("#missions").onclick = () => (
+    count("panel:rewards"),
+    openMissions(account.profile, soloDialog)
+  );
   $("#practice").onclick = () => app.enter("practice");
   $("#outfit").onclick = () => openWardrobe(app.panel);
   $("#account").onclick = () => openAccount(app.panel);
@@ -105,6 +121,8 @@ export function refreshChip() {
   if (!el) return;
   el.innerHTML = chip(app.panel);
   if ($("#missions b")) $("#missions b").textContent = tally(account.profile);
+  if ($("#missions .dot"))
+    $("#missions .dot").hidden = !waiting(account.profile);
   if ($("#signin")) $("#signin").hidden = !account.google || !!account.signedIn;
 }
 
@@ -120,8 +138,9 @@ export function trialDialog() {
     );
   });
   const sheet = modal(
-    `<h2>Time trial</h2><p>Alone on the course, always the same layout. Your best run comes along as a ghost.</p><div class="grid">${list.join("")}</div>`,
+    `<h2>Time trial</h2><p>Alone on the course, always the same layout. Your best run comes along as a ghost.</p><p><button id="own">Build your own course</button></p><div class="grid">${list.join("")}</div>`,
   );
+  $("#own").onclick = () => openBuilder();
   $$("[data-map]", sheet).forEach(
     (b) => (b.onclick = () => app.enter("trial", { map: b.dataset.map })),
   );
@@ -355,7 +374,7 @@ export function settings() {
         `<label class="check"><input type="checkbox" id="${k}" ${on ? "checked" : ""}> ${n}</label>`,
     )
     .join("")}
-  <div class="phone">${phoneButtons()}</div><label class="check"><input type="checkbox" id="mute" ${store("mute") === "1" ? "checked" : ""}> Hide other players' chat</label><label class="check"><input type="checkbox" id="fps" ${store("fps") === "1" ? "checked" : ""}> Show frame rate</label><label class="check"><input type="checkbox" id="saver" ${store("saver") === "1" ? "checked" : ""}> Save battery (30 frames a second)</label>${rematch ? '<button id="rematch">Rematch</button>' : ""}${lobby ? '<button id="quit">Leave match</button>' : ""}`);
+  <label class="check"><input type="checkbox" id="voice" ${voiceOn() ? "checked" : ""}> Commentator</label><div class="phone">${phoneButtons()}</div>${app.screen === "home" ? '<div class="row"><button id="how">How to play</button><button id="warm">Warm-up</button></div>' : ""}<label class="check"><input type="checkbox" id="mute" ${store("mute") === "1" ? "checked" : ""}> Hide other players' chat</label><label class="check"><input type="checkbox" id="fps" ${store("fps") === "1" ? "checked" : ""}> Show frame rate</label><label class="check"><input type="checkbox" id="saver" ${store("saver") === "1" ? "checked" : ""}> Save battery (30 frames a second)</label>${rematch ? '<button id="rematch">Rematch</button>' : ""}${lobby ? '<button id="quit">Leave match</button>' : ""}`);
   $$("[data-q]").forEach(
     (b) =>
       (b.onclick = () => (store("quality", b.dataset.q), location.reload())),
@@ -372,6 +391,12 @@ export function settings() {
         (input[k] = e.target.checked),
         store(k, e.target.checked ? "1" : "0")
       );
+  if ($("#how")) $("#how").onclick = help;
+  if ($("#warm")) $("#warm").onclick = () => app.enter("practice");
+  $("#voice").onchange = (e) => (
+    store("voice", e.target.checked ? "1" : "0"),
+    e.target.checked || commentary.clear()
+  );
   $("#mute").onchange = (e) => store("mute", e.target.checked ? "1" : "0");
   $("#fps").onchange = (e) => (
     store("fps", e.target.checked ? "1" : "0"),

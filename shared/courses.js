@@ -1,5 +1,6 @@
 import { euler } from "./sim.js";
 import { BOONS } from "./sim.js";
+import { compose, planInfo, tidyPlan } from "./plans.js";
 import { CUT, GOAL, LONG, SIDE, WIDE, lineUp } from "./football.js";
 // Every course runs towards -Z above a lake (water level y = 0).
 export const COURSES = [
@@ -236,8 +237,21 @@ export const PRACTICE = {
   time: 600,
   blurb: "Thirty seconds to learn the moves.",
 };
+// Courses that players made, as far as this side has heard of them.
+const made = new Map();
+export function register(raw) {
+  const plan = tidyPlan(raw);
+  if (!plan) return null;
+  const info = planInfo(plan);
+  made.delete(info.id);
+  made.set(info.id, info);
+  if (made.size > 500) made.delete(made.keys().next().value);
+  return info;
+}
 export const courseInfo = (id) =>
-  id === "practice" ? PRACTICE : COURSES.find((c) => c.id === id);
+  id === "practice"
+    ? PRACTICE
+    : COURSES.find((c) => c.id === id) || made.get(id);
 export const WEATHERS = ["clear", "rain", "night", "storm"];
 export function rng(seed) {
   let a = seed >>> 0;
@@ -2098,7 +2112,7 @@ export function buildCourse(id, seed = 1, weather = "clear", plain = false) {
     ];
   } else {
     b.start();
-    LAYOUT[id](b);
+    info.plan ? compose(b, info.plan) : LAYOUT[id](b);
     b.finish();
   }
   coverShots(b.parts);

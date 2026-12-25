@@ -73,7 +73,7 @@ function result(r, m) {
   return r.type === "climb" ? "still climbing" : "survived";
 }
 const row = (r, m) =>
-  `<tr class="${m.id === app.net.id ? "me" : ""}${r.keep && !m.through ? " gone" : ""}"><td${m.team != null ? ` style="box-shadow:inset 5px 0 ${TEAMS[m.team].css}"` : ""}>${placeOf(r, m)}</td><td><img src="${file(`thumbs/${AVATARS[m.avatar]}.webp`)}" alt=""></td><td>${esc(m.name)}</td><td>${result(r, m)}</td>${r.keep ? `<td>${m.through ? (r.keep > 1 ? "In" : "1st") : "Out"}</td>` : `<td>+${m.gained}</td>`}${r.rounds > 1 && !r.keep ? `<td><b>${m.score}</b></td>` : ""}</tr>`;
+  `<tr class="${m.id === app.net.id ? "me" : ""}${r.keep && !m.through ? " gone" : ""}"><td${m.team != null ? ` style="box-shadow:inset 5px 0 ${TEAMS[m.team].css}"` : ""}>${placeOf(r, m)}</td><td><img src="${file(`thumbs/${AVATARS[m.avatar]}.webp`)}" alt=""></td><td>${esc(m.name)}${m.bot || m.id === app.net.id ? "" : `<button class="befriend" data-friend="${m.id}" aria-label="Add ${esc(m.name)} as a friend">+</button>`}</td><td>${result(r, m)}</td>${r.keep ? `<td>${m.through ? (r.keep > 1 ? "In" : "1st") : "Out"}</td>` : `<td>+${m.gained}</td>`}${r.rounds > 1 && !r.keep ? `<td><b>${m.score}</b></td>` : ""}</tr>`;
 
 let gain = null,
   filed = null;
@@ -108,8 +108,8 @@ export function showResults(r, actions) {
   ${r.final ? `<div class="votes" role="group" aria-label="Vote for the next match">${r.vote.map(ballot).join("")}</div>` : ""}
   <footer><span>${r.final ? "Vote! Next match in" : "Next round in"} <b id="wait"></b></span>${
     r.final
-      ? `<button id="share" aria-label="Share">${ICON.share}</button>${isHost() ? '<button id="tolobby">Lobby</button>' : ""}`
-      : '<button class="go" data-vote="0">Ready<i></i></button>'
+      ? `<button id="clip" hidden>${ICON.film}Clip</button><button id="share" aria-label="Share">${ICON.share}</button>${isHost() ? '<button id="tolobby">Lobby</button>' : ""}`
+      : `<button id="clip" hidden>${ICON.film}Clip</button><button class="go" data-vote="0">Ready<i></i></button>`
   }</footer></section>`;
   $$("[data-vote]", ui).forEach(
     (b) =>
@@ -119,6 +119,14 @@ export function showResults(r, actions) {
         $$("[data-vote]", ui).forEach((x) =>
           x.classList.toggle("mine", x === b),
         );
+      }),
+  );
+  $$("[data-friend]", ui).forEach(
+    (b) =>
+      (b.onclick = async () => {
+        b.disabled = true;
+        if (await app.befriend(+b.dataset.friend)) b.textContent = "✓";
+        else b.disabled = false;
       }),
   );
   if ($("#share")) $("#share").onclick = actions.share;
@@ -158,6 +166,10 @@ function showTrial(r, actions) {
     !me?.done
       ? "Shorter falls, faster next time."
       : [
+          run.rival &&
+            (me.time < run.rival.time
+              ? `You beat ${esc(run.rival.name)} by ${(run.rival.time - me.time).toFixed(2)} s!`
+              : `${esc(run.rival.name)} is still ${(me.time - run.rival.time).toFixed(2)} s ahead.`),
           run.record
             ? run.before
               ? `New best, ${(run.before - me.time).toFixed(2)} s faster.`
@@ -165,11 +177,16 @@ function showTrial(r, actions) {
             : `Your best is still ${clock(run.before)}.`,
           next >= 0
             ? `${NAMES[next]} takes ${clock(goals[next])}.`
-            : "There is nothing left to win here but time.",
-        ].join(" ")
+            : goals.length
+              ? "There is nothing left to win here but time."
+              : "",
+        ]
+          .filter(Boolean)
+          .join(" ")
   }</p>
-  <footer><button class="go" id="once">Try again</button><button id="other">Other course</button><button id="home">Home</button></footer></section>`;
+  <footer><button class="go" id="once">Try again</button>${me?.done ? '<button id="dare">Dare a friend</button>' : ""}<button id="other">Other course</button><button id="home">Home</button></footer></section>`;
   $("#once").onclick = actions.again;
+  if ($("#dare")) $("#dare").onclick = actions.dare;
   $("#other").onclick = actions.trials;
   $("#home").onclick = actions.home;
 }

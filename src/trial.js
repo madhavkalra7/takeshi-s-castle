@@ -39,9 +39,12 @@ function load(id) {
   }
 }
 export class Trial {
-  begin(id) {
+  // rival: somebody else's run to race against, from a link
+  begin(id, rival = null) {
     this.id = id;
-    this.ghost = load(id);
+    this.own = load(id);
+    this.rival = rival?.course === id ? rival : null;
+    this.ghost = this.rival || this.own;
     this.at = [];
     this.splits = [];
     this.last = -1;
@@ -73,8 +76,14 @@ export class Trial {
   }
   // -> {record, before}
   finish(time) {
-    const before = this.ghost?.time || 0,
+    const before = this.own?.time || 0,
       record = !before || time < before;
+    this.run = {
+      id: this.id,
+      time,
+      at: [...this.at],
+      splits: [...this.splits],
+    };
     if (record)
       try {
         store(
@@ -84,7 +93,12 @@ export class Trial {
       } catch {
         // No room on the device: the time just does not count next time.
       }
-    return { record, before };
+    const { rival } = this;
+    return {
+      record,
+      before,
+      ...(rival && { rival: { name: rival.name, time: rival.time } }),
+    };
   }
   // Where the ghost is, the way drawPerson() wants to know.
   pose(tick) {

@@ -125,6 +125,8 @@ export function updateHud(now, places, onCount) {
       goal = (MEDALS[c.id] || []).findLastIndex((s) => !best || s < best);
     el.textContent = t < 0 ? "" : clock(ran);
     $("#sub").textContent = [
+      app.trial.rival &&
+        `${app.trial.rival.name} ${clock(app.trial.rival.time)}`,
       best && `Your best ${clock(best)}`,
       goal >= 0 && `${NAMES[goal]} ${clock(MEDALS[c.id][goal])}`,
     ]

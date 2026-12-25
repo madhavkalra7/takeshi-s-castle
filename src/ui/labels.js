@@ -50,9 +50,11 @@ export const LEVELS = ["easy", "normal", "hard"];
 
 const best = (id) => +store("best-" + id);
 const art = (id) =>
-  SPECIAL[id]
-    ? `<i class="art">${{ show: "5", knockout: "KO", lastlight: "6" }[id] || "?"}</i>`
-    : `<img src="${file(`shots/${id}.webp`)}" alt="" loading="lazy">`;
+  courseInfo(id)?.plan
+    ? '<i class="art">DIY</i>'
+    : SPECIAL[id]
+      ? `<i class="art">${{ show: "5", knockout: "KO", lastlight: "6" }[id] || "?"}</i>`
+      : `<img src="${file(`shots/${id}.webp`)}" alt="" loading="lazy">`;
 // `note` replaces the line with the kind of course.
 export function card(c, on, note) {
   const kind = c.kind || (c.egg ? "Egg race" : KIND[c.type]);
@@ -71,6 +73,7 @@ export const ICON = {
   ),
   again: icon('<path d="M5 12a7 7 0 1 0 2.3-5.2"/><path d="M4.5 4v4.2h4.2"/>'),
   menu: icon('<path d="M4 7h16M4 12h16M4 17h16"/>'),
+  film: icon('<path d="M4 7h11v10H4zM15 11l5-3v8l-5-3"/>'),
   share: icon(
     '<path d="M12 15V4M8 7.5 12 3.5l4 4"/><path d="M6 11H5v9h14v-9h-1"/>',
   ),

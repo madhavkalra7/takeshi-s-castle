@@ -81,6 +81,7 @@ const forecast = (last) => {
 };
 // Courses that can be run against the clock.
 const timed = (id) =>
+  courseInfo(id)?.plan ||
   COURSES.some((c) => c.id === id && ["race", "climb"].includes(c.type));
 const costume = () => ({
   ...PLAIN,
@@ -209,7 +210,11 @@ export class Room {
       return false;
     const t = this.settings;
     if (s.mode === "single" || LONG.includes(s.mode)) t.mode = s.mode;
-    if (s.map === "random" || COURSES.some((c) => c.id === s.map))
+    if (
+      s.map === "random" ||
+      courseInfo(s.map)?.plan ||
+      COURSES.some((c) => c.id === s.map)
+    )
       t.map = s.map;
     if (Number.isInteger(s.bots)) t.bots = Math.max(0, Math.min(11, s.bots));
     if (DIFFICULTY.includes(s.difficulty)) t.difficulty = s.difficulty;
@@ -238,6 +243,8 @@ export class Room {
       host: this.host,
       phase: this.phase,
       settings: this.settings,
+      // A course that players built: the others have never heard of it.
+      plan: courseInfo(this.settings.map)?.plan,
       round: this.round,
       rounds: this.playlist.length,
       members: this.members.map((m) => ({
@@ -479,6 +486,7 @@ export class Room {
       plain: !this.gifts(),
       keep: this.keep,
       course: this.course.id,
+      plan: this.course.plan,
       seed: this.seed,
       weather: this.weather,
       mode: this.settings.mode,

@@ -8,6 +8,7 @@ export function offer(profile, kind, id) {
   if (!profile || !i) return { state: "wait" };
   if (profile.look?.[kind] === id) return { state: "worn" };
   if (!i.price || profile.owned?.[kind]?.includes(id)) return { state: "own" };
+  if (i.season) return { state: "season" };
   if ((i.level || 1) > profile.level) return { state: "level", need: i.level };
   if (i.price > profile.coins)
     return { state: "poor", need: i.price - profile.coins };
@@ -40,6 +41,7 @@ export function until(ms) {
   const m = Math.floor(ms / 6e4);
   if (m < 1) return "less than a minute";
   const h = Math.floor(m / 60);
+  if (h >= 48) return `${Math.floor(h / 24)} days`;
   return h ? `${h} h ${m % 60} min` : `${m} min`;
 }
 export const number = (n) => Math.round(n).toLocaleString("en");

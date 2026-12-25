@@ -11,20 +11,33 @@ import { openStore } from "./store.js";
 import { Profiles } from "./profiles.js";
 import { google } from "./google.js";
 import { serveGame } from "./static.js";
+import { Social, Stats, sameKey, statsPage } from "./social.js";
 import { TICK } from "../shared/sim.js";
 import { pack } from "../shared/wire.js";
 import { FREE_EMOTES, PHRASES, PLAIN } from "../shared/catalog.js";
 import { dayOf } from "../shared/daily.js";
+import { festivalOn } from "../shared/festival.js";
+import { courseInfo, register } from "../shared/courses.js";
 
 const app = express(),
   http = createServer(app),
-  io = new Server(http, { maxHttpBufferSize: 8192, perMessageDeflate: false });
+  io = new Server(http, { maxHttpBufferSize: 24576, perMessageDeflate: false });
 const rooms = new Map(),
   now = () => performance.now() / 1000;
 const MAX_ROOMS = Number(process.env.MAX_ROOMS) || 60;
 const store = await openStore(),
   profiles = new Profiles(store),
-  signin = google();
+  signin = google(),
+  stats = new Stats(store),
+  // Friends are told things on every device they have open.
+  seats = (tag) =>
+    [...(social.here.get(tag) ?? [])].flatMap(
+      (id) => io.sockets.sockets.get(id) ?? [],
+    ),
+  social = new Social(store, profiles, {
+    tell: (tag, event, data) => seats(tag).forEach((s) => s.emit(event, data)),
+    room: (tag) => seats(tag).find((s) => s.data.room)?.data.room ?? null,
+  });
 app.disable("x-powered-by");
 app.get("/health", (_req, res) =>
   res.json({
@@ -36,12 +49,40 @@ app.get("/health", (_req, res) =>
   }),
 );
 signin.routes(app);
+// Only for whoever runs the game: set STATS_KEY and open /stats?key=...
+app.get("/stats", async (req, res) => {
+  if (!sameKey(req.query.key ?? "", process.env.STATS_KEY))
+    return res.status(404).type("text").send("Not found");
+  res.set("Cache-Control", "no-store").set("Referrer-Policy", "no-referrer");
+  res.send(
+    statsPage(
+      await stats.read(Math.min(60, Math.max(1, Number(req.query.days) || 14))),
+    ),
+  );
+});
 
 if (
   process.env.NODE_ENV === "production" ||
   process.argv.includes("--production")
 ) {
-  serveGame(app, fileURLToPath(new URL("../dist", import.meta.url)));
+  serveGame(app, fileURLToPath(new URL("../dist", import.meta.url)), {
+    // A shared race or course says so in the preview of its link.
+    async preview({ race, course }) {
+      if (typeof race === "string") {
+        const r = await social.race(race);
+        return r.ok
+          ? `${r.name} ran ${courseInfo(r.course)?.name} in ${r.time.toFixed(2)} s. Can you beat it?`
+          : null;
+      }
+      if (typeof course === "string") {
+        const r = await social.course(course);
+        return r.ok
+          ? `${r.plan.name}, a course built by ${r.plan.by}. Come and race.`
+          : null;
+      }
+      return null;
+    },
+  });
 } else {
   const { createServer: createVite } = await import("vite");
   const vite = await createVite({
@@ -81,7 +122,14 @@ function tell(m, event, data) {
   if (to) io.to(to).emit(event, data);
 }
 const hooks = {
-  round: (m, what) => reward(m, profiles.round(m.who, what)),
+  round: (m, what) =>
+    reward(
+      m,
+      profiles.round(m.who, {
+        ...what,
+        festival: festivalOn(dayOf(Date.now()))?.name,
+      }),
+    ),
   practice: (m) => reward(m, profiles.practice(m.who)),
   daily: (m, date, time) =>
     profiles
@@ -178,7 +226,8 @@ io.on("connection", (socket) => {
   };
   const drop = () => {
     if (socket.data.who) profiles.close(socket.data.who);
-    socket.data.who = null;
+    if (socket.data.tag) social.gone(socket.data.tag, socket.id);
+    socket.data.who = socket.data.tag = null;
   };
   const mine = (d) => ({
     ok: true,
@@ -227,6 +276,8 @@ io.on("connection", (socket) => {
     }
     drop();
     socket.data.who = who;
+    socket.data.tag = await social.arrive(who, socket.id);
+    if (!socket.connected) return drop();
     show();
     reply(mine(how));
   });
@@ -248,6 +299,84 @@ io.on("connection", (socket) => {
     show();
     reply(mine());
   });
+  // The daily box, a step of the season, or coins that wait.
+  on("claim", (d, reply) => {
+    if (fiddling(reply)) return;
+    const { who, m } = socket.data;
+    if (!who) return reply({ error: "Still opening your account." });
+    const r = profiles.claim(who, d?.what, d?.i);
+    if (r.error) return reply(r);
+    if (m) show();
+    reply(mine(r));
+  });
+  // Friends. Each of these may wait for the database, so they are rationed.
+  const friendly = (fn) => async (d, reply, room) => {
+    if (busy(20)) return reply({ error: "Too many requests. Wait a moment." });
+    const { who } = socket.data;
+    if (!who) return reply({ error: "Still opening your account." });
+    reply(await fn(who, d, room));
+  };
+  on(
+    "friends",
+    friendly((who) => social.list(who)),
+  );
+  on(
+    "befriend",
+    friendly((who, d, room) => {
+      // By code, or somebody in the same room.
+      const m = room?.members.find((x) => x.id === d?.id && !x.bot && x.who);
+      return social.befriend(who, m ? profiles.view(m.who)?.tag : d?.tag);
+    }),
+  );
+  on(
+    "unfriend",
+    friendly((who, d) => social.unfriend(who, d?.tag)),
+  );
+  on(
+    "invite",
+    friendly((who, d, room) =>
+      room && !room.solo
+        ? social.invite(who, d?.tag, room.code)
+        : { error: "Open a room first." },
+    ),
+  );
+  // "Beat my time": the run that has just ended in this room.
+  on("dare", async (d, reply, room, m) => {
+    if (busy(8)) return reply({ error: "Too many requests. Wait a moment." });
+    const { who } = socket.data;
+    if (!who || room?.settings.mode !== "trial" || !m.p?.done)
+      return reply({ error: "Finish a time trial first." });
+    const r = await social.dare(who, {
+      course: room.course.id,
+      time: +(m.p.done / TICK).toFixed(2),
+      ghost: d?.ghost,
+      splits: d?.splits,
+    });
+    if (r.ok) stats.add("share:race");
+    reply(r);
+  });
+  on("race", async (d, reply) => {
+    if (busy(20)) return reply({ error: "Too many requests. Wait a moment." });
+    reply(await social.race(d?.code));
+  });
+  on("publish", async (d, reply) => {
+    if (busy(6)) return reply({ error: "Too many requests. Wait a moment." });
+    if (!socket.data.who)
+      return reply({ error: "Still opening your account." });
+    const r = await social.build(socket.data.who, d?.plan);
+    if (r.ok) stats.add("share:course");
+    reply(r);
+  });
+  on("course", async (d, reply) => {
+    if (busy(20)) return reply({ error: "Too many requests. Wait a moment." });
+    reply(await social.course(d?.code));
+  });
+  let counted = 0;
+  on("count", (d) => {
+    if (Array.isArray(d))
+      for (const k of d.slice(0, 8))
+        if (typeof k === "string" && counted++ < 400) stats.add(k);
+  });
   // Today's board, or that of the day a run was started on.
   on("daily", async (d, reply) => {
     if (busy(20)) return reply({ error: "Too many requests. Wait a moment." });
@@ -262,8 +391,12 @@ io.on("connection", (socket) => {
   on("forget", async (_d, reply, room, m) => {
     const { who } = socket.data;
     if (!who) return reply({ error: "There is nothing to delete." });
+    const { tag, made } = profiles.get(who)?.data ?? {};
     const r = await profiles.forget(who);
     if (r.error) return reply(r);
+    await social
+      .forget({ tag, made })
+      .catch((e) => console.error("forget", e.message));
     drop();
     if (m) {
       Object.assign(m, { who: null, level: 0, look: PLAIN });
@@ -295,6 +428,12 @@ io.on("connection", (socket) => {
       if (socket.data.room && socket.data.m !== r.m) detach(socket, true);
       attach(socket, room, r.m);
       return reply(welcome(room, r.m));
+    }
+    // A course somebody built travels with the wish to play it.
+    const built = d.plan && register(d.plan);
+    if (built) {
+      if (d.mode === "trial") d.map = built.id;
+      else d.settings = { ...d.settings, map: built.id };
     }
     const alone = ["practice", "daily", "trial"].includes(d.mode);
     if (d.mode === "join") {
@@ -354,6 +493,7 @@ io.on("connection", (socket) => {
     if (!room || room.host !== m.id)
       return reply({ error: "Only the host can change settings." });
     if (fiddling(reply)) return;
+    if (d?.plan) d = { ...d, map: register(d.plan)?.id };
     reply(
       room.configure(d)
         ? { ok: true }
@@ -464,8 +604,9 @@ setInterval(() => {
 for (const signal of ["SIGTERM", "SIGINT"])
   process.once(signal, async () => {
     await Promise.race([
-      profiles
+      stats
         .flush()
+        .then(() => profiles.flush())
         .then(() => store.close())
         .catch((e) => console.error("closing", e.message)),
       new Promise((r) => setTimeout(r, 5000)),

@@ -107,10 +107,10 @@ export class Fx {
         Math.sin(a) * s,
         0.09 + Math.random() * 0.24,
         0.8 + Math.random() * 0.6,
-        0xeaf5f6,
-        0.35,
-        12,
-        0.62,
+        this.powder ? this.palette[i % this.palette.length] : 0xeaf5f6,
+        this.powder ? 0.7 : 0.35,
+        this.powder ? 7 : 12,
+        this.powder ? 0.8 : 0.62,
       );
     }
     for (let k = 0; k < 2; k++) {
@@ -138,7 +138,9 @@ export class Fx {
       );
   }
   confetti(x, y, z, n = 90) {
-    const C = [0xe8462f, 0xf2b632, 0x22a39a, 0xf4efe2, 0x3b7bd4];
+    const C = this.palette || [
+      0xe8462f, 0xf2b632, 0x22a39a, 0xf4efe2, 0x3b7bd4,
+    ];
     for (let i = 0; i < n; i++)
       this.emit(
         x + (Math.random() - 0.5) * 9,
@@ -154,6 +156,32 @@ export class Fx {
         3.4,
         1,
       );
+  }
+  // A rocket that has just gone off.
+  firework(x, y, z, size = 1) {
+    const C = this.palette || [0xffd257, 0xff6b9d, 0x4bc3ff],
+      a = C[Math.floor(Math.random() * C.length)],
+      b = C[Math.floor(Math.random() * C.length)];
+    for (let i = 0; i < 64; i++) {
+      const u = Math.random() * 2 - 1,
+        t = Math.random() * 6.283,
+        r = Math.sqrt(1 - u * u),
+        v = (7 + Math.random() * 1.6) * size;
+      this.emit(
+        x,
+        y,
+        z,
+        Math.cos(t) * r * v,
+        u * v + 1.5,
+        Math.sin(t) * r * v,
+        (0.3 + Math.random() * 0.25) * size,
+        1.3 + Math.random() * 0.9,
+        i % 3 ? a : b,
+        0,
+        3.2,
+        1,
+      );
+    }
   }
   burst(o, n, color, speed = 4) {
     for (let i = 0; i < n; i++)

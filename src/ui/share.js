@@ -41,6 +41,29 @@ export async function invite() {
   if (!(await native({ title: "HEADLONG", text, url: link(code) })))
     dialog("Invite friends", text, link(code));
 }
+// Any link of the game with a few words.
+export async function send(title, text, url) {
+  if (!(await native({ title: "HEADLONG", text, url })))
+    dialog(title, text, url);
+}
+// A film of the last fall. Phones hand it to WhatsApp or Instagram themselves.
+export async function film(file, text) {
+  if (
+    navigator.canShare?.({ files: [file] }) &&
+    (await native({
+      title: "HEADLONG",
+      text: `${text} ${link()}`,
+      files: [file],
+    }))
+  )
+    return;
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(file);
+  a.download = file.name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  toast("Clip saved.");
+}
 // A result, with a picture when the podium has just taken one.
 export async function boast(text, photo) {
   const files = photo && [

@@ -1,5 +1,6 @@
 // Which tune plays where. Places take turns through their list, so two visits
 // in a row never sound the same.
+import { LOOPS } from "./music.js";
 const FAST = ["funk", "latin", "boogie", "pfunk", "chacha", "house"],
   SLOW = ["bossa", "neosoul", "velvet", "midnight"],
   // Courses to be careful on, rather than quick.
@@ -25,7 +26,7 @@ export function tuneFor(place) {
   turns.set(place, n + 1);
   if (LISTS[place]) return LISTS[place][n % LISTS[place].length];
   // First a groove, the next time the tune of the course.
-  if (n % 2) return place;
+  if (n % 2 && LOOPS[place]) return place;
   const list = CALM.includes(place) ? SLOW : FAST;
   return list[race++ % list.length];
 }
