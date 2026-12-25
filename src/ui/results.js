@@ -1,3 +1,4 @@
+import { file } from "../files.js";
 import { SOLO, app, isHost, member } from "../app.js";
 import { MEDALS, NAMES, medal } from "../trial.js";
 import { account } from "../account.js";
@@ -72,7 +73,7 @@ function result(r, m) {
   return r.type === "climb" ? "still climbing" : "survived";
 }
 const row = (r, m) =>
-  `<tr class="${m.id === app.net.id ? "me" : ""}${r.keep && !m.through ? " gone" : ""}"><td${m.team != null ? ` style="box-shadow:inset 5px 0 ${TEAMS[m.team].css}"` : ""}>${placeOf(r, m)}</td><td><img src="/game/thumbs/${AVATARS[m.avatar]}.webp" alt=""></td><td>${esc(m.name)}</td><td>${result(r, m)}</td>${r.keep ? `<td>${m.through ? (r.keep > 1 ? "In" : "1st") : "Out"}</td>` : `<td>+${m.gained}</td>`}${r.rounds > 1 && !r.keep ? `<td><b>${m.score}</b></td>` : ""}</tr>`;
+  `<tr class="${m.id === app.net.id ? "me" : ""}${r.keep && !m.through ? " gone" : ""}"><td${m.team != null ? ` style="box-shadow:inset 5px 0 ${TEAMS[m.team].css}"` : ""}>${placeOf(r, m)}</td><td><img src="${file(`thumbs/${AVATARS[m.avatar]}.webp`)}" alt=""></td><td>${esc(m.name)}</td><td>${result(r, m)}</td>${r.keep ? `<td>${m.through ? (r.keep > 1 ? "In" : "1st") : "Out"}</td>` : `<td>+${m.gained}</td>`}${r.rounds > 1 && !r.keep ? `<td><b>${m.score}</b></td>` : ""}</tr>`;
 
 let gain = null,
   filed = null;

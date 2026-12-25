@@ -106,7 +106,13 @@ Without it they go to a file in `DATA_DIR` (default `data/`). Hosts with a tempo
 
 ## Graphics settings
 
-Low, Medium, High and Ultra are chosen from the graphics chip and can be changed in Settings. The frame rate is capped at 60, and internal resolution drops when a device cannot keep up.
+Low, Medium, High and Ultra are chosen from the graphics chip and can be changed in Settings. The frame rate is capped at 60, and internal resolution drops when a device cannot keep up. "Save battery" in Settings caps it at 30.
+
+Low and Medium load lighter skies and rocks. `tools/smaller.py` and `tools/lite.mjs` make those copies; run them again after changing an original.
+
+## Loading
+
+The build gives every file under `/game/` a fingerprint in its address and stores compressed copies of text files (`tools/files.js`). The server lets browsers keep fingerprinted files for a year, so an update only sends what changed.
 
 ## Hosting
 

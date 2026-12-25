@@ -1,6 +1,7 @@
 import { $, esc, store } from "./kit.js";
 import { KIND, WEATHER, course } from "./labels.js";
 import { progress } from "../assets.js";
+import { file } from "../files.js";
 
 // What covers the screen while something loads: the opening of the game, which
 // is already in index.html, and after that a title card for the next course.
@@ -107,7 +108,7 @@ async function roll() {
   const late = setTimeout(title, PATIENCE);
   try {
     const size = innerWidth < innerHeight ? "tall" : "wide",
-      r = await fetch(`/game/intro/${size}.mp4`, { signal: stop.signal });
+      r = await fetch(file(`intro/${size}.mp4`), { signal: stop.signal });
     if (!r.ok) throw new Error("no film");
     const url = URL.createObjectURL(await r.blob());
     if (!opening || cover.dataset.act === "title") return;
@@ -197,7 +198,7 @@ export function raise(info) {
   cover.dataset.kind = c ? "course" : "plain";
   $("#cover .slides").innerHTML =
     c && c.id !== "practice"
-      ? `<img src="/game/shots/${c.id}.webp" alt="">`
+      ? `<img src="${file(`shots/${c.id}.webp`)}" alt="">`
       : '<img src="/share.jpg" alt="" class="soft">';
   if (c) {
     const line = [

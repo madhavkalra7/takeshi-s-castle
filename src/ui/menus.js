@@ -339,7 +339,7 @@ export function settings() {
         `<label class="check"><input type="checkbox" id="${k}" ${on ? "checked" : ""}> ${n}</label>`,
     )
     .join("")}
-  <div class="phone">${phoneButtons()}</div><label class="check"><input type="checkbox" id="mute" ${store("mute") === "1" ? "checked" : ""}> Hide other players' chat</label><label class="check"><input type="checkbox" id="fps" ${store("fps") === "1" ? "checked" : ""}> Show frame rate</label>${rematch ? '<button id="rematch">Rematch</button>' : ""}${lobby ? '<button id="quit">Leave match</button>' : ""}`);
+  <div class="phone">${phoneButtons()}</div><label class="check"><input type="checkbox" id="mute" ${store("mute") === "1" ? "checked" : ""}> Hide other players' chat</label><label class="check"><input type="checkbox" id="fps" ${store("fps") === "1" ? "checked" : ""}> Show frame rate</label><label class="check"><input type="checkbox" id="saver" ${store("saver") === "1" ? "checked" : ""}> Save battery (30 frames a second)</label>${rematch ? '<button id="rematch">Rematch</button>' : ""}${lobby ? '<button id="quit">Leave match</button>' : ""}`);
   $$("[data-q]").forEach(
     (b) =>
       (b.onclick = () => (store("quality", b.dataset.q), location.reload())),
@@ -360,6 +360,10 @@ export function settings() {
   $("#fps").onchange = (e) => (
     store("fps", e.target.checked ? "1" : "0"),
     document.body.classList.toggle("fps", e.target.checked)
+  );
+  $("#saver").onchange = (e) => (
+    (app.saver = e.target.checked),
+    store("saver", app.saver ? "1" : "0")
   );
   bindPhone($("#modal"));
   if (rematch)

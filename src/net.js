@@ -2,53 +2,50 @@ import { io } from "socket.io-client";
 import { World, step, TICK, DT } from "../shared/sim.js";
 import { buildCourse } from "../shared/courses.js";
 import { footwork, teamOf } from "../shared/football.js";
+import { BODY, unpack } from "../shared/wire.js";
 // Client-side prediction: the local contestant runs ahead of the server by one
 // trip plus a small cushion; rivals are rolled forward to the same tick, so
 // everyone and every hazard on screen share one moment in time.
-const FIELDS = [
-  "x",
-  "y",
-  "z",
-  "vx",
-  "vy",
-  "vz",
-  "yaw",
-  "ground",
-  "air",
-  "stun",
-  "safe",
-  "dive",
-  "diveCd",
-  "jumpBuf",
-  "jumped",
-  "down",
-  "cp",
-  "done",
-  "out",
-  "slip",
-  "gx",
-  "gy",
-  "gz",
-  "slot",
-  "egg",
-  "lost",
-  "rope",
-  // Football: at their feet, the run-up of a shot, and breath.
-  "ball",
-  "charge",
-  "shot",
-  "wind",
-  "tired",
-  "pace",
-  // Power-ups, and who holds a bomb.
-  "boon",
-  "boonFor",
-  "bomb",
-  "crown",
-];
+// A correction must not show. What is drawn keeps the place and the speed it had
+// and glides over to where the body really is: a spring without a bounce, which
+// starts gently, where a plain fade would start with a jerk.
+const still = () => ({ x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0 }),
+  // Stiffer is nearer the truth, softer is smoother; 18 suits both (measured).
+  STIFF = 18,
+  AXES = ["x", "y", "z"];
+function carry(e, old, p, knocked) {
+  for (const k of AXES) {
+    e[k] += old[k] - p[k];
+    // Whoever is hit changes speed at once: that is the point of a hit.
+    if (!knocked) e["v" + k] += old["v" + k] - p["v" + k];
+  }
+}
+function glide(e, dt, stiff) {
+  const k = Math.exp(-stiff * dt);
+  for (const a of AXES) {
+    const s = (e["v" + a] + stiff * e[a]) * dt;
+    e["v" + a] = (e["v" + a] - stiff * s) * k;
+    e[a] = (e[a] + s) * k;
+  }
+}
+const mark = (p) => ({
+  x: p.x,
+  y: p.y,
+  z: p.z,
+  vx: p.vx || 0,
+  vy: p.vy || 0,
+  vz: p.vz || 0,
+});
 export class Net {
   constructor() {
-    this.socket = io({ transports: ["websocket", "polling"] });
+    this.socket = io({
+      transports: ["websocket", "polling"],
+      // Says that snapshots may come as bytes.
+      auth: { wire: 1 },
+    });
+    this.socket.on("w", (rest, bytes) =>
+      this.snapshot({ ...rest, ...unpack(bytes) }),
+    );
     this.rtt = 0.06;
     this.id = 0;
     this.reset();
@@ -84,7 +81,7 @@ export class Net {
     this.acc = 0;
     this.offsets = [];
     this.pending = [];
-    this.err = { x: 0, y: 0, z: 0 };
+    this.err = still();
     this.endAt = 0;
     this.recent = [];
     this.latest = null;
@@ -149,14 +146,14 @@ export class Net {
             safe: 0,
             air: 0,
           },
-          err: { x: 0, y: 0, z: 0 },
+          err: still(),
           fresh: true,
           prev: null,
         }),
       );
     const p = g.p,
       sp = Math.hypot(a[5], a[7]),
-      old = { x: p.x, y: p.y, z: p.z };
+      old = mark(p);
     const was = g.flags || 0;
     g.flags = f;
     g.boon = (f >> 9) & 3;
@@ -201,10 +198,8 @@ export class Net {
         step(this.world, p, g.input, t, DT, true);
     if (!g.fresh) {
       const e = g.err;
-      e.x += old.x - p.x;
-      e.y += old.y - p.y;
-      e.z += old.z - p.z;
-      if (Math.hypot(e.x, e.y, e.z) > 4) e.x = e.y = e.z = 0;
+      carry(e, old, p, g.event & 2);
+      if (Math.hypot(e.x, e.y, e.z) > 4) g.err = still();
     }
     g.prev = { x: p.x, y: p.y, z: p.z };
     g.fresh = false;
@@ -235,18 +230,17 @@ export class Net {
       return;
     if (!h && tick > this.tick) return;
     const p = this.me,
-      old = [p.x, p.y, p.z];
-    for (const f of FIELDS) p[f] = srv[f];
+      old = mark(p),
+      hurt = p.stun > 0;
+    for (const f of BODY) p[f] = srv[f];
     for (let t = tick + 1; t <= this.tick; t++) {
       const rec = this.history.get(t);
       this.move(p, rec?.input || { x: 0, z: 0 }, t, true);
       if (rec) this.record(t, rec.input);
     }
     const e = this.err;
-    e.x += old[0] - p.x;
-    e.y += old[1] - p.y;
-    e.z += old[2] - p.z;
-    if (Math.hypot(e.x, e.y, e.z) > 3) e.x = e.y = e.z = 0;
+    carry(e, old, p, !hurt && p.stun > 0);
+    if (Math.hypot(e.x, e.y, e.z) > 3) this.err = still();
     this.prev = { x: p.x, y: p.y, z: p.z };
   }
   record(t, input) {
@@ -343,9 +337,8 @@ export class Net {
       this.socket.volatile.emit("in", this.recent);
       this.pending = [];
     }
-    const k = Math.exp(-dt * 11);
-    for (const e of [this.err, ...[...this.ghosts.values()].map((g) => g.err)])
-      ((e.x *= k), (e.y *= k), (e.z *= k));
+    glide(this.err, dt, STIFF);
+    for (const g of this.ghosts.values()) glide(g.err, dt, STIFF);
     this.world.prune(Math.floor(this.tick) - 40);
     return ev;
   }

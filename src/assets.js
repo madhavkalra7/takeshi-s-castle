@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { HDRLoader } from "three/addons/loaders/HDRLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-const BASE = "/game/";
+import { file, half } from "./files.js";
 const gltf = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder),
   images = new THREE.TextureLoader(),
   hdr = new HDRLoader();
@@ -30,21 +30,21 @@ function once(key, make) {
   }
   return cache.get(key);
 }
-export const model = (path) => once(path, () => gltf.loadAsync(BASE + path));
+export const model = (path) => once(path, () => gltf.loadAsync(file(path)));
 export const json = (path) =>
   once(path, async () => {
-    const r = await fetch(BASE + path);
+    const r = await fetch(file(path));
     if (!r.ok) throw new Error(`${path}: ${r.status}`);
     return r.json();
   });
 export const environment = (path) =>
-  once(path, () => hdr.loadAsync(BASE + path));
+  once(path, () => hdr.loadAsync(file(path)));
 export function texture(
   path,
   { srgb = true, repeat = true, max = 1024, anisotropy = 4 } = {},
 ) {
   return once(path + max, async () => {
-    let t = await images.loadAsync(BASE + path);
+    let t = await images.loadAsync(file(max < 1024 ? half(path) : path));
     if (max < t.image.width) {
       const c = document.createElement("canvas");
       c.width = max;

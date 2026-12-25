@@ -5,6 +5,7 @@ import { dailyChallenge, dayOf } from "../../shared/daily.js";
 import { bust, icon } from "./icons.js";
 import { panel } from "./panel.js";
 import { many, number, streak, until } from "./rules.js";
+import { file } from "../files.js";
 
 const SKY = {
   clear: "Clear day",
@@ -47,7 +48,7 @@ export function openDaily(app) {
     const i = courseInfo(c.course);
     $("figure", box).className = c.weather;
     $("figure", box).innerHTML =
-      `<img src="/game/shots/${c.course}.webp" alt=""><figcaption><small>Daily challenge, ${date(c.date)}</small><h2>${i.name}</h2><span>${icon(c.weather)}${SKY[c.weather]}</span><span class="left"></span></figcaption>`;
+      `<img src="${file(`shots/${c.course}.webp`)}" alt=""><figcaption><small>Daily challenge, ${date(c.date)}</small><h2>${i.name}</h2><span>${icon(c.weather)}${SKY[c.weather]}</span><span class="left"></span></figcaption>`;
     // A course without a picture yet shows the painted card behind it.
     $("figure img", box).onerror = (e) => e.target.remove();
     drawTime();

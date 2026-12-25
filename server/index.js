@@ -2,7 +2,6 @@ import "./env.js";
 import express from "express";
 import { createServer } from "node:http";
 import { randomInt } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { Server } from "socket.io";
 import { Room, clampAvatar } from "./room.js";
@@ -11,7 +10,9 @@ import { cleanName } from "./names.js";
 import { openStore } from "./store.js";
 import { Profiles } from "./profiles.js";
 import { google } from "./google.js";
+import { serveGame } from "./static.js";
 import { TICK } from "../shared/sim.js";
+import { pack } from "../shared/wire.js";
 import { FREE_EMOTES, PHRASES, PLAIN } from "../shared/catalog.js";
 import { dayOf } from "../shared/daily.js";
 
@@ -40,36 +41,7 @@ if (
   process.env.NODE_ENV === "production" ||
   process.argv.includes("--production")
 ) {
-  const dist = fileURLToPath(new URL("../dist", import.meta.url)),
-    page = readFile(dist + "/index.html", "utf8").catch(() => null);
-  // Chat apps show a picture under a shared link, but only want full addresses.
-  app.get("/", async (req, res, next) => {
-    const html = await page,
-      host = /^[\w.-]+(:\d+)?$/.exec(req.get("host") ?? ""),
-      https = req.secure || /^https\b/.test(req.get("x-forwarded-proto") ?? "");
-    if (!html || !host) return next();
-    res
-      .set("Cache-Control", "no-cache")
-      .type("html")
-      .send(
-        html.replace(
-          'content="/share.jpg"',
-          `content="http${https ? "s" : ""}://${host[0]}/share.jpg"`,
-        ),
-      );
-  });
-  app.use(
-    "/assets",
-    express.static(dist + "/assets", { immutable: true, maxAge: "1y" }),
-  );
-  app.use(
-    express.static(dist, {
-      maxAge: "1h",
-      setHeaders: (res, p) =>
-        /(\.html|sw\.js|\.webmanifest)$/.test(p) &&
-        res.setHeader("Cache-Control", "no-cache"),
-    }),
-  );
+  serveGame(app, fileURLToPath(new URL("../dist", import.meta.url)));
 } else {
   const { createServer: createVite } = await import("vite");
   const vite = await createVite({
@@ -465,10 +437,14 @@ setInterval(() => {
       try {
         room.advance();
         if (room.phase !== "play" || beat % 3) continue;
-        const snap = room.snapshot();
+        const snap = room.snapshot(),
+          { p: rows, ...rest } = snap;
         for (const m of room.members) {
-          if (!m.socket) continue;
-          io.to(m.socket).emit("s", m.p ? { ...snap, me: m.p } : snap);
+          const s = m.socket && io.sockets.sockets.get(m.socket);
+          if (!s) continue;
+          // A page from before the last update still reads the long form.
+          if (s.handshake.auth?.wire) s.emit("w", rest, pack(rows, m.p));
+          else s.emit("s", m.p ? { ...snap, me: m.p } : snap);
         }
       } catch (e) {
         console.error("room", room.code, e);

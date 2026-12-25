@@ -533,6 +533,17 @@ export function standPlan(course) {
   return stands;
 }
 
+// Where the sun or moon stands in each panorama, measured on the originals.
+// tools/smaller.py takes it out of the lighting files: the game has a light of
+// its own for that.
+const SUNS = {
+  lakeside: [0.6289, 0.5553],
+  lakeside_sunrise: [0.6289, 0.0951],
+  montorfano: [0.6228, 0.316],
+  overcast_soil_puresky: [-0.2025, 0.6075],
+  qwantani_moonrise_puresky: [0.632, 0.2393],
+  shudu_lake: [0.6412, 0.181],
+};
 export class Environment {
   constructor(renderer, scene) {
     this.renderer = renderer;
@@ -558,30 +569,14 @@ export class Environment {
     let e = this.envs.get(name);
     if (!e) {
       const [h, bg] = await Promise.all([
-        environment(`sky/${name}.hdr`),
-        texture(`sky/${name}.webp`, {
+        environment(`sky/${name}${tier.pbr ? "" : ".small"}.hdr`),
+        texture(`sky/${name}${tier.tex < 1024 ? ".small" : ""}.webp`, {
           repeat: false,
           max: tier.tex < 1024 ? 2048 : 4096,
           anisotropy: 1,
         }),
       ]);
-      const { data, width: w, height: ht } = h.image;
-      let best = 0,
-        bi = 0;
-      const cap = THREE.DataUtils.toHalfFloat(24);
-      for (let i = 0; i < data.length; i += 4) {
-        const v = data[i] + data[i + 1];
-        if (v > best && i / 4 < (w * ht) / 2) ((best = v), (bi = i / 4));
-      }
-      // The real sun is a directional light; keep it out of the ambient term.
-      if (!h.userData.capped)
-        for (let i = 0; i < data.length; i++)
-          if (i % 4 !== 3 && data[i] > cap) data[i] = cap;
-      h.userData.capped = true;
-      const u = ((bi % w) + 0.5) / w,
-        v = 1 - (Math.floor(bi / w) + 0.5) / ht;
-      const th = (u - 0.5) * 2 * Math.PI,
-        ph = (v - 0.5) * Math.PI;
+      const [th, ph] = SUNS[name];
       h.mapping = THREE.EquirectangularReflectionMapping;
       h.needsUpdate = true;
       // It is always magnified, so mip levels would only waste memory.

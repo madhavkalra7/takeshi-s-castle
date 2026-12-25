@@ -3,7 +3,7 @@
 // server: nothing here touches /socket.io or /health.
 const PAGE = "hl-page-1",
   CODE = "hl-code-1",
-  GAME = "hl-game-2";
+  GAME = "hl-game-3";
 const good = (r) => r && r.status === 200 && r.type === "basic";
 const put = async (name, key, res) => {
   try {
@@ -37,14 +37,23 @@ async function code(req) {
   if (good(r)) await put(CODE, req, r.clone());
   return r;
 }
-// Models, sounds and pictures: use the copy now, refresh it for next time.
+// A file of the game under a new fingerprint replaces the copy it had before.
+async function keep(req, res) {
+  const cache = await caches.open(GAME).catch(() => null);
+  for (const old of (await cache?.keys(req, { ignoreSearch: true })) || [])
+    if (old.url !== (req.url || req)) await cache.delete(old);
+  await put(GAME, req, res);
+}
+// Models, sounds and pictures carry a fingerprint in their address, so a copy
+// is right for good. One without is used now and refreshed for next time.
 async function game(event) {
   const req = event.request,
-    hit = await caches.match(req, { cacheName: GAME }),
-    fresh = fetch(req).then(async (r) => {
-      if (good(r)) await put(GAME, req, r.clone());
-      return r;
-    });
+    hit = await caches.match(req, { cacheName: GAME });
+  if (hit && new URL(req.url).searchParams.has("v")) return hit;
+  const fresh = fetch(req).then(async (r) => {
+    if (good(r)) await keep(req, r.clone());
+    return r;
+  });
   if (!hit) return fresh;
   event.waitUntil(fresh.catch(() => {}));
   return hit;
@@ -99,7 +108,8 @@ self.addEventListener("message", (e) => {
         if (!name || (await caches.match(url.href, { cacheName: name })))
           continue;
         const r = await fetch(url.href).catch(() => null);
-        if (good(r)) await put(name, url.href, r);
+        if (good(r))
+          await (name === GAME ? keep(url.href, r) : put(name, url.href, r));
       }
     })(),
   );

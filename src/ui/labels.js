@@ -1,5 +1,6 @@
 import { COURSES, courseInfo } from "../../shared/courses.js";
 import { clock, store } from "./kit.js";
+import { file } from "../files.js";
 // Words and small pictures that several screens share.
 export const WEATHER = {
   clear: "Clear",
@@ -51,7 +52,7 @@ const best = (id) => +store("best-" + id);
 const art = (id) =>
   SPECIAL[id]
     ? `<i class="art">${{ show: "5", knockout: "KO", lastlight: "6" }[id] || "?"}</i>`
-    : `<img src="/game/shots/${id}.webp" alt="" loading="lazy">`;
+    : `<img src="${file(`shots/${id}.webp`)}" alt="" loading="lazy">`;
 // `note` replaces the line with the kind of course.
 export function card(c, on, note) {
   const kind = c.kind || (c.egg ? "Egg race" : KIND[c.type]);

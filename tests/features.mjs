@@ -250,6 +250,14 @@ try {
   // Alone among bots, the settings offer the same match again.
   const seed = await three.evaluate(() => __hl.app.round.seed);
   await three.click("#menu");
+  await three.click("#saver");
+  assert.deepEqual(
+    await three.evaluate(() => [
+      __hl.app.saver,
+      localStorage.getItem("hl-saver"),
+    ]),
+    [true, "1"],
+  );
   await three.click("#rematch");
   await three.waitForFunction(
     (old) =>

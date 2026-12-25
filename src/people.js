@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { model, json, progress } from "./assets.js";
 import { Outfit } from "./outfits.js";
+import { file } from "./files.js";
 
 export const AVATARS = [
   "Sports_Male_04",
@@ -84,7 +85,7 @@ async function dances(sex, now) {
   return (coming[sex] ||= (async () => {
     const out = await clips(sex);
     try {
-      const raw = await (await fetch(`/game/anim/${sex}_dance.json`)).json();
+      const raw = await (await fetch(file(`anim/${sex}_dance.json`))).json();
       for (const [name, c] of Object.entries(raw.clips))
         out[name] = {
           d: c.d,
@@ -413,7 +414,19 @@ export class Person {
     this.blob.visible = this.root.visible && groundY > -50 && d < 5;
     if (this.blob.visible) {
       this.blob.position.set(x, groundY + 0.025, z);
-      this.blob.scale.setScalar((this.lit ? 0.62 : 1) + d * 0.15);
+      this.blob.scale.setScalar((this.lit && !this.dim ? 0.62 : 1) + d * 0.15);
+    }
+  }
+  // Far away the round blob stands in for a real shadow.
+  shade(on) {
+    if (!this.lit || !this.body || this.dim === !on) return;
+    this.dim = !on;
+    if (on) for (const o of this.casters || []) o.castShadow = true;
+    else {
+      this.casters = [];
+      this.tilt.traverse(
+        (o) => o.castShadow && (this.casters.push(o), (o.castShadow = false)),
+      );
     }
   }
   set visible(v) {

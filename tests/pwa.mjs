@@ -104,6 +104,17 @@ try {
   await page.waitForFunction(() => navigator.serviceWorker.controller);
   await page.reload();
   await home(page);
+  // What the phone has already is not fetched a second time.
+  const again = [],
+    listen = (r) =>
+      r.serviceWorker() &&
+      /\/game\/.*\?v=/.test(r.url()) &&
+      again.push(r.url());
+  page.context().on("request", listen);
+  await page.reload();
+  await home(page);
+  page.context().off("request", listen);
+  assert.deepEqual(again, []);
   server.stop();
   await new Promise((r) => server.child.once("exit", r));
   await page.reload();

@@ -186,13 +186,17 @@ export async function materials(tier) {
     A = (n) =>
       tier.normals ? texture(`tex/${n}_arm.webp`, { ...o, srgb: false }) : null;
   const load = async (n, p = {}, arm = true) => {
+    // Matte materials show the colours alone.
+    if (!tier.pbr)
+      return new THREE.MeshLambertMaterial({
+        map: await D(n),
+        vertexColors: true,
+      });
     const [map, normalMap, a] = await Promise.all([
       D(n),
       N(n),
       arm ? A(n) : null,
     ]);
-    if (!tier.pbr)
-      return new THREE.MeshLambertMaterial({ map, vertexColors: true });
     const m = new THREE.MeshStandardMaterial({
       map,
       vertexColors: true,
@@ -288,8 +292,8 @@ export async function materials(tier) {
 }
 // A worn boulder: displaced icosphere with per-face planar UVs, so the
 // texture has no poles or seams while it tumbles.
-function rockShape(r, seed) {
-  const base = new THREE.IcosahedronGeometry(1, 11);
+function rockShape(r, seed, detail) {
+  const base = new THREE.IcosahedronGeometry(1, detail);
   base.deleteAttribute("uv");
   base.deleteAttribute("normal");
   const g = mergeVertices(base, 1e-4),
@@ -411,15 +415,19 @@ export class CourseMesh {
       r = rng(course.seed + 5);
     if (course.egg && !mats.straw)
       Object.assign(mats, await farmMaterials(tier));
+    // Only what this course has, and the light rocks for light devices.
+    const has = (...m) => course.parts.some((p) => m.includes(p.mat)),
+      lite = tier.pbr ? "" : ".lite",
+      rocky = has("rock", "bank");
     const [crate, barrel, tyre, cannon, rockA, rockB] = await Promise.all(
       [
-        "wooden_crate_01",
-        "Barrel_01",
-        "old_tyre",
-        "cannon_01",
-        "rock_07",
-        "namaqualand_boulder_03",
-      ].map((m) => model(`models/${m}.glb`)),
+        has("crate") && "wooden_crate_01",
+        has("barrel", "rust") && "Barrel_01",
+        has("tyre") && "old_tyre",
+        course.props.some((q) => q.model === "cannon") && "cannon_01",
+        rocky && "rock_07" + lite,
+        rocky && "namaqualand_boulder_03" + lite,
+      ].map((m) => m && model(`models/${m}.glb`)),
     );
     this.dispose();
     if (course.tide && !mats.flow)
@@ -474,7 +482,7 @@ export class CourseMesh {
         (p.layer ?? "");
       if (p.motion || p.door) {
         mover(p.door ? `door${p.tint}` : key, p, () =>
-          this.moverGeometry(p, s, r, { crate, barrel, tyre }),
+          this.moverGeometry(p, s, r, { crate, barrel, tyre, fine: tier.pbr }),
         );
         if (course.tide) tideStand(p, put, course);
         continue;
@@ -1343,7 +1351,7 @@ export class CourseMesh {
         ];
       }
       case "boulder":
-        return one("rock", [rockShape(p.r, p.id)]);
+        return one("rock", [rockShape(p.r, p.id, lib.fine ? 11 : 7)]);
       case "wreck": {
         const L = p.motion.len,
           chain = [];

@@ -1,6 +1,7 @@
 // Recorded samples and our own music (tools/music.py) through a small mixer:
 // music, crowd and positional effects.
 import { LOOPS } from "./music.js";
+import { file } from "./files.js";
 // The crowd is a backdrop. It must never cover the music.
 const CROWD = 0.42,
   // More voices than this at once are only noise.
@@ -120,13 +121,13 @@ export class Audio {
   }
   async load(n) {
     return (this.buffers[n] ||= await this.ctx.decodeAudioData(
-      await (await fetch(`/game/audio/${n}.mp3`)).arrayBuffer(),
+      await (await fetch(file(`audio/${n}.mp3`))).arrayBuffer(),
     ));
   }
   // Music is long: a decoded track takes tens of megabytes. So only the one
   // that plays is kept, at a rate that suits a phone's memory.
   async score(name) {
-    const r = await fetch(`/game/audio/music_${name}.mp3`);
+    const r = await fetch(file(`audio/music_${name}.mp3`));
     if (!r.ok) throw new Error(name);
     return new OfflineAudioContext(2, 1, 32000).decodeAudioData(
       await r.arrayBuffer(),

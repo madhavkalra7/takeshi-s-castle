@@ -256,12 +256,20 @@ function dropEgg(p) {
 }
 
 // Scenery is built strictly one at a time; a build nobody wants is skipped.
-let queue = Promise.resolve();
+// Nothing is drawn meanwhile: without its sky a course would need every shader
+// twice.
+let queue = Promise.resolve(),
+  half = false;
 function construct(course, token) {
   const job = queue.then(async () => {
     if (token !== building) return;
-    await Promise.all([env.build(course, tier), mesh.build(course, tier)]);
-    await weather.set(course, tier, { env, mesh, renderer });
+    half = true;
+    try {
+      await Promise.all([env.build(course, tier), mesh.build(course, tier)]);
+      await weather.set(course, tier, { env, mesh, renderer });
+    } finally {
+      half = false;
+    }
   });
   queue = job.catch(() => {});
   return job;
@@ -655,7 +663,6 @@ S.on("lobby", (l) => {
     setPeople(roster(l.members));
 });
 S.on("round", (r) => app.lobby && startRound(r));
-S.on("s", (s) => net.snapshot(s));
 net.onSnapshot = (s) => !app.results && recorder.add(s);
 S.on("finish", (d) => {
   places[d.id] = d.place;
@@ -925,13 +932,14 @@ function drawPerson(per, st, pos, dt, id, tick) {
     (1 - Math.exp(-16 * dt));
   per.airT = st.ground ? 0 : (per.airT || 0) + dt;
   const speed = Math.hypot(rx, rz);
-  // Distant bodies move every frame but are posed on every third.
+  // Distant bodies move every frame but are posed on every third, and those
+  // nobody sees only often enough for their footsteps.
   per.owed = (per.owed || 0) + dt;
-  per.turn = ((per.turn ?? id) + 1) % 3;
+  per.turn = ((per.turn ?? id) + 1) % (!per.seen ? 6 : app.saver ? 2 : 3);
   if (
     id === net.id ||
     !per.turn ||
-    camera.position.distanceTo(per.root.position) < 14
+    (per.seen && camera.position.distanceTo(per.root.position) < 14)
   ) {
     per.update(per.owed, {
       speed: st.done ? speed * 0.8 : speed,
@@ -1516,15 +1524,40 @@ let last = performance.now(),
   slowFor = 0,
   patience = 4,
   raisedAt = -1e9;
+// Whoever is out of view is not drawn at all, and far away the round shadow
+// under their feet will do. The margin leaves room for a long shadow.
+const seen = new THREE.Frustum(),
+  viewing = new THREE.Matrix4(),
+  reach = new THREE.Sphere(new THREE.Vector3(), 4.5);
+function thinOut() {
+  camera.updateMatrixWorld();
+  seen.setFromProjectionMatrix(
+    viewing.multiplyMatrices(
+      camera.projectionMatrix,
+      camera.matrixWorldInverse,
+    ),
+  );
+  // Everybody during the countdown, so no shader is left for the race.
+  const early = app.screen === "play" && net.tick < 0;
+  for (const [id, per] of people) {
+    reach.center.copy(per.root.position);
+    per.tilt.visible = per.seen = early || seen.intersectsSphere(reach);
+    // A little slack, so that nobody flickers on the border.
+    const d = camera.position.distanceTo(per.root.position);
+    per.shade(early || id === net.id || d < (per.dim ? 26 : 30));
+  }
+}
 const STEP = 1000 / 60;
+app.saver = store("saver") === "1";
 let shadowTurn = 0,
   fps = 60,
   manual = !!store("quality");
 function frame(now) {
   requestAnimationFrame(frame);
-  // Hard 60 fps cap on faster displays.
+  // Hard 60 fps cap on faster displays, 30 to save the battery.
   if (now < slot - 2.5) return;
-  slot = Math.max(slot + STEP, now - STEP);
+  const step = app.saver ? STEP * 2 : STEP;
+  slot = Math.max(slot + step, now - step);
   const dt = Math.min(0.1, (now - last) / 1000);
   // Loading and shader stalls say nothing about steady speed: start over.
   if (now - last > 200 || document.hidden)
@@ -1533,12 +1566,12 @@ function frame(now) {
   if (document.hidden) return;
   // Light tiers redraw the shadow map every other frame.
   if (!renderer.shadowMap.autoUpdate)
-    renderer.shadowMap.needsUpdate = ++shadowTurn % 2 === 0;
+    renderer.shadowMap.needsUpdate = ++shadowTurn % 2 === 0 || app.saver;
   uTime.value += dt;
   uHype.value = damp(uHype.value, app.screen === "play" ? 0.45 : 0.15, 0.5, dt);
   if (app.screen === "play" && net.world)
     app.act === "replay" ? replayFrame(dt) : playFrame(dt);
-  else if (stage && (app.screen === "home" || app.screen === "lobby"))
+  else if (stage && !half && (app.screen === "home" || app.screen === "lobby"))
     stageFrame(dt, now);
   else return;
   weather.update(dt, camera, { audio, fx });
@@ -1554,6 +1587,7 @@ function frame(now) {
   if (tags.className !== app.screen) tags.className = app.screen;
   updateHud(now, places, count);
   updateWait(now);
+  thinOut();
   if (composer) composer.render(dt);
   else renderer.render(scene, camera);
   frames++;
@@ -1568,12 +1602,13 @@ function frame(now) {
 }
 function adapt() {
   if (window.__noadapt) return;
+  const goal = app.saver ? 30 : 60;
   slowFor =
-    fps < 56
+    fps < goal - 4
       ? Math.max(0, slowFor) + 1
       : Math.max(-60, Math.min(0, slowFor) - 1);
   if (slowFor >= 2 && scale > tier.floor) {
-    scale = Math.max(tier.floor, scale * (fps < 40 ? 0.75 : 0.88));
+    scale = Math.max(tier.floor, scale * (fps < goal * 0.67 ? 0.75 : 0.88));
     // A raise that did not hold: wait longer before trying again.
     if (performance.now() - raisedAt < 6000)
       patience = Math.min(60, patience * 2);
