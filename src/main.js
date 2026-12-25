@@ -633,6 +633,35 @@ const session = (v) =>
     : v
       ? sessionStorage.setItem("hl-seat", JSON.stringify(v))
       : sessionStorage.removeItem("hl-seat");
+// What this device knows of its room, in case the server forgets it.
+function remember() {
+  const l = app.lobby;
+  if (!l) return sessionStorage.removeItem("hl-room");
+  sessionStorage.setItem(
+    "hl-room",
+    JSON.stringify({
+      code: l.code,
+      at: Date.now(),
+      settings: l.settings,
+      plan: l.plan,
+      isPublic: l.isPublic,
+      host: l.host === net.id,
+      people: l.members.filter((m) => !m.bot).length,
+      playing: l.phase !== "lobby",
+    }),
+  );
+}
+const STALE = 15 * 60e3;
+function remembered(code) {
+  try {
+    const r = JSON.parse(sessionStorage.getItem("hl-room"));
+    if (r?.code !== code || (!app.lobby && Date.now() - r.at > STALE))
+      return undefined;
+    return { ...r, name: store("name") || "Player", avatar: app.avatar };
+  } catch {
+    return undefined;
+  }
+}
 // These start by themselves: there is no lobby to look at.
 const DIRECT = ["solo", ...SOLO];
 let entering = false;
@@ -670,6 +699,7 @@ function accept(r, direct) {
   if (r.lobby.plan) register(r.lobby.plan);
   app.lobby = r.lobby;
   session({ code: r.lobby.code, token: r.token });
+  remember();
   history.replaceState(
     {},
     "",
@@ -715,24 +745,49 @@ S.on("connect", async () => {
   const s = session(),
     asked = new URLSearchParams(location.search).get("room");
   if (s && (app.lobby || !asked || asked.toUpperCase() === s.code)) {
+    const back = remembered(s.code);
     let r;
     // No answer is not a no: a slow phone or a weak signal keeps its seat.
     for (let n = 0; n < 5; n++) {
-      r = await net.request("enter", { mode: "resume", ...s });
+      r = await net.request("enter", { mode: "resume", ...s, back });
       if (!r.late) break;
       // Connected anew, or gone through another door in the meantime.
       if (!S.connected || session()?.token !== s.token) return;
     }
-    if (!r.error) return accept(r);
+    if (!r.error) {
+      accept(r);
+      if (!r.back) return;
+      toast("The connection was lost. You are back in your room.");
+      // Alone among bots: on with it, there is nobody to wait for.
+      if (back.playing && back.people === 1 && !r.round)
+        await net.request("start");
+      return;
+    }
     session(null);
+    // Runs for one start over.
+    if (back && SOLO.includes(back.settings.mode)) {
+      app.lobby = null;
+      toast("The connection was lost. Starting again.");
+      return enter(back.settings.mode, {
+        map: back.settings.map,
+        plan: back.plan,
+      });
+    }
     if (app.lobby)
       (toast("Your seat expired while you were offline."),
         (app.lobby = null),
         toMenu("home"));
   }
 });
+// A hiccup of a second is nobody's business.
+let missing = 0;
 for (const e of ["disconnect", "connect_error"])
-  S.on(e, () => document.body.classList.add("offline"));
+  S.on(e, () => {
+    missing ||= setTimeout(() => {
+      missing = 0;
+      if (!S.connected) document.body.classList.add("offline");
+    }, 1200);
+  });
 const thrown = (text) => (
   session(null),
   (app.lobby = null),
@@ -746,6 +801,7 @@ S.on("lobby", (l) => {
   if (l.code !== app.lobby?.code) return;
   if (l.plan) register(l.plan);
   app.lobby = l;
+  remember();
   if (app.screen === "lobby" && !app.results) (lobbyUI(), cast());
   // When a new match is starting, startRound() brings its own cast.
   else if (app.screen === "play" && !(app.results && l.phase === "play"))

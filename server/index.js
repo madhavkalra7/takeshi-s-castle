@@ -140,9 +140,8 @@ const hooks = {
       })
       .catch((e) => console.error("daily", e.message)),
 };
-function createRoom(opts) {
+function createRoom(opts, code = newCode()) {
   if (rooms.size >= MAX_ROOMS) return null;
-  const code = newCode();
   const room = new Room(
     code,
     opts,
@@ -155,6 +154,42 @@ function createRoom(opts) {
   );
   rooms.set(code, room);
   return room;
+}
+// A room that is gone, as one of its players remembers it. It opens no doors: it
+// is the same as making a room, or joining one with its code.
+const CLAIM = 180; // seconds in which the old host may ask for the job
+function comeBack(code, back, socket) {
+  if (!back || typeof back !== "object") return null;
+  if (!/^[A-HJ-NP-Z2-9]{5}$/.test(code)) return null;
+  // Runs for one simply start over.
+  if (["practice", "daily", "trial"].includes(back.settings?.mode)) return null;
+  let room = rooms.get(code);
+  if (!room) {
+    room = createRoom({}, code);
+    if (!room) return null;
+    const s = Object(back.settings),
+      plan = back.plan && register(back.plan);
+    room.configure({
+      ...s,
+      ...(plan && { map: plan.id }),
+      isPublic: back.isPublic === true,
+    });
+    room.remade = now();
+  }
+  if (room.solo) return null;
+  const m = room.join(
+    back.name,
+    back.avatar,
+    socket.id,
+    badge(socket.data.who),
+  );
+  if (!m) return null;
+  if (back.host === true && room.remade && now() - room.remade < CLAIM) {
+    room.host = room.owner = m.id;
+    room.remade = 0;
+    room.sync();
+  }
+  return m;
 }
 function attach(socket, room, m) {
   Object.assign(socket.data, { room, m });
@@ -414,7 +449,16 @@ io.on("connection", (socket) => {
       const r = rooms
         .get(code)
         ?.resume(typeof d.token === "string" ? d.token : "-", socket.id);
-      if (!r) return reply({ error: "That seat has expired." });
+      if (!r) {
+        // The server has started anew, or they were away for long. Whoever was
+        // in a room gets back into it, and the first one brings it along.
+        const m = comeBack(code, d.back, socket);
+        if (!m) return reply({ error: "That seat has expired." });
+        room = rooms.get(code);
+        if (socket.data.room) detach(socket, true);
+        attach(socket, room, m);
+        return reply({ ...welcome(room, m), back: true });
+      }
       if (r.old && r.old !== socket.id) {
         const o = io.sockets.sockets.get(r.old);
         if (o) {
@@ -611,6 +655,8 @@ setInterval(() => {
       }
   }
 }, 1000 / TICK);
+// One lost promise must not end everybody's match.
+process.on("unhandledRejection", (e) => console.error("promise", e));
 // The host stops the process on every deploy: save what is still in memory.
 for (const signal of ["SIGTERM", "SIGINT"])
   process.once(signal, async () => {

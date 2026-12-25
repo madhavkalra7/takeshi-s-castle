@@ -40,6 +40,9 @@ export class Net {
   constructor() {
     this.socket = io({
       transports: ["websocket", "polling"],
+      // Back in the game as fast as possible.
+      reconnectionDelay: 250,
+      reconnectionDelayMax: 1500,
       // Says that snapshots may come as bytes.
       auth: { wire: 1 },
     });
