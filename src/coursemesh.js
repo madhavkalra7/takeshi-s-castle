@@ -1501,6 +1501,16 @@ export class CourseMesh {
       case "jet":
       case "surge":
         return tideMover(p, s, r);
+      case "pad":
+        return one("pad", [
+          planar(
+            tint(
+              new RoundedBoxGeometry(...s, 3, Math.min(...s) * 0.34),
+              p.tint || 0xd8342b,
+            ),
+            0.8,
+          ),
+        ]);
       default:
         return one("wood", planks(s[0] - 0.06, s[1], s[2] - 0.03, r));
     }
@@ -1645,7 +1655,16 @@ export class CourseMesh {
       for (let i = 0; i < list.length; i++) {
         const p = list[i];
         if (p.door) this.doorMatrix(p, i, world, tick);
-        else {
+        else if (p.motion.hold) {
+          // Gates and bridges glide, though the physics moves them at once.
+          const to = world.poseAt(p, f).y;
+          p.shown =
+            p.shown === undefined
+              ? to
+              : p.shown + (to - p.shown) * (1 - Math.exp(-dt * 11));
+          M4.makeTranslation(p.p[0], p.shown, p.p[2]);
+          for (const o of meshes) o.setMatrixAt(i, M4);
+        } else {
           const a = world.poseAt(p, f),
             b = world.poseAt(p, f + 1),
             m = a.m;

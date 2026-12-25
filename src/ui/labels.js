@@ -16,6 +16,7 @@ export const KIND = {
   tug: "Two teams",
   football: "Two teams, one ball",
   crown: "Everyone against the king",
+  boss: "Everyone against the machine",
   practice: "Warm-up",
 };
 export const SPECIAL = {
@@ -38,6 +39,20 @@ export const SPECIAL = {
     kind: "4 rounds, one champion",
     blurb: "The slowest go home after every round. Be the last one left.",
   },
+  guards: {
+    id: "guards",
+    name: "Guards!",
+    kind: "Some run, some stop them",
+    blurb:
+      "Guards wait on every landing and shove you back. Next time it may be you.",
+  },
+  duo: {
+    id: "duo",
+    name: "Two's Company",
+    kind: "Two players, together",
+    blurb:
+      "One holds the plate, the other goes through. Bring a friend, or take a bot.",
+  },
   random: {
     id: "random",
     name: "Random course",
@@ -53,7 +68,7 @@ const art = (id) =>
   courseInfo(id)?.plan
     ? '<i class="art">DIY</i>'
     : SPECIAL[id]
-      ? `<i class="art">${{ show: "5", knockout: "KO", lastlight: "6" }[id] || "?"}</i>`
+      ? `<i class="art">${{ show: "5", knockout: "KO", lastlight: "6", guards: "!", duo: "2" }[id] || "?"}</i>`
       : `<img src="${file(`shots/${id}.webp`)}" alt="" loading="lazy">`;
 // `note` replaces the line with the kind of course.
 export function card(c, on, note) {
@@ -61,7 +76,7 @@ export function card(c, on, note) {
   return `<button class="card${on ? " on" : ""}" data-map="${c.id}">${art(c.id)}<b>${c.name}</b><small>${note ?? `${kind}${best(c.id) ? ` · best ${clock(best(c.id))}` : ""}`}</small><p>${c.blurb}</p></button>`;
 }
 export const grid = (current) =>
-  `<div class="grid">${[SPECIAL.lastlight, SPECIAL.knockout, SPECIAL.show, SPECIAL.random, ...COURSES].map((c) => card(c, c.id === current)).join("")}</div>`;
+  `<div class="grid">${[SPECIAL.lastlight, SPECIAL.knockout, SPECIAL.show, SPECIAL.guards, SPECIAL.duo, SPECIAL.random, ...COURSES].map((c) => card(c, c.id === current)).join("")}</div>`;
 export const picture = art;
 
 // Line icons, drawn to match the type.

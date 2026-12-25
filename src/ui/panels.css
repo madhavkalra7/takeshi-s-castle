@@ -1932,3 +1932,25 @@ body:has(#modal.for-dock) #ui {
     font-size: 12.5px;
   }
 }
+/* What is left of the machine. */
+#hp {
+  width: min(300px, 40vw);
+  height: 12px;
+  margin: 4px auto;
+  overflow: hidden;
+  border-radius: 6px;
+  background: rgba(8, 20, 24, 0.6);
+}
+#hp i {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  background: #ff5a36;
+  transition: transform 0.25s;
+}
+@media (orientation: landscape) {
+  body:has(#ui.results) #comm {
+    left: 27%;
+    max-width: 44vw;
+  }
+}

@@ -204,6 +204,16 @@ export const COURSES = [
     blurb: "Hold the crown the longest. Everybody else wants it too.",
   },
   {
+    id: "grinder",
+    name: "The Grinder",
+    type: "boss",
+    boss: true,
+    sky: "shudu_lake",
+    time: 100,
+    blurb:
+      "Everybody against one machine. Shove the buttons while they are lit.",
+  },
+  {
     id: "tug",
     name: "Tug of War",
     type: "tug",
@@ -237,6 +247,17 @@ export const PRACTICE = {
   time: 600,
   blurb: "Thirty seconds to learn the moves.",
 };
+// For two, with a mode of its own: neither gets far without the other.
+export const DUO = {
+  id: "duo",
+  name: "Two's Company",
+  type: "race",
+  duo: true,
+  sky: "lakeside",
+  time: 180,
+  blurb:
+    "Two people, one way through. Hold the plate, and your partner gets on.",
+};
 // Courses that players made, as far as this side has heard of them.
 const made = new Map();
 export function register(raw) {
@@ -251,7 +272,9 @@ export function register(raw) {
 export const courseInfo = (id) =>
   id === "practice"
     ? PRACTICE
-    : COURSES.find((c) => c.id === id) || made.get(id);
+    : id === "duo"
+      ? DUO
+      : COURSES.find((c) => c.id === id) || made.get(id);
 export const WEATHERS = ["clear", "rain", "night", "storm"];
 export function rng(seed) {
   let a = seed >>> 0;
@@ -271,6 +294,8 @@ class Builder {
     this.props = [];
     this.steps = [];
     this.winds = [];
+    this.plates = [];
+    this.stations = [];
     this.z = 0;
     this.y = 2.4;
   }
@@ -360,6 +385,57 @@ class Builder {
     this.prop("finish", 0, this.y, z - 3, 14);
     this.hint(z, z - 18, [0]);
     this.z = z - 18;
+  }
+  // A wall with a gate, or water with a sunken bridge: a plate on either side
+  // opens it, so one holds it for the other, and then the other way round.
+  station(bridge = false) {
+    const y = this.y,
+      z0 = this.z,
+      side = this.r() < 0.5 ? 1 : -1;
+    let z, ids;
+    this.deck(9, 7.5);
+    if (bridge) {
+      z = this.z;
+      ids = [
+        this.box(0, y - 0.25, z - 4.2, 2.6, 0.5, 8.6, "deck", {
+          motion: { k: "rise", hold: 2.6, drop: 2.9 },
+        }).id,
+      ];
+      this.z -= 8.4;
+    } else {
+      z = this.z - 0.3;
+      for (const s of [-1, 1])
+        this.box(s * 2.95, y + 1.6, z, 3.3, 3.2, 0.6, "pad", {
+          tint: 0x1f9d94,
+        });
+      ids = [
+        this.box(0, y + 1.45, z, 2.6, 2.9, 0.4, "pad", {
+          tint: 0xe8622a,
+          motion: { k: "gate", hold: 1.4, drop: 3.3 },
+        }).id,
+      ];
+    }
+    const z1 = this.z;
+    this.deck(9, 7.5);
+    const a = [side * 3, y, z0 - 4.6],
+      b = [-side * 3, y, z1 - 3.4];
+    for (const p of [a, b]) this.plates.push({ p, r: 0.95, opens: ids });
+    this.stations.push({
+      z: (z + z1) / 2,
+      near: z,
+      far: z1,
+      a,
+      b,
+      id: ids[0],
+      bridge,
+    });
+    for (const s of [-1, 1])
+      for (const [q, d] of [
+        [z0, 7.5],
+        [z1, 7.5],
+      ])
+        this.box(s * 4.4, y + 0.5, q - d / 2, 0.16, 1, d, "rail");
+    this.hint(z0, this.z, [0]);
   }
   // Moving air in a box of half sizes `s` round `p`: {v, per, on, ph}.
   wind(p, s, v, more) {
@@ -1874,6 +1950,46 @@ const LAYOUT = {
       }
     }
   },
+  duo(b) {
+    b.station();
+    b.checkpoint(9, 6);
+    b.crossLogs(3, 0.8);
+    b.station(true);
+    b.checkpoint(9, 6);
+    b.doors(2);
+    b.station();
+    b.checkpoint(9, 6);
+    b.turntables(1);
+    b.station(true);
+    b.checkpoint(9, 6);
+    b.wrecking(12, 2);
+    b.station();
+  },
+  // A round deck with the machine in the middle. Its arms get faster, and it
+  // spits.
+  grinder(b) {
+    const c = [0, 0];
+    b.cyl(0, b.y - 0.35, 0, 10, 0.7, "disc");
+    b.cyl(0, b.y + 1.9, 0, 2.15, 3.8, "hub");
+    b.arm(c, 9.8, b.y + 0.32, 0.42, 0.3, { acc: 0.012, until: 70 });
+    b.arm(c, 9.8, b.y + 0.32, 0.42, 0.3 + Math.PI, { acc: 0.012, until: 70 });
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 + b.r();
+      b.ball(Math.sin(a) * 2.7, b.y + 2.6, Math.cos(a) * 2.7, 0.34, "shot", {
+        hit: 8,
+        motion: {
+          k: "shot",
+          v: [Math.sin(a) * 9, 1.4, Math.cos(a) * 9],
+          g: 0.8,
+          per: 4 + b.r() * 2,
+          ph: b.r() * 4,
+          life: 0.95,
+        },
+      });
+    }
+    b.reach = 9;
+    b.ring = 7.4;
+  },
   // One lesson after another. Each step ends once a player is past its z.
   practice(b) {
     const step = (id, z = b.z) => b.steps.push({ id, z });
@@ -2104,7 +2220,8 @@ export function buildCourse(id, seed = 1, weather = "clear", plain = false) {
   if (info.high) b.y = info.high;
   // An arena is one place seen from all sides; everything else runs to -Z.
   const survival = info.type === "survival",
-    arena = survival || ["tug", "football", "crown"].includes(info.type);
+    arena =
+      survival || ["tug", "football", "crown", "boss"].includes(info.type);
   if (arena) {
     LAYOUT[id](b);
     b.checkpoints = [
@@ -2134,6 +2251,7 @@ export function buildCourse(id, seed = 1, weather = "clear", plain = false) {
     reach: b.reach,
     stage: b.stage,
     winds: b.winds,
+    ...(b.plates.length && { plates: b.plates, stations: b.stations }),
     stooge: b.stooge,
     finishZ: b.finishZ,
     endZ: b.z,

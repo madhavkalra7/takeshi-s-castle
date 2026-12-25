@@ -52,6 +52,7 @@ const SOME = [
   "bomb",
   "crown",
   "team",
+  "guard",
 ];
 export const BODY = [...PLAIN, ...SOME];
 const whole = (v, k) =>

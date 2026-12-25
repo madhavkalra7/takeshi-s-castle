@@ -159,6 +159,18 @@ export function pose(part, t, touched) {
       o.z += m.a[2] * e;
       break;
     }
+    // Moved by a pressure plate: a gate drops away while somebody stands on it, a
+    // bridge comes up. Both stay for `hold` seconds after the last step.
+    case "gate":
+    case "rise": {
+      const k = touched === undefined ? 99 : t - touched / TICK,
+        active = k >= 0 && k < m.hold;
+      if (active !== (m.k === "rise")) {
+        o.y -= m.drop;
+        o.on = false;
+      }
+      break;
+    }
     case "tile": {
       if (m.bob) o.y += Math.sin(t * 1.4 + m.ph) * m.bob;
       if (m.at !== undefined && t > m.at) {
@@ -274,7 +286,8 @@ export class World {
         const bob = part.motion.bob || 0;
         low -= bob + 0.6;
         high += bob;
-      } else if (part.motion?.k === "float")
+      } else if (part.motion?.hold) low -= part.motion.drop;
+      else if (part.motion?.k === "float")
         // The tide may take a minute or more to reach it.
         high = Math.max(y, part.motion.stop) + part.motion.bob;
       else if (part.motion)
@@ -346,7 +359,11 @@ export class World {
     const old = this.touched.get(part.id);
     if (old !== undefined) {
       const m = part.motion;
-      if (!m?.back || tick * DT < old * DT + m.delay + m.back) return false;
+      // Whoever stands on a plate keeps it down.
+      if (m?.hold) {
+        if (tick - old < 12) return false;
+      } else if (!m?.back || tick * DT < old * DT + m.delay + m.back)
+        return false;
     }
     this.setTouched(part.id, tick);
     return true;
@@ -573,6 +590,8 @@ function surfaceVelocity(world, part, o, tick) {
 
 // Advance one player by one tick. input: {x, z, jump, dive} with x/z in world
 // space, |xz| <= 1. `dry` rollouts (bots) never touch shared tiles.
+// How far a guard may go from their post, onwards and back.
+const LEASH = [7, 12];
 export function step(world, p, input, tick, dt = DT, dry = false) {
   const course = world.course;
   p.ev = 0;
@@ -585,7 +604,8 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
       // whoever the rope dragged in.
       const flooded =
         course.tide && course.checkpoints[p.cp].p[1] < world.water(tick) + 0.4;
-      if ((course.arena && !course.crown) || flooded) p.out = tick;
+      if ((course.arena && !course.crown && !course.boss) || flooded)
+        p.out = tick;
       else respawn(course, p);
     }
     return;
@@ -714,13 +734,26 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
   }
   if (world.gifts.length && !p.done) gather(world, p, tick, dry);
   if (course.tide) contain(p, course.tide);
+  if (course.plates && p.ground && !dry)
+    for (const q of course.plates)
+      if (
+        Math.hypot(p.x - q.p[0], p.z - q.p[2]) < q.r &&
+        Math.abs(p.y - q.p[1]) < 0.7
+      )
+        for (const id of q.opens) world.onTouch?.(course.parts[id], p);
+  // A guard stays near the landing that is theirs.
+  if (p.guard) {
+    const post = course.checkpoints[p.cp].p[2],
+      z = Math.max(post - LEASH[0], Math.min(post + LEASH[1], p.z));
+    if (z !== p.z) ((p.z = z), (p.vz = 0));
+  }
   if (p.y < world.water(tick) + course.killY) {
     p.down = 1.3;
     p.ev |= EV.SPLASH;
     p.vx = p.vz = 0;
     return;
   }
-  if (!course.survival && p.ground && !p.done && !(p.lost > 0)) {
+  if (!course.survival && p.ground && !p.done && !(p.lost > 0) && !p.guard) {
     const next = course.checkpoints[p.cp + 1];
     if (next && p.z < next.at) {
       p.cp++;
@@ -1027,8 +1060,10 @@ export function shove(players, a) {
     }
   }
   if (!best || saved(best)) return null;
-  best.vx += Math.sin(a.yaw) * 6.5;
-  best.vz += Math.cos(a.yaw) * 6.5;
+  // A guard means it.
+  const k = a.guard ? 9.5 : 6.5;
+  best.vx += Math.sin(a.yaw) * k;
+  best.vz += Math.cos(a.yaw) * k;
   best.vy = Math.max(best.vy, 2.6);
   best.ground = 0;
   best.jumped = 1;

@@ -57,7 +57,7 @@ const pick = (root, name, done) =>
       }),
   );
 const chosen = (id) =>
-  ["show", "knockout", "lastlight"].includes(id)
+  ["show", "knockout", "lastlight", "guards", "duo"].includes(id)
     ? { mode: id }
     : { mode: "single", map: id };
 
@@ -190,9 +190,11 @@ export function lobbyUI() {
   ${
     s.teams
       ? `<div class="seg pickside" role="group" aria-label="Your team">${TEAMS.map((t, i) => `<button data-side="${i}" class="${mine === i ? "on" : ""}" aria-pressed="${mine === i}" style="--c:${t.css}">${t.name} <b>${lobby.members.filter((m) => m.side === i).length}</b></button>`).join("")}</div>`
-      : ""
+      : s.mode === "guards"
+        ? `<div class="seg pickside" role="group" aria-label="What you want to be">${["Runner", "Guard"].map((t, i) => `<button data-side="${i}" class="${mine === i ? "on" : ""}" aria-pressed="${mine === i}" style="--c:${i ? "#4d5b66" : "#e8622a"}">${t} <b>${lobby.members.filter((m) => m.side === i).length}</b></button>`).join("")}</div>`
+        : ""
   }
-  <small class="sum">${humans} of 12 players${bots() ? `, ${bots()} ${s.difficulty} bots` : ""} · ${s.weather === "mixed" ? "any weather" : WEATHER[s.weather].toLowerCase()}</small>
+  <small class="sum">${humans} of ${s.mode === "duo" ? 2 : 12} players${s.mode === "duo" ? (humans < 2 ? ", or a bot as your partner" : "") : bots() ? `, ${bots()} ${s.difficulty} bots` : ""} · ${s.weather === "mixed" ? "any weather" : WEATHER[s.weather].toLowerCase()}</small>
   ${
     host
       ? '<div class="row"><button id="pick">Course</button><button id="match">Match options</button></div><button class="go" id="start">Start</button>'
@@ -335,6 +337,18 @@ export function help() {
         touch()
           ? "Hold Shoot for power and let go before the red. The buttons change when you have the ball: Pass, Lob, Shoot. Without it: Call, Dive, Jump. Sprint runs out of breath."
           : "Hold Space to shoot and let go before the red. F passes, Q lobs, Shift sprints. Without the ball F asks for it or shoves, Q dives in head first.",
+      ],
+      [
+        "The Grinder",
+        "Everybody together. Shove a button of the machine while it glows, and jump over the arms.",
+      ],
+      [
+        "Guards!",
+        "A few of you stand on the landings and shove the others back. In the lobby you can ask to be one.",
+      ],
+      [
+        "Two's Company",
+        "Yellow plates open the way while somebody stands on them. Hold it for your partner, then change over.",
       ],
       ["Rain", "Wet boards are slippery. Brake early."],
     ],

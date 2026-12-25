@@ -23,6 +23,9 @@ import { Fx } from "./fx.js";
 import { BOON, GiftView } from "./gifts.js";
 import { BombView } from "./bombview.js";
 import { CrownView } from "./crownview.js";
+import { BossView } from "./bossview.js";
+import { DuoView } from "./duoview.js";
+import { advice } from "./advice.js";
 import { WindView } from "./windview.js";
 import { StageView } from "./stageview.js";
 import { GOAL_TIME } from "../shared/crown.js";
@@ -93,6 +96,8 @@ const env = new Environment(renderer, scene),
   gifts = new GiftView(scene),
   bombs = new BombView(scene),
   crowns = new CrownView(scene),
+  grinder = new BossView(scene),
+  plates = new DuoView(scene),
   winds = new WindView(scene),
   scenery = new StageView(scene),
   rope = new TugView(scene),
@@ -327,6 +332,9 @@ function tidyUp() {
   scenery.clear();
   bombs.clear();
   crowns.clear();
+  grinder.clear();
+  plates.clear();
+  app.knocks = 0;
   danger(false);
   lens();
   clearGain();
@@ -387,12 +395,15 @@ async function startRound(info) {
   bombs.clear();
   if (people.has(GHOST)) fade(people.get(GHOST));
   giveEggs(course.egg);
+  if (course.boss) grinder.start(course);
+  if (course.duo) plates.build(course);
   if (course.type === "tug") rope.build(course, tier);
   input.football = course.type === "football";
   if (input.football) foot.build(course, tier);
   renderer.compile(scene, camera);
   for (const p of people.values()) p.play(null);
-  input.yaw = Math.PI;
+  // A guard looks at those who come.
+  input.yaw = member(net.id)?.guard ? 0 : Math.PI;
   input.pitch = 0.25;
   input.follow = !course.arena;
   input.active = true;
@@ -866,11 +877,39 @@ S.on("crown", ({ from, to }) => {
   const p = to && (to === net.id ? net.me : net.ghosts.get(to)?.p);
   if (p) fx.burst({ x: p.x, y: p.y + 2, z: p.z }, 24, 0xffd24a, 5);
 });
+S.on("boss", ({ id, hp, max }) => {
+  if (!net.world || app.results) return;
+  const p = id === net.id ? net.me : net.ghosts.get(id)?.p,
+    per = people.get(id);
+  if (per) per.shoveT = 0.3;
+  if (p) {
+    grinder.hit(p);
+    fx.burst({ x: p.x * 0.8, y: p.y + 1.1, z: p.z * 0.8 }, 24, 0x57ffb0, 6);
+    audio.any(["slam02", "slam03"], id === net.id ? 1 : 0.5, 0.8, p);
+  }
+  if (id === net.id) {
+    input.rumble(0.6, 160);
+    cam.shake = Math.max(cam.shake, 0.35);
+    banner("HIT!", "", 700);
+  }
+  if (hp === 0)
+    (banner("SMASHED!", "Well done, all of you"), audio.play("fanfare", 0.6));
+  else if (hp === Math.round(max / 2)) commentary.say("boss");
+});
+S.on("knock", ({ from }) => {
+  if (app.results) return;
+  commentary.say("knock");
+  say(`${nameOf(from)} sent somebody swimming`);
+});
 S.on("shove", (d) => {
   const p = people.get(d.from);
   if (p) p.shoveT = 0.3;
   audio.any(["woosh1", "woosh2"], 1, 1, p?.root.position);
   if (d.to) audio.any(["hit01", "hit02"], 0.9, 1, p?.root.position);
+  if (d.to && d.from === net.id && net.me?.guard) {
+    app.knocks = (app.knocks || 0) + 1;
+    banner("BACK YOU GO!", "", 700);
+  }
 });
 // Someone without the ball asks for it.
 S.on("call", ({ id }) => {
@@ -1154,6 +1193,17 @@ function parcels(dt, tick) {
   winds.update(dt, tick, net.course, fx, camera.position);
   scenery.update(dt, net.world, tick, net.course.tubs ? bodies : [], fx);
   if (net.course.crown) return reign(dt, tick, holders);
+  if (net.course.boss) return fight(dt);
+  if (net.course.duo) {
+    const mate = [...net.ghosts.values()][0]?.p;
+    if (plates.update(dt, bodies, net.world, tick)) {
+      audio.play("level", 0.35, 1.4);
+      commentary.say("gate");
+    }
+    if ($("#sub") && !app.results)
+      label($("#sub"), net.tick < 0 ? "" : advice(net.course, net.me, mate));
+    return;
+  }
   if (!net.course.bomb) return;
   const left = bombs.update(dt, tick, net.game, holders, fx, audio),
     mine = !!net.me?.bomb && !net.me.out && !app.results,
@@ -1168,6 +1218,22 @@ function parcels(dt, tick) {
     label(sub, left ? `Fuse ${Math.ceil(left)}` : "");
     sub.classList.toggle("low", mine || (left > 0 && left < 4));
   }
+}
+// The Grinder: what is left of it.
+function fight(dt) {
+  grinder.update(dt, net.game, { fx, audio });
+  const [hp = 0, max = 1] = net.game || [],
+    bar = $("#hp i");
+  if (!bar || app.results) return;
+  bar.style.transform = `scaleX(${clamp01(hp / max)})`;
+  label(
+    $("#sub"),
+    net.tick < 0
+      ? ""
+      : hp > 0
+        ? "Shove a button while it glows"
+        : "It is falling apart!",
+  );
 }
 // Crown Chase: who has it, and how long everyone has had it.
 function reign(dt, tick, holders) {
@@ -1643,9 +1709,11 @@ function remarks(dt, rest, me) {
   if (alone() || app.results || net.tick < 0) return;
   if (rest < 20 && rest > 18 && !me?.done) commentary.say("hurry");
   if (net.course.type !== "race" || net.tick < 4 * TICK) return;
-  let best = me && !me.done ? net.id : null,
+  if (net.course.duo) return;
+  let best = me && !me.done && !me.guard ? net.id : null,
     z = best ? me.z : 1e9;
   for (const [id, g] of net.ghosts) {
+    if (g.guard) continue;
     if (g.p.done) return;
     if (g.p.z < z) ((z = g.p.z), (best = id));
   }
@@ -1807,6 +1875,7 @@ window.__hl = {
   weather,
   rope,
   foot,
+  grinder,
   podium,
   recorder,
   get fps() {

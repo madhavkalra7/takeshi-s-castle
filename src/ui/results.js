@@ -19,13 +19,19 @@ export const placeOf = (r, m) =>
 const side = (v) => (v[0] === v[1] ? -1 : +(v[1] > v[0]));
 export function winners(r) {
   const rows = standings(r);
-  if (!r.teams && r.side === null) return rows;
+  if (!r.teams && r.side === null) return rows.filter((m) => !m.guard);
   const best = r.teams
     ? side(r.rounds > 1 ? r.teams.total : r.teams.round)
     : r.side;
   return best < 0 ? rows : rows.filter((m) => m.team === best);
 }
 function headline(r) {
+  if (r.boss)
+    return r.boss.won ? "The machine is scrap" : "The machine still stands";
+  if (r.duo)
+    return r.duo.time
+      ? `Together in ${clock(r.duo.time)}`
+      : "So close, you two";
   // Knockout, before the last round: what matters is whether you are in.
   if (r.keep > 1) {
     const me = r.table.find((m) => m.id === app.net.id);
@@ -58,6 +64,8 @@ function headline(r) {
 }
 function result(r, m) {
   if (m.past) return "out earlier";
+  if (m.guard) return `guard, ${m.knocks} stopped`;
+  if (r.type === "boss") return `${m.hits} ${m.hits === 1 ? "hit" : "hits"}`;
   if (r.type === "crown") return `${m.held} s with the crown`;
   if (r.type === "tug") return m.gained > 5 ? "stayed dry" : "went swimming";
   if (r.type === "football") {
@@ -73,7 +81,7 @@ function result(r, m) {
   return r.type === "climb" ? "still climbing" : "survived";
 }
 const row = (r, m) =>
-  `<tr class="${m.id === app.net.id ? "me" : ""}${r.keep && !m.through ? " gone" : ""}"><td${m.team != null ? ` style="box-shadow:inset 5px 0 ${TEAMS[m.team].css}"` : ""}>${placeOf(r, m)}</td><td><img src="${file(`thumbs/${AVATARS[m.avatar]}.webp`)}" alt=""></td><td>${esc(m.name)}${m.bot || m.id === app.net.id ? "" : `<button class="befriend" data-friend="${m.id}" aria-label="Add ${esc(m.name)} as a friend">+</button>`}</td><td>${result(r, m)}</td>${r.keep ? `<td>${m.through ? (r.keep > 1 ? "In" : "1st") : "Out"}</td>` : `<td>+${m.gained}</td>`}${r.rounds > 1 && !r.keep ? `<td><b>${m.score}</b></td>` : ""}</tr>`;
+  `<tr class="${m.id === app.net.id ? "me" : ""}${r.keep && !m.through ? " gone" : ""}"><td${m.team != null ? ` style="box-shadow:inset 5px 0 ${TEAMS[m.team].css}"` : ""}>${m.guard ? "·" : placeOf(r, m)}</td><td><img src="${file(`thumbs/${AVATARS[m.avatar]}.webp`)}" alt=""></td><td>${esc(m.name)}${m.bot || m.id === app.net.id ? "" : `<button class="befriend" data-friend="${m.id}" aria-label="Add ${esc(m.name)} as a friend">+</button>`}</td><td>${result(r, m)}</td>${r.keep ? `<td>${m.through ? (r.keep > 1 ? "In" : "1st") : "Out"}</td>` : `<td>+${m.gained}</td>`}${r.rounds > 1 && !r.keep ? `<td><b>${m.score}</b></td>` : ""}</tr>`;
 
 let gain = null,
   filed = null;

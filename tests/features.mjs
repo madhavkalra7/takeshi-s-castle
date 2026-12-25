@@ -314,6 +314,24 @@ try {
     () => !__hl.net.me.ball && __hl.foot.track?.owner !== __hl.net.me.slot,
   );
   assert.equal(await seven.locator("#pitch .score i").count(), 2);
+  // The machine takes knocks, and the pair is told what to do.
+  const eight = await open("Eli");
+  await on(eight, "home");
+  const start = (settings) =>
+    eight.evaluate(
+      (x) => __hl.app.enter("solo", { settings: { bots: 11, ...x } }),
+      settings,
+    );
+  await start({ map: "grinder", mode: "single" });
+  await on(eight, "play");
+  await eight.waitForFunction(() => __hl.net.game?.[0] < __hl.net.game?.[1]);
+  await eight.evaluate(() => __hl.app.leave());
+  await on(eight, "home");
+  await start({ mode: "duo" });
+  await on(eight, "play");
+  await eight.waitForFunction(() => __hl.net.ghosts.size === 1);
+  await eight.context().close();
+
   // The clapping of a match does not follow anyone to the menu.
   await seven.waitForFunction(() => __hl.app.audio.buffers.applause);
   const claps = () =>

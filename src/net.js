@@ -100,7 +100,8 @@ export class Net {
     this.course = buildCourse(info.course, info.seed, info.weather, info.plain);
     this.world = new World(this.course);
     this.world.onTouch = (part) =>
-      (part.pass || part.boon) && this.world.touch(part, this.tick);
+      (part.pass || part.boon || part.motion?.hold) &&
+      this.world.touch(part, this.tick);
     for (const [id, t] of info.touched || []) this.world.setTouched(id, t);
     this.offsets = [info.tick - (performance.now() / 1000) * TICK];
     this.tick = info.tick;
@@ -157,6 +158,7 @@ export class Net {
     const was = g.flags || 0;
     g.flags = f;
     g.boon = (f >> 9) & 3;
+    g.guard = f & 4096;
     g.event = f & ~was;
     if (g.event) g.events = (g.events || 0) | g.event;
     Object.assign(p, {
@@ -180,7 +182,9 @@ export class Net {
       safe: 1,
       // Someone who runs faster than running is sprinting.
       pace:
-        this.course.type === "football" || f & 2048 || ((f >> 9) & 3) === 1
+        this.course.type === "football" ||
+        f & (2048 | 4096) ||
+        ((f >> 9) & 3) === 1
           ? Math.max(1, sp / 6.3)
           : 1,
       bomb: this.course.bomb && f & 2048 ? 1 : 0,
