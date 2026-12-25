@@ -31,7 +31,9 @@ const KEY = (process.env.ELEVENLABS_API_KEY || "").trim(),
   WANTED =
     "A real young Indian woman in her late twenties, native Hindi speaker from Delhi. Warm, smooth and slightly husky voice, close to the microphone. Playful, confident, flirty and full of energy, like a popular live show host who is laughing with her audience. Natural and conversational, never like an announcement. Studio quality.",
   SAMPLE =
-    "[excited] चलो शुरू! गिर मत जाना! [laughing] अरे, एक साथ इतने लोग पानी में? पूल पार्टी चल रही है क्या? [flirty] उफ़, दिल जीत लिया तुमने! [playful] ठंडा पानी, गरम दिमाग, फिर से!";
+    "[excited] चलो शुरू! गिर मत जाना! [laughing] अरे, एक साथ इतने लोग पानी में? पूल पार्टी चल रही है क्या? [flirty] उफ़, दिल जीत लिया तुमने! [playful] ठंडा पानी, गरम दिमाग, फिर से!",
+  TRY =
+    "[excited] चलो शुरू! गिर मत जाना! [flirty] उफ़! दिल जीत लिया तुमने! [laughing] भीग गए? फिर भी अच्छे लग रहे हो!";
 if (!KEY) {
   console.error("ELEVENLABS_API_KEY is missing.");
   process.exit(1);
@@ -178,6 +180,30 @@ async function choose() {
       console.log(e.message);
     }
   throw new Refused("No voice could be used with this account.");
+}
+// AUDITION=<folder>: a few lines from every female voice the account may use, to
+// choose from. The game keeps the recordings it has.
+if (process.env.AUDITION) {
+  const { voices = [] } = await call("/v1/voices"),
+    dir = process.env.AUDITION;
+  mkdirSync(dir, { recursive: true });
+  for (const v of voices.filter(
+    (v) => v.category === "generated" || v.labels?.gender === "female",
+  )) {
+    console.log(
+      `Audition: ${v.name} (${v.voice_id}) ${v.category} ${JSON.stringify(v.labels)}`,
+    );
+    try {
+      writeFileSync(
+        join(dir, `${v.name.replace(/[^\w]+/g, "-")}.${v.voice_id}.mp3`),
+        await say(v.voice_id, TRY),
+      );
+    } catch (e) {
+      if (!(e instanceof Refused)) throw e;
+      console.log(`Not ${v.name}: ${e.message}`);
+    }
+  }
+  process.exit(0);
 }
 // Cuts the silence, and brings every line to the same loudness.
 const STUDIO =

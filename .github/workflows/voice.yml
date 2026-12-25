@@ -6,6 +6,10 @@ on:
         description: ElevenLabs voice ID (leave empty to have one picked)
         required: false
         default: ""
+      audition:
+        description: Only make samples of the voices to choose from
+        type: boolean
+        default: false
 permissions:
   contents: write
 concurrency: voice
@@ -23,7 +27,14 @@ jobs:
         env:
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
           VOICE_ID: ${{ inputs.voice_id }}
+          AUDITION: ${{ inputs.audition && 'audition' || '' }}
+      - uses: actions/upload-artifact@v4
+        if: inputs.audition
+        with:
+          name: audition
+          path: audition
       - name: Put the recordings into the game
+        if: ${{ !inputs.audition }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
