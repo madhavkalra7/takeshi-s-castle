@@ -100,30 +100,24 @@ try {
   await page.tap("#next");
   await page.waitForFunction(() => document.fullscreenElement);
 
-  // An invitation for a closed game shows up, and opens the room when tapped.
-  await page
-    .context()
-    .grantPermissions(["notifications"], { origin: url.slice(0, -1) });
-  const workers = await page.context().newCDPSession(page),
-    found = new Promise((ok) =>
-      workers.on("ServiceWorker.workerRegistrationUpdated", (e) => {
-        if (e.registrations[0]) ok(e.registrations[0].registrationId);
-      }),
-    );
-  await workers.send("ServiceWorker.enable");
-  await workers.send("ServiceWorker.deliverPushMessage", {
-    origin: url.slice(0, -1),
-    registrationId: await found,
-    data: JSON.stringify({ title: "Asha invites you", url: "/?room=ABCDE" }),
-  });
-  const shown = async () =>
-    page.evaluate(async () => {
-      const r = await navigator.serviceWorker.ready;
-      return (await r.getNotifications()).map((n) => [n.title, n.data.url]);
-    });
-  for (let i = 0; i < 40 && !(await shown()).length; i++)
-    await page.waitForTimeout(100);
-  assert.deepEqual(await shown(), [["Asha invites you", "/?room=ABCDE"]]);
+  // An invitation for a closed game becomes a notification that opens the room.
+  // The small browsers of test machines cannot show one, so the worker is asked
+  // what it would have shown.
+  const [worker] = page.context().serviceWorkers();
+  assert.deepEqual(
+    await worker.evaluate(
+      async (data) => {
+        const shown = [];
+        self.registration.showNotification = async (title, o) =>
+          shown.push([title, o.data.url]);
+        self.dispatchEvent(new PushEvent("push", { data }));
+        await new Promise((r) => setTimeout(r, 200));
+        return shown;
+      },
+      JSON.stringify({ title: "Asha invites you", url: "/?room=ABCDE" }),
+    ),
+    [["Asha invites you", "/?room=ABCDE"]],
+  );
 
   // With the server gone the game still opens from the phone's own copy.
   await page.waitForFunction(() => navigator.serviceWorker.controller);
