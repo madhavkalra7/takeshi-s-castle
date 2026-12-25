@@ -47,9 +47,23 @@ const DIFFICULTY = ["easy", "normal", "hard"];
 // Rooms for one: started, restarted and left as the player likes.
 const SOLO = ["practice", "daily", "trial"];
 // Modes of several rounds.
-const LONG = ["show", "knockout"];
+const LONG = ["show", "knockout", "lastlight"];
+// Those in which people drop out.
+const CUT = ["knockout", "lastlight"];
 // Knockout: the share of the field that is left after each round but the last.
-const LEFT = [0.67, 0.42, 0.25];
+const LEFT = {
+  knockout: [0.67, 0.42, 0.25],
+  lastlight: [0.84, 0.67, 0.5, 0.34, 0.25],
+};
+// Last Light: always the same six stages, from the morning to the night.
+const STAGES = [
+  ["lilypads", "clear"],
+  ["hedgerow", "clear"],
+  ["topshelf", "clear"],
+  ["ropewalk", "rain"],
+  ["tubrun", "clear"],
+  ["lighthouse", "night"],
+];
 // Time trials are run on one layout for ever, so that times can be compared.
 const TRIAL_SEED = 4242;
 const any = (list) => list[randomInt(list.length)];
@@ -133,7 +147,7 @@ export class Room {
       inputs: new Map(),
       last: { x: 0, z: 0 },
       // A knockout that is under way takes nobody in.
-      gone: this.phase !== "lobby" && this.settings.mode === "knockout",
+      gone: this.phase !== "lobby" && CUT.includes(this.settings.mode),
     };
     this.members.push(m);
     this.owner ??= m.id;
@@ -202,7 +216,7 @@ export class Room {
     if (typeof s.teams === "boolean") t.teams = s.teams;
     if (typeof s.gifts === "boolean") t.gifts = s.gifts;
     // Everyone for themselves.
-    if (t.mode === "knockout") t.teams = false;
+    if (CUT.includes(t.mode)) t.teams = false;
     if (s.weather === "mixed" || WEATHERS.includes(s.weather))
       t.weather = s.weather;
     if (typeof s.isPublic === "boolean") this.isPublic = s.isPublic;
@@ -278,6 +292,7 @@ export class Room {
         (c) => c.type === "race" && !special(c) && c.id !== "longhaul",
       ),
     );
+    if (s.mode === "lastlight") return STAGES.map(([id]) => id);
     if (s.mode === "knockout")
       return [
         races[0].id,
@@ -365,7 +380,7 @@ export class Room {
   nextRound() {
     // With sides, a newcomer always replaces a bot so that they stay even.
     const seats = this.settings.teams ? this.seats : MAX_PLAYERS;
-    const cut = this.settings.mode === "knockout";
+    const cut = CUT.includes(this.settings.mode);
     while (
       !cut &&
       this.members.length > seats &&
@@ -387,6 +402,7 @@ export class Room {
       (this.settings.mode === "trial" ? TRIAL_SEED : randomInt(1 << 30));
     this.weather =
       this.challenge?.weather ??
+      (this.settings.mode === "lastlight" ? STAGES[this.round - 1][1] : null) ??
       this.outlook ??
       (this.solo ? "clear" : set === "mixed" ? forecast(this.weather) : set);
     this.outlook = null;
@@ -453,8 +469,8 @@ export class Room {
   }
   // How many go on to the next round of a knockout; 0 in any other match.
   quota(n) {
-    if (this.settings.mode !== "knockout") return 0;
-    const share = LEFT[this.round - 1];
+    const share = LEFT[this.settings.mode]?.[this.round - 1];
+    if (!CUT.includes(this.settings.mode)) return 0;
     if (!share) return 1;
     return Math.min(n, Math.max(2, Math.round(this.seats * share)));
   }
@@ -892,7 +908,7 @@ export class Room {
     return [
       { id: now, again: true, weather: long ? null : sky() },
       ...more.slice(0, 2),
-      { id: mode === "knockout" ? "show" : "knockout", weather: null },
+      { id: mode === "lastlight" ? "knockout" : "lastlight", weather: null },
     ];
   }
   vote(m, i) {

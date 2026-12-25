@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { STAGE_MATS } from "./stageview.js";
 import {
   mergeGeometries,
   mergeVertices,
@@ -461,6 +462,8 @@ export class CourseMesh {
     for (const p of course.parts) {
       // pitch.js has drawn these.
       if (p.mat === "turf" || p.mat === "boards") continue;
+      // stageview.js draws these.
+      if (STAGE_MATS.has(p.mat)) continue;
       const m = matrixOf(p.p, p.rot),
         s = p.s && p.s.map((v) => v * 2);
       const key =

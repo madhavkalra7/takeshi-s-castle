@@ -24,4 +24,10 @@ export const LOOPS = {
   bombtag: 71.641791,
   bigblow: 72.727279,
   crown: 75.0,
+  lilypads: 85.714286,
+  hedgerow: 78.688526,
+  topshelf: 67.605624,
+  ropewalk: 82.758617,
+  tubrun: 63.157891,
+  lighthouse: 68.571429,
 };

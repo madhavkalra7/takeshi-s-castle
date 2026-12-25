@@ -24,6 +24,7 @@ import { BOON, GiftView } from "./gifts.js";
 import { BombView } from "./bombview.js";
 import { CrownView } from "./crownview.js";
 import { WindView } from "./windview.js";
+import { StageView } from "./stageview.js";
 import { GOAL_TIME } from "../shared/crown.js";
 import { NAMES, Trial, medal } from "./trial.js";
 import { pwa } from "./pwa.js";
@@ -83,6 +84,7 @@ const env = new Environment(renderer, scene),
   bombs = new BombView(scene),
   crowns = new CrownView(scene),
   winds = new WindView(scene),
+  scenery = new StageView(scene),
   rope = new TugView(scene),
   foot = new FootballView(scene),
   podium = new Podium(scene),
@@ -295,6 +297,7 @@ function tidyUp() {
   podium.dispose();
   gifts.clear();
   winds.clear();
+  scenery.clear();
   bombs.clear();
   crowns.clear();
   danger(false);
@@ -350,6 +353,7 @@ async function startRound(info) {
   fx.reset(course);
   gifts.build(course);
   winds.build(course);
+  scenery.build(course);
   bombs.clear();
   if (people.has(GHOST)) fade(people.get(GHOST));
   giveEggs(course.egg);
@@ -1008,6 +1012,7 @@ function parcels(dt, tick) {
   const add = (st, p, id, boon) => {
     if (st.out || st.down > 0) return;
     const b = { x: p.x, y: p.y, z: p.z, boon, me: id === net.id };
+    b.yaw = st.yaw;
     b.fast = Math.hypot(st.vx, st.vz) > 3 || !st.ground;
     bodies.push(b);
     if (st.bomb || st.crown) holders.push(b);
@@ -1018,6 +1023,7 @@ function parcels(dt, tick) {
     add(g.p, net.lerp(g.p, g.prev, g.err), id, g.boon);
   gifts.update(performance.now() / 1000, net.world, tick, bodies, fx);
   winds.update(dt, tick, net.course, fx, camera.position);
+  scenery.update(dt, net.world, tick, net.course.tubs ? bodies : [], fx);
   if (net.course.crown) return reign(dt, tick, holders);
   if (!net.course.bomb) return;
   const left = bombs.update(dt, tick, net.game, holders, fx, audio),

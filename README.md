@@ -1,6 +1,6 @@
 # HEADLONG
 
-A 3D obstacle game show for the browser. Up to 12 contestants race, dive and shove their way across twenty-one courses above a very cold lake. Play online with friends, against bots, or a mix of both.
+A 3D obstacle game show for the browser. Up to 12 contestants race, dive and shove their way across twenty-seven courses above a very cold lake. Play online with friends, against bots, or a mix of both.
 
 ![Boulder Gully](docs/gully.jpg)
 
@@ -27,6 +27,7 @@ npm start
 - **Create room:** share the code or invite link. The host picks the course and the match options. Empty places fill with bots, up to 12 contestants.
 - **Quick match:** joins an open public room, or starts one.
 - **Daily challenge:** one race a day, the same for everyone, alone against the clock. The fastest times are on the day's leaderboard. A new one starts at midnight UTC.
+- **Last Light:** six stages from morning to night. Twelve start; ten, eight, six, four and three go on, and the last three race to the lighthouse.
 - **Knockout:** twelve start, eight go on, then five, then three. The last round leaves one champion. Whoever is out watches.
 - **Time trial:** alone on a course that never changes, against the ghost of your best run, for bronze, silver and gold.
 - **Full show:** five rounds with points: two races, a survival round, one special game (Egg Run, High Tide, Crown Chase, Tug of War or Lake Football) and the finale.
@@ -57,29 +58,35 @@ opens fast; playing still needs the server.
 
 ## Courses
 
-| Course        | Type       | What happens                                                |
-| ------------- | ---------- | ----------------------------------------------------------- |
-| Splinter Run  | Race       | Walls of doors: some burst open, some are solid             |
-| Log Drive     | Race       | Spinning logs over water                                    |
-| Boulder Gully | Race       | Uphill while boulders come down                             |
-| Barrel Bay    | Race       | Floating barrels, some of which sink                        |
-| Broadside     | Race       | Narrow jetties under cannon fire                            |
-| Wrecking Yard | Race       | Swinging steel balls                                        |
-| Turntables    | Race       | Rotating discs and sweeping arms                            |
-| Slick Rise    | Race       | A slippery inflatable run                                   |
-| Springboard   | Race       | Trampolines over open water                                 |
-| Punch Line    | Race       | Conveyor belts and rams that punch from the side            |
-| Big Blow      | Race       | Giant fans push from the side, updrafts carry over the gaps |
-| Bomb Tag      | Survival   | Touch somebody to hand the bomb over before the fuse ends   |
-| Egg Run       | Race       | Carry an egg: hard knocks, dives and long drops break it    |
-| The Sweep     | Survival   | Jump the bar as it speeds up                                |
-| Fallthrough   | Survival   | Tiles drop once touched, over four floors                   |
-| Crossfire     | Survival   | Cannons on every side of a shrinking deck                   |
-| High Tide     | Climb      | Climb faster than the water; a flooded checkpoint is gone   |
-| Crown Chase   | Crown      | Hold the crown the longest while everybody hunts you        |
-| Tug of War    | Tug of war | Two teams on one rope: pull on the beat of the drum         |
-| Lake Football | Football   | Two teams, two goals: pass, lob, shoot, tackle head first   |
-| The Long Haul | Race       | The finale: a bit of everything                             |
+| Course         | Type       | What happens                                                |
+| -------------- | ---------- | ----------------------------------------------------------- |
+| Splinter Run   | Race       | Walls of doors: some burst open, some are solid             |
+| Log Drive      | Race       | Spinning logs over water                                    |
+| Boulder Gully  | Race       | Uphill while boulders come down                             |
+| Barrel Bay     | Race       | Floating barrels, some of which sink                        |
+| Broadside      | Race       | Narrow jetties under cannon fire                            |
+| Wrecking Yard  | Race       | Swinging steel balls                                        |
+| Turntables     | Race       | Rotating discs and sweeping arms                            |
+| Slick Rise     | Race       | A slippery inflatable run                                   |
+| Springboard    | Race       | Trampolines over open water                                 |
+| Punch Line     | Race       | Conveyor belts and rams that punch from the side            |
+| Big Blow       | Race       | Giant fans push from the side, updrafts carry over the gaps |
+| Lily Pads      | Race       | Only the pads in flower hold, the others go under           |
+| Hedgerow       | Race       | A garden maze with blind alleys and runaway mowers          |
+| Top Shelf      | Race       | Giant books that slip away after a moment                   |
+| Rope Walk      | Race       | A swinging bridge between cannons                           |
+| Tub Run        | Race       | Down a water slide in a bathtub, round the buoys            |
+| The Lighthouse | Race       | The finale of Last Light, with something of everything      |
+| Bomb Tag       | Survival   | Touch somebody to hand the bomb over before the fuse ends   |
+| Egg Run        | Race       | Carry an egg: hard knocks, dives and long drops break it    |
+| The Sweep      | Survival   | Jump the bar as it speeds up                                |
+| Fallthrough    | Survival   | Tiles drop once touched, over four floors                   |
+| Crossfire      | Survival   | Cannons on every side of a shrinking deck                   |
+| High Tide      | Climb      | Climb faster than the water; a flooded checkpoint is gone   |
+| Crown Chase    | Crown      | Hold the crown the longest while everybody hunts you        |
+| Tug of War     | Tug of war | Two teams on one rope: pull on the beat of the drum         |
+| Lake Football  | Football   | Two teams, two goals: pass, lob, shoot, tackle head first   |
+| The Long Haul  | Race       | The finale: a bit of everything                             |
 
 A dive tackles any rival it hits, solid doors knock you back, and crates and rocks give real cover.
 

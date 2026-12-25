@@ -33,7 +33,13 @@ function headline(r) {
     return me && !me.past ? "Knocked out" : `${r.keep} go through`;
   }
   const show =
-    r.rounds > 1 && r.final ? (r.keep ? " the knockout" : " the show") : "";
+    r.rounds > 1 && r.final
+      ? r.mode === "lastlight"
+        ? " Last Light"
+        : r.keep
+          ? " the knockout"
+          : " the show"
+      : "";
   if (r.teams || r.side !== null) {
     const best = r.teams
       ? side(r.rounds > 1 ? r.teams.total : r.teams.round)

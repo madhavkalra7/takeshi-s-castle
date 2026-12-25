@@ -348,3 +348,72 @@ test("wind pushes, an updraft carries, and shelter is shelter", () => {
     assert.ok(!p.down, "it holds whoever hovers over it");
   }
 });
+
+test("Last Light: six stages from morning to night, down to one", () => {
+  for (let game = 0; game < 3; game++) {
+    const { room, me } = make({}, { mode: "lastlight", weather: "storm" });
+    lend(me);
+    assert.equal(room.playlist.length, 6);
+    assert.equal(room.playlist.at(-1), "lighthouse");
+    const left = [],
+      sky = [];
+    for (;;) {
+      sky.push(room.weather);
+      const r = finish(room);
+      left.push(r.table.filter((m) => m.through).length);
+      assert.equal(r.table.length, 12);
+      if (r.final) break;
+      room.wait = 0;
+      room.advance();
+    }
+    assert.deepEqual(left, [10, 8, 6, 4, 3, 1].slice(0, left.length));
+    assert.equal(sky[0], "clear");
+    if (sky.length === 6) assert.equal(sky[5], "night");
+  }
+});
+test("every maze has a way through, every pad a flower to go on to", () => {
+  for (let seed = 1; seed < 60; seed++) {
+    const maze = buildCourse("hedgerow", seed),
+      hedges = maze.parts.filter((p) => p.mat === "hedge"),
+      lawn = maze.parts.filter((p) => p.mat === "lawn");
+    // Flood the lawns on a fine grid with a body's worth of room.
+    for (const { p, s } of lawn) {
+      const own = hedges.filter((h) => Math.abs(h.p[2] - p[2]) < s[2] + 1),
+        free = (x, z) =>
+          Math.abs(x) < s[0] - 0.4 &&
+          !own.some(
+            (h) =>
+              Math.abs(h.p[0] - x) < h.s[0] + 0.4 &&
+              Math.abs(h.p[2] - z) < h.s[2] + 0.4,
+          ),
+        seen = new Set(["0,0"]),
+        queue = [[0, 0]],
+        z0 = p[2] + s[2] + 0.2,
+        d = 0.3;
+      let through = false;
+      while (queue.length && !through) {
+        const [i, j] = queue.pop();
+        through = j * d > s[2] * 2 + 0.2;
+        for (const [a, b] of [
+          [i + 1, j],
+          [i - 1, j],
+          [i, j + 1],
+          [i, j - 1],
+        ]) {
+          const key = a + "," + b;
+          if (b < 0 || seen.has(key) || !free(a * d, z0 - b * d)) continue;
+          seen.add(key);
+          queue.push([a, b]);
+        }
+      }
+      assert.ok(through, "seed " + seed);
+    }
+    const pads = buildCourse("lilypads", seed)
+      .parts.filter((p) => p.mat === "lily" && p.flower)
+      .map((p) => p.p);
+    for (const [x, , z] of pads) {
+      const next = pads.filter((q) => q[2] < z - 1 && q[2] > z - 3);
+      if (next.length) assert.ok(next.some((q) => Math.abs(q[0] - x) < 8.6));
+    }
+  }
+});

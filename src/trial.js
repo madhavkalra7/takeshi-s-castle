@@ -19,6 +19,12 @@ export const MEDALS = {
   hightide: [26, 32, 44],
   longhaul: [39, 48, 66],
   bigblow: [20.5, 25.5, 35],
+  lilypads: [21, 28, 40],
+  hedgerow: [20, 26, 36],
+  topshelf: [21, 28, 40],
+  ropewalk: [15, 18.5, 26],
+  tubrun: [16.5, 19, 25],
+  lighthouse: [24, 31, 44],
 };
 export const NAMES = ["Gold", "Silver", "Bronze"];
 export const medal = (id, time) =>

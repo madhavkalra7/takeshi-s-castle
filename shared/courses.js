@@ -92,6 +92,56 @@ export const COURSES = [
     blurb: "Giant fans. Lean into the gusts, and ride the updrafts.",
   },
   {
+    id: "lilypads",
+    name: "Lily Pads",
+    type: "race",
+    sky: "lakeside",
+    time: 110,
+    blurb: "Only pads with a flower carry you. Look before you leap.",
+  },
+  {
+    id: "hedgerow",
+    name: "Hedgerow",
+    type: "race",
+    sky: "montorfano",
+    time: 140,
+    blurb: "A garden maze, and the mowers have been left running.",
+  },
+  {
+    id: "topshelf",
+    name: "Top Shelf",
+    type: "race",
+    sky: "lakeside_sunrise",
+    time: 120,
+    blurb: "Giant books that slip away under your feet. Never stop.",
+  },
+  {
+    id: "ropewalk",
+    name: "Rope Walk",
+    type: "race",
+    sky: "montorfano",
+    time: 120,
+    blurb: "A bridge that swings, and cannons that know it.",
+  },
+  {
+    id: "tubrun",
+    name: "Tub Run",
+    type: "race",
+    sky: "lakeside",
+    time: 110,
+    high: 17,
+    tubs: true,
+    blurb: "Downhill in a bathtub. Steer round the buoys.",
+  },
+  {
+    id: "lighthouse",
+    name: "The Lighthouse",
+    type: "race",
+    sky: "lakeside_sunrise",
+    time: 140,
+    blurb: "Everything at once, out to the light at the end of the pier.",
+  },
+  {
     id: "sweep",
     name: "The Sweep",
     type: "survival",
@@ -356,6 +406,211 @@ class Builder {
       this.box(s * (w / 2 - 0.1), this.y + 0.5, z0 - d / 2, 0.16, 1, d, "rail");
     for (const s of [-1, 1])
       this.prop("fan", s * 1.9, this.y + 4.4, z0 - d - 0.6, 1.5, 0);
+  }
+  // Pads on open water. Those in flower hold for a while; the bare ones go
+  // under at once. There is always a way from flower to flower.
+  pads(rows) {
+    let good = 1 + Math.floor(this.r() * 2);
+    this.hint(this.z + 3, this.z - 1, [(good - 1.5) * 2.7]);
+    for (let i = 0; i < rows; i++) {
+      this.z -= 2.5;
+      const also = this.r() < 0.45 ? Math.floor(this.r() * 4) : good,
+        xs = [];
+      for (let j = 0; j < 4; j++) {
+        const safe = j === good || j === also,
+          x = (j - 1.5) * 2.7 + (this.r() - 0.5) * 0.2;
+        if (!safe && this.r() < 0.2) continue;
+        if (j === good) xs.push(x);
+        this.cyl(x, this.y - 0.12, this.z, 1.2, 0.24, "lily", {
+          flower: safe,
+          motion: {
+            k: "tile",
+            delay: safe ? 6 : 0.06,
+            back: 2.4,
+            ph: this.r() * 6,
+            bob: 0.03,
+          },
+        });
+      }
+      this.hint(this.z + 2.3, this.z - 0.2, xs);
+      good = Math.max(0, Math.min(3, good + this.pick([-1, 0, 1])));
+    }
+    this.z -= 1.5;
+  }
+  // A maze that always leads on: every hedge has one true gap and up to two that
+  // end in a closed corner. Mowers go up and down the long ways.
+  maze(rows, cols = 5) {
+    const cell = 3.3,
+      deep = 4.4,
+      W = cols * cell,
+      z0 = this.z,
+      at = (c) => (c - (cols - 1) / 2) * cell,
+      hedge = (x, z, w, d) => this.box(x, this.y + 1.15, z, w, 2.3, d, "hedge");
+    this.deck(W + 0.8, rows * deep + 1.2, "lawn");
+    let from = 2,
+      dead = [];
+    for (let i = 0; i <= rows; i++) {
+      const z = z0 - 0.6 - i * deep;
+      // The hedge across, open at `from` and at the ends of blind alleys.
+      for (let c = 0; c < cols; c++)
+        if (c !== from && !dead.includes(c)) hedge(at(c), z, cell + 0.05, 0.6);
+      this.hint(i ? z + deep - 0.6 : z0 + 3, z - 0.6, [at(from)]);
+      if (i === rows) break;
+      for (const s of [-1, 1])
+        hedge(s * (W / 2 + 0.1), z - deep / 2, 0.6, deep + 0.3);
+      let to = Math.floor(this.r() * cols);
+      if (to === from) to = (from + this.pick([1, 2, cols - 1])) % cols;
+      const lo = Math.min(from, to),
+        hi = Math.max(from, to),
+        free = [];
+      for (let c = 0; c < cols; c++) if (c < lo || c > hi) free.push(c);
+      // Walls along: always beside a blind alley, never across the true way.
+      for (let c = 0; c < cols - 1; c++) {
+        const own = c >= lo && c < hi;
+        if (
+          !own &&
+          (dead.includes(c) || dead.includes(c + 1) || this.r() < 0.4)
+        )
+          hedge(at(c) + cell / 2, z - deep / 2, 0.6, deep - 0.5);
+      }
+      if (hi - lo > 1 || (hi > lo && i % 2)) {
+        const x = (at(lo) + at(hi)) / 2;
+        this.box(x, this.y + 0.42, z - deep / 2, 1.15, 0.84, 1.3, "mower", {
+          hit: 7.5,
+          motion: {
+            k: "slide",
+            a: [(at(hi) - at(lo)) / 2, 0, 0],
+            per: 3.4 + (hi - lo) * 1.1 + this.r(),
+            ph: this.r(),
+          },
+        });
+      }
+      from = to;
+      // Next row's blind alleys must not touch its true way, so they are taken
+      // from what this row leaves over, and closed off there.
+      dead = [];
+      if (i < rows - 1)
+        for (const c of free)
+          if (Math.abs(c - to) > 1 && this.r() < 0.5) dead.push(c);
+      this.blind = dead;
+    }
+    this.z = z0 - rows * deep - 1.2;
+  }
+  // Books on end in three rows. Each slips away a moment after it is stepped on
+  // and comes back later; the bookends between them stay.
+  shelf(rows) {
+    const inks = [0xa33a2e, 0x2f6b70, 0xd09a34, 0x4a5d8a, 0x6d4a72, 0x587a45];
+    let high = 0;
+    this.hint(this.z + 3, this.z - rows * 2.3 - 1, [-3.1, 0, 3.1]);
+    for (let i = 0; i < rows; i++) {
+      this.z -= 2.3;
+      high = Math.max(-0.35, Math.min(0.45, high + (this.r() - 0.5) * 0.6));
+      for (const x of [-3.1, 0, 3.1]) {
+        const h = 3.1 + this.r() * 0.2,
+          y = this.y + high + (this.r() - 0.5) * 0.2;
+        this.box(x, y - h / 2, this.z, 2.7, h, 1.6, "book", {
+          tint: this.pick(inks),
+          motion: {
+            k: "tile",
+            delay: 1.3 + this.r() * 0.4,
+            back: 1.5,
+            ph: this.r() * 6,
+          },
+        });
+      }
+    }
+    this.z -= 1.6;
+  }
+  // Planks on ropes that swing like a snake, with cannons on both sides.
+  swing(planks, shots) {
+    const z0 = this.z,
+      d = 2.05;
+    for (let i = 0; i < planks; i++) {
+      const k = Math.min(1, (i + 0.5) / 3, (planks - i - 0.5) / 3);
+      this.box(0, this.y - 0.14, this.z - d / 2, 2.7, 0.28, d - 0.06, "plank", {
+        motion: { k: "slide", a: [1.15 * k, 0, 0], per: 4.6, ph: i * 0.07 },
+      });
+      this.z -= d;
+    }
+    this.hint(z0 + 2, this.z, [0]);
+    for (let i = 0; i < shots; i++) {
+      const z = z0 - ((i + 0.8) / (shots + 0.4)) * planks * d,
+        side = i % 2 ? 1 : -1,
+        v = 15,
+        g = 0.35,
+        per = 2.6 + this.r() * 1.2;
+      this.ball(side * 24, this.y + 0.9, z, 0.36, "shot", {
+        hit: 8.5,
+        motion: {
+          k: "shot",
+          v: [-side * v, 0.5 * 9.8 * g * (24 / v), 0],
+          g,
+          per,
+          ph: this.r() * per,
+          life: 2.9,
+        },
+      });
+      this.prop(
+        "cannon",
+        side * 25.2,
+        this.y + 0.15,
+        z,
+        1,
+        (-side * Math.PI) / 2,
+      );
+    }
+  }
+  // A slide with running water: it carries people faster than they can run.
+  chuteDown(len, drop, buoys, w = 9) {
+    const a = Math.atan2(-drop, len),
+      L = Math.hypot(drop, len),
+      v = 5.6,
+      y0 = this.y,
+      z0 = this.z;
+    this.box(
+      0,
+      y0 - drop / 2 - 0.15 / Math.cos(a),
+      z0 - len / 2,
+      w,
+      0.3,
+      L + 0.1,
+      "slide",
+      {
+        rot: [a, 0, 0],
+        belt: [0, -v, v * Math.tan(a)],
+      },
+    );
+    for (const s of [-1, 1])
+      this.box(
+        s * (w / 2 + 0.2),
+        y0 - drop / 2 + 0.35,
+        z0 - len / 2,
+        0.4,
+        1.3,
+        L,
+        "slidewall",
+        {
+          rot: [a, 0, 0],
+        },
+      );
+    let side = this.pick([-1, 1]);
+    for (let i = 0; i < buoys; i++) {
+      const k = (i + 0.9) / (buoys + 0.5),
+        z = z0 - len * k,
+        y = y0 - drop * k;
+      // Two buoys, and a clear way past them that changes sides.
+      const open = side * (1.4 + this.r() * 1.6);
+      for (const x of [open - side * 2.9, open - side * 5.1])
+        if (Math.abs(x) < w / 2 - 0.4)
+          this.cyl(x, y + 0.6, z, 0.62, 1.7, "buoy", {
+            tint: i % 2 ? 0xe8622a : 0xf2b632,
+          });
+      this.hint(z + (len / (buoys + 0.5)) * 0.95, z - 0.8, [open]);
+      side = -side;
+    }
+    this.hint(z0 - len * 0.7, z0 - len - 1, [0]);
+    this.y -= drop;
+    this.z -= len;
   }
   gap(d) {
     this.z -= d;
@@ -1419,6 +1674,52 @@ const LAYOUT = {
     b.ledge(2.1);
     b.springs(6, 2.4);
   },
+  lilypads(b) {
+    b.pads(8);
+    b.checkpoint();
+    b.pads(9);
+    b.checkpoint();
+    b.pads(9);
+  },
+  hedgerow(b) {
+    b.maze(5);
+    b.checkpoint();
+    b.maze(6);
+  },
+  topshelf(b) {
+    b.shelf(9);
+    b.checkpoint();
+    b.shelf(9);
+    b.checkpoint();
+    b.shelf(10);
+  },
+  ropewalk(b) {
+    b.swing(11, 4);
+    b.checkpoint();
+    b.swing(12, 6);
+    b.checkpoint();
+    b.swing(10, 6);
+  },
+  tubrun(b) {
+    b.chuteDown(44, 5, 7);
+    b.checkpoint(9.6, 7);
+    b.chuteDown(46, 5, 8);
+    b.checkpoint(9.6, 7);
+    b.chuteDown(44, 4.6, 8);
+  },
+  // The last stage of Last Light.
+  lighthouse(b) {
+    b.swing(8, 3);
+    b.checkpoint();
+    b.turntables(2);
+    b.pads(5);
+    b.checkpoint();
+    b.headwind(15);
+    b.checkpoint();
+    b.shelf(5);
+    b.ledge(2);
+    b.prop("lighthouse", 0, b.y, b.z - 25);
+  },
   bigblow(b) {
     b.gusts(20, 4);
     b.checkpoint();
@@ -1786,6 +2087,7 @@ export function buildCourse(id, seed = 1, weather = "clear", plain = false) {
   const info = courseInfo(id);
   if (!info) throw new Error("Unknown course " + id);
   const b = new Builder(seed);
+  if (info.high) b.y = info.high;
   // An arena is one place seen from all sides; everything else runs to -Z.
   const survival = info.type === "survival",
     arena = survival || ["tug", "football", "crown"].includes(info.type);

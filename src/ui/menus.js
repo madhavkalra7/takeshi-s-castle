@@ -53,7 +53,7 @@ const pick = (root, name, done) =>
       }),
   );
 const chosen = (id) =>
-  ["show", "knockout"].includes(id)
+  ["show", "knockout", "lastlight"].includes(id)
     ? { mode: id }
     : { mode: "single", map: id };
 
@@ -266,6 +266,10 @@ export function help() {
       [
         "Knockout",
         "Only the first few go through to the next round. The last round leaves one champion.",
+      ],
+      [
+        "Last Light",
+        "Six stages from morning to night. The slowest leave after each, and the last three race to the lighthouse.",
       ],
       [
         "Bomb Tag",
