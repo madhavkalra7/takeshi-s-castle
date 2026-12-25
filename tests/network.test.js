@@ -93,6 +93,42 @@ test("a dropped player gets the same seat back", async () => {
     ).error,
   );
 });
+test("open rooms are listed for everybody, private and full ones are not", async () => {
+  const people = [];
+  const come = async (d) => {
+      const s = await join();
+      people.push(s);
+      return [s, await s.ask("enter", { name: "P" + people.length, ...d })];
+    },
+    [host, open] = await come({ mode: "create", isPublic: true }),
+    [, closed] = await come({ mode: "create" }),
+    [, pair] = await come({
+      mode: "create",
+      isPublic: true,
+      settings: { mode: "duo" },
+    }),
+    watcher = await join(),
+    codes = async () => (await watcher.ask("rooms")).map((r) => r.code),
+    find = async (code) =>
+      (await watcher.ask("rooms")).find((r) => r.code === code);
+  assert.deepEqual(
+    [open, closed, pair].map((r) => r.lobby.isPublic),
+    [true, false, true],
+  );
+  assert.equal((await codes()).includes(closed.lobby.code), false);
+  const row = await find(open.lobby.code);
+  assert.equal(row.players, 1);
+  assert.equal(row.most, 12);
+  assert.ok(row.host);
+  // Two is a full house there.
+  assert.ok(await find(pair.lobby.code));
+  await come({ mode: "join", code: pair.lobby.code });
+  assert.equal(await find(pair.lobby.code), undefined);
+  // The host shuts the door again.
+  await host.ask("settings", { isPublic: false });
+  assert.equal(await find(open.lobby.code), undefined);
+  for (const s of [...people, watcher]) s.close();
+});
 test("quick match fills an open public room, never a private one", async () => {
   const priv = await (
     await join()

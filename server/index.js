@@ -443,7 +443,7 @@ io.on("connection", (socket) => {
     } else if (d.mode === "quick") {
       room =
         [...rooms.values()]
-          .filter((r) => r.isPublic && r.humans().length < 12)
+          .filter((r) => r.open)
           .sort(
             (a, b) =>
               (a.phase === "lobby" ? 0 : 1) - (b.phase === "lobby" ? 0 : 1) ||
@@ -470,13 +470,24 @@ io.on("connection", (socket) => {
   on("rooms", (_d, reply) =>
     reply(
       [...rooms.values()]
-        .filter((r) => r.isPublic)
+        .filter((r) => r.open)
+        .sort(
+          (a, b) =>
+            (a.phase === "lobby" ? 0 : 1) - (b.phase === "lobby" ? 0 : 1) ||
+            b.humans().length - a.humans().length,
+        )
         .slice(0, 30)
         .map((r) => ({
           code: r.code,
           players: r.humans().length,
+          most: r.room(),
           phase: r.phase,
           map: r.settings.mode === "single" ? r.settings.map : r.settings.mode,
+          // Built by a player: only its name, the browser does not know it.
+          built:
+            r.settings.mode === "single"
+              ? courseInfo(r.settings.map)?.plan?.name
+              : undefined,
           host: r.members.find((m) => m.id === r.host)?.name,
         })),
     ),

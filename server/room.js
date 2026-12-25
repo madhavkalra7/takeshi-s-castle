@@ -177,6 +177,16 @@ export class Room {
   room() {
     return this.solo ? 1 : this.settings.mode === "duo" ? 2 : MAX_PLAYERS;
   }
+  // May a stranger walk in, and would they get to play?
+  get open() {
+    return (
+      this.isPublic &&
+      !this.solo &&
+      this.online().length > 0 &&
+      this.humans().length < this.room() &&
+      !(this.phase !== "lobby" && CUT.includes(this.settings.mode))
+    );
+  }
   // The host is always someone who is here, if anybody is.
   appoint() {
     if (!this.members.find((x) => x.id === this.host)?.socket)
@@ -247,7 +257,6 @@ export class Room {
     if (typeof s.gifts === "boolean") t.gifts = s.gifts;
     // Everyone for themselves.
     if (WHOLE.includes(t.mode) && t.mode !== "show") t.teams = false;
-    if (t.mode === "duo") this.isPublic = false;
     if (s.weather === "mixed" || WEATHERS.includes(s.weather))
       t.weather = s.weather;
     if (typeof s.isPublic === "boolean") this.isPublic = s.isPublic;

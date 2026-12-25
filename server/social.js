@@ -116,7 +116,9 @@ export class Social {
             tier,
             score: c.week === card.week ? score : 0,
             online: this.here.has(t),
-            playing: !!this.room(t),
+            playing: this.room(t)?.phase === "play",
+            // Nobody has to be called who is here already.
+            here: !!this.room(t) && this.room(t) === this.room(tag),
           }),
         };
       };

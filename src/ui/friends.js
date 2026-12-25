@@ -3,7 +3,7 @@ import { account } from "../account.js";
 import { $, $$, closeModal, esc, modal, toast } from "./kit.js";
 import { panel } from "./panel.js";
 import { bust } from "./icons.js";
-import { copy } from "./share.js";
+import { copy, invite } from "./share.js";
 import { cleanLook } from "../../shared/catalog.js";
 import { DIVISIONS } from "../../shared/season.js";
 // Friends: who is here, who asks, and this week's table among them.
@@ -101,6 +101,69 @@ export function openFriends() {
   };
   load();
 }
+// In a room: friends who are here to be called, right on the screen.
+let pals = [],
+  asked = 0;
+const called = new Map(); // tag -> when
+const row = (f) => {
+  const sent = Date.now() - (called.get(f.tag) ?? 0) < 20000;
+  return `<div class="mate">${bust(cleanLook(f.look))}<span><b>${esc(f.name)}</b><small>${f.online ? (f.playing ? "Playing now" : "Online") : "Away"}</small></span>${f.online ? `<button data-pal="${f.tag}" class="go" ${sent ? "disabled" : ""}>${sent ? "Sent" : "Invite"}</button>` : ""}</div>`;
+};
+function bindPals(box, again) {
+  $$("[data-pal]", box).forEach(
+    (b) =>
+      (b.onclick = async () => {
+        const tag = b.dataset.pal;
+        b.disabled = true;
+        const r = await app.net.request("invite", { tag });
+        if (r.error) toast(r.error);
+        else called.set(tag, Date.now());
+        again();
+      }),
+  );
+}
+// Those who are already in this room need no invitation.
+const others = () => pals.filter((f) => !f.here);
+function drawPals() {
+  const el = $("#pals");
+  if (!el) return;
+  const on = others().filter((f) => f.online);
+  el.hidden = !on.length;
+  el.innerHTML = `<b>Friends online</b>${on.slice(0, 4).map(row).join("")}`;
+  bindPals(el, drawPals);
+  const n = $("#invite i");
+  if (n) n.textContent = on.length ? ` ${on.length}` : "";
+}
+async function freshPals() {
+  asked = Date.now();
+  const r = await app.net.request("friends");
+  if (r.ok) pals = r.friends.sort((a, b) => b.online - a.online);
+}
+export function showPals() {
+  drawPals();
+  if (Date.now() - asked > 7000) freshPals().then(drawPals);
+}
+setInterval(() => {
+  if (app.screen === "lobby" && !document.hidden) showPals();
+}, 8000);
+// The Invite button of a room: friends first, then a link for everybody else.
+export function openInvite() {
+  const box = panel(
+      "invite",
+      "Invite",
+      `<h2>Invite</h2><div class="mates" aria-live="polite"><p>Loading your friends…</p></div><h3>Anybody else</h3><p>Send the link, or tell them the code <b>${esc(app.lobby.code)}</b>.</p><div class="row"><button class="go" id="sendlink">Send a link</button><button id="tofriends">Add friends</button></div>`,
+    ),
+    draw = () => {
+      const list = others();
+      $(".mates", box).innerHTML = list.length
+        ? list.map(row).join("")
+        : "<p>No friends on your list yet. Add one with their friend code.</p>";
+      bindPals(box, draw);
+    };
+  $("#sendlink", box).onclick = invite;
+  $("#tofriends", box).onclick = openFriends;
+  freshPals().then(() => box.isConnected && (draw(), drawPals()));
+}
 // Into the room we are in, or a new one.
 async function call(tag) {
   if (app.lobby) {
@@ -118,10 +181,19 @@ export async function callWaiting() {
   const r = await app.net.request("invite", { tag });
   toast(r.error || "Invited. Waiting for them here.");
 }
+let late = null;
+// An invitation that came in the middle of a match waits until the menu.
+export function lateInvite() {
+  const d = late;
+  late = null;
+  if (d && Date.now() - d.at < 180000) invited(d);
+}
 export function invited({ name, code }) {
   if (app.lobby?.code === code) return;
-  if (app.screen !== "home")
+  if (app.screen !== "home") {
+    late = { name, code, at: Date.now() };
     return toast(`${name} invites you to room ${code}.`);
+  }
   const m = modal(
     `<h2>${esc(name)} invites you</h2><p>They are waiting in room ${esc(code)}.</p><div class="row"><button class="go" id="come">Join</button><button id="later">Not now</button></div>`,
   );

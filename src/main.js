@@ -65,7 +65,13 @@ import {
 } from "./ui/results.js";
 import { boast, film } from "./ui/share.js";
 import { dare, openRace } from "./ui/dare.js";
-import { befriend, callWaiting, invited, openFriends } from "./ui/friends.js";
+import {
+  befriend,
+  callWaiting,
+  invited,
+  lateInvite,
+  openFriends,
+} from "./ui/friends.js";
 import { openCourse } from "./ui/build.js";
 import { openDaily } from "./ui/daily.js";
 import { stageView } from "./ui/wardrobe.js";
@@ -583,7 +589,8 @@ async function toMenu(kind) {
   if (app.screen !== kind) return;
   for (const p of people.values()) p.play(null);
   await cast();
-  if (app.screen === kind) (lift(), kind === "home" && arrived());
+  if (app.screen === kind)
+    (lift(), kind === "home" && (arrived(), lateInvite()));
 }
 // The line-up on the menu stage.
 let trying = null;
