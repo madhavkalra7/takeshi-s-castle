@@ -1,6 +1,6 @@
 // Everything around the races in a real browser: the warm-up, the shop, one
 // account on two devices, the daily challenge, and a team match with chat,
-// podium and vote. Needs `npm run build` first; rounds last two seconds here.
+// podium and vote. Needs `npm run build` first; rounds last a few seconds here.
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 import { startServer } from "./helpers.js";
@@ -149,10 +149,13 @@ try {
     __hl.app.lobby.members.some((m) => m.side === 1),
   );
   await one.click("#start");
-  await Promise.all([on(one, "play"), on(two, "play")]);
-  // Coins are for those who play, not for those who watch. At once: the round
-  // is over in seconds, and a busy machine needs most of them for the rest.
-  await one.keyboard.down("KeyW");
+  // Coins are for those who play, not for those who watch. At once, also when
+  // the other one is still loading: the round is over in seconds, and a busy
+  // machine needs most of them for the rest.
+  await Promise.all([
+    on(one, "play").then(() => one.keyboard.down("KeyW")),
+    on(two, "play"),
+  ]);
   assert.equal(await two.evaluate(() => __hl.net.course.weather), "night");
   await one.keyboard.press("KeyC");
   await one.keyboard.press("Digit1");

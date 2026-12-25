@@ -1,7 +1,9 @@
 // The real server, with rounds of a few seconds, for tests that need to see
 // one end.
 import { COURSES } from "../shared/courses.js";
-for (const c of COURSES) c.time = 5;
+// The music of Statue! has to stop once, and the catchers need a moment.
+for (const c of COURSES)
+  c.time = c.statue ? 40 : c.catch || c.type === "kabaddi" ? 15 : 8;
 // The browsers of the test share one busy processor: time enough to vote.
 process.env.VOTE_SECONDS = 90;
 // A Google that believes everyone: the code it is given says who comes.
