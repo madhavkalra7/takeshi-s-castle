@@ -20,7 +20,7 @@ Trees and spectators are sprites rendered from Poly Haven and Rocketbox models.
 
 ## Commentator
 
-Spoken by Kokoro-82M (voice `hf_alpha`), an open text-to-speech model by hexgrad, Apache License 2.0. The lines are our own; `tools/voice.py` records them.
+The lines are our own. The voice is made with ElevenLabs (`tools/voice.mjs`), under the terms of the account it is made with.
 
 ## Music
 

@@ -1,0 +1,34 @@
+name: Record the commentator
+on:
+  workflow_dispatch:
+    inputs:
+      voice_id:
+        description: ElevenLabs voice ID (leave empty to have one picked)
+        required: false
+        default: ""
+permissions:
+  contents: write
+concurrency: voice
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sudo apt-get update -q && sudo apt-get install -yq ffmpeg
+      - run: node tools/voice.mjs
+        env:
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          VOICE_ID: ${{ inputs.voice_id }}
+      - name: Put the recordings into the game
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A public/game/audio/voice
+          git diff --cached --quiet && exit 0
+          git commit -m "The commentator speaks"
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"

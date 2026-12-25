@@ -1,7 +1,7 @@
 // Friends, races to beat, courses people build, and what brings them back.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { FileStore } from "../server/store.js";
 import { Profiles } from "../server/profiles.js";
@@ -261,16 +261,17 @@ test("festivals come and go", () => {
   assert.equal(festivalOn("2027-07-01"), null);
   assert.ok(register(festivalOn("2027-01-01").plan));
 });
-test("every line of the commentator has its recording", () => {
+test("the commentator has a recording of every line, or of none", () => {
   const voice = fileURLToPath(
       new URL("../public/game/audio/voice/", import.meta.url),
     ),
-    files = new Set(readdirSync(voice));
+    files = new Set(existsSync(voice) ? readdirSync(voice) : []),
+    some = files.size > 0;
   for (const [id, list] of Object.entries(LINES))
     list.forEach(([shown, spoken], i) => {
       assert.ok(shown.length < 60, shown);
-      assert.match(spoken, /[\u0900-\u097f]/, id);
-      assert.ok(files.delete(`${id}${i + 1}.mp3`), id + (i + 1));
+      assert.match(spoken, /^\[[a-z]+\] .*[\u0900-\u097f]/, id);
+      assert.equal(files.delete(`${id}${i + 1}.mp3`), some, id + (i + 1));
     });
   assert.deepEqual([...files], [], "no recording without a line");
 });

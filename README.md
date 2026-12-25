@@ -116,7 +116,12 @@ Set `STATS_KEY` to a long secret of your own and open `/stats?key=<that secret>`
 
 ## The commentator
 
-Lines are in `src/lines.js`; their recordings are in `public/game/audio/voice/`. After changing a line, run `tools/voice.py` again, or put a recording of your own there under the same name.
+Lines are in `src/lines.js`, with stage directions for the voice. The recordings come from ElevenLabs (Eleven v4):
+
+1. On GitHub, under Settings, Secrets and variables, Actions, add the secret `ELEVENLABS_API_KEY`. The key needs access to Text to Speech and Voices.
+2. Under Actions, choose "Record the commentator" and Run workflow. A voice ID is optional: without one, a popular young female Hindi voice is picked.
+
+It records every line and commits the files. Run it again after changing lines or for another voice.
 
 ## Loading
 
