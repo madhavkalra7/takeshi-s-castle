@@ -18,7 +18,6 @@ import {
   season,
   weekOf,
 } from "../shared/season.js";
-import { LINES } from "../src/lines.js";
 import { startServer, client } from "./helpers.js";
 
 const key = (n) => "ABCDEFGHJKLMNPQ" + "23456789"[n],
@@ -259,16 +258,6 @@ test("festivals come and go", () => {
   assert.equal(festivalOn("2027-07-01"), null);
   assert.ok(register(festivalOn("2027-01-01").plan));
 });
-test("every line of the commentator can be shown and spoken", () => {
-  for (const [id, list] of Object.entries(LINES))
-    for (const [shown, spoken] of list) {
-      assert.ok(shown.length < 60, shown);
-      assert.match(spoken, /[\u0900-\u097f]/, id);
-      assert.equal(shown.includes("{n}"), spoken.includes("{n}"), id);
-      assert.equal(shown.includes("{k}"), spoken.includes("{k}"), id);
-    }
-});
-
 test("over the wire: a course is published, opened and raced", async () => {
   const s = await startServer(3431);
   try {

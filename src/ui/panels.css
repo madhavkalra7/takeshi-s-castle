@@ -1529,38 +1529,6 @@ body:has(#modal.for-dock) #ui {
   }
 }
 
-/* The commentator. */
-#comm {
-  position: fixed;
-  left: 50%;
-  bottom: calc(var(--b, 0px) + 92px);
-  z-index: 3;
-  max-width: min(560px, 74vw);
-  padding: 8px 16px;
-  transform: translate(-50%, 10px);
-  border-radius: 6px;
-  background: rgba(10, 24, 28, 0.82);
-  color: #ffe2b8;
-  font-weight: 700;
-  font-size: 17px;
-  text-align: center;
-  opacity: 0;
-  transition:
-    opacity 0.2s,
-    transform 0.2s;
-  pointer-events: none;
-}
-#comm.on {
-  opacity: 1;
-  transform: translate(-50%, 0);
-}
-@media (max-height: 460px) {
-  #comm {
-    bottom: calc(var(--b, 0px) + 14px);
-    max-width: 44vw;
-    font-size: 14px;
-  }
-}
 /* A festival, on the home screen. */
 .party {
   display: flex;
@@ -1947,10 +1915,4 @@ body:has(#modal.for-dock) #ui {
   transform-origin: left;
   background: #ff5a36;
   transition: transform 0.25s;
-}
-@media (orientation: landscape) {
-  body:has(#ui.results) #comm {
-    left: 27%;
-    max-width: 44vw;
-  }
 }

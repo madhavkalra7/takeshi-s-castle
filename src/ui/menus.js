@@ -13,7 +13,6 @@ import { openDaily } from "./daily.js";
 import { openFriends } from "./friends.js";
 import { openBuilder } from "./build.js";
 import { count } from "../count.js";
-import { voiceOn, commentary } from "../commentary.js";
 import { openWardrobe } from "./wardrobe.js";
 import { pwa } from "../pwa.js";
 import { AVATARS } from "../people.js";
@@ -388,7 +387,7 @@ export function settings() {
         `<label class="check"><input type="checkbox" id="${k}" ${on ? "checked" : ""}> ${n}</label>`,
     )
     .join("")}
-  <label class="check"><input type="checkbox" id="voice" ${voiceOn() ? "checked" : ""}> Commentator</label><div class="phone">${phoneButtons()}</div>${app.screen === "home" ? '<div class="row"><button id="how">How to play</button><button id="warm">Warm-up</button></div>' : ""}<label class="check"><input type="checkbox" id="mute" ${store("mute") === "1" ? "checked" : ""}> Hide other players' chat</label><label class="check"><input type="checkbox" id="fps" ${store("fps") === "1" ? "checked" : ""}> Show frame rate</label><label class="check"><input type="checkbox" id="saver" ${store("saver") === "1" ? "checked" : ""}> Save battery (30 frames a second)</label>${rematch ? '<button id="rematch">Rematch</button>' : ""}${lobby ? '<button id="quit">Leave match</button>' : ""}`);
+  <div class="phone">${phoneButtons()}</div>${app.screen === "home" ? '<div class="row"><button id="how">How to play</button><button id="warm">Warm-up</button></div>' : ""}<label class="check"><input type="checkbox" id="mute" ${store("mute") === "1" ? "checked" : ""}> Hide other players' chat</label><label class="check"><input type="checkbox" id="fps" ${store("fps") === "1" ? "checked" : ""}> Show frame rate</label><label class="check"><input type="checkbox" id="saver" ${store("saver") === "1" ? "checked" : ""}> Save battery (30 frames a second)</label>${rematch ? '<button id="rematch">Rematch</button>' : ""}${lobby ? '<button id="quit">Leave match</button>' : ""}`);
   $$("[data-q]").forEach(
     (b) =>
       (b.onclick = () => (store("quality", b.dataset.q), location.reload())),
@@ -407,10 +406,6 @@ export function settings() {
       );
   if ($("#how")) $("#how").onclick = help;
   if ($("#warm")) $("#warm").onclick = () => app.enter("practice");
-  $("#voice").onchange = (e) => (
-    store("voice", e.target.checked ? "1" : "0"),
-    e.target.checked || commentary.clear()
-  );
   $("#mute").onchange = (e) => store("mute", e.target.checked ? "1" : "0");
   $("#fps").onchange = (e) => (
     store("fps", e.target.checked ? "1" : "0"),

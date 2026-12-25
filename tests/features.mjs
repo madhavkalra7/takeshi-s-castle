@@ -150,12 +150,13 @@ try {
   );
   await one.click("#start");
   await Promise.all([on(one, "play"), on(two, "play")]);
+  // Coins are for those who play, not for those who watch. At once: the round
+  // is over in seconds, and a busy machine needs most of them for the rest.
+  await one.keyboard.down("KeyW");
   assert.equal(await two.evaluate(() => __hl.net.course.weather), "night");
   await one.keyboard.press("KeyC");
   await one.keyboard.press("Digit1");
   await says(two, "#feed", PHRASES[0]);
-  // Coins are for those who play, not for those who watch.
-  await one.keyboard.down("KeyW");
   // A few seconds later: the table, both sides, a podium, and the vote.
   for (const p of [one, two]) await p.waitForSelector(".results.final");
   await one.keyboard.up("KeyW");

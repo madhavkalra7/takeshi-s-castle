@@ -9,4 +9,3 @@ export const half = (path) => {
   const small = path.replace(/\.webp$/, ".small.webp");
   return MARKS[small] ? small : path;
 };
-export const known = (path) => !!MARKS[path];
