@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       voice_id:
-        description: ElevenLabs voice ID (leave empty to have one picked)
+        description: ElevenLabs voice ID, or two with a comma (empty = one is picked)
         required: false
         default: ""
       audition:

@@ -3,7 +3,7 @@
 //
 //   ELEVENLABS_API_KEY=... node tools/voice.mjs
 //
-// VOICE_ID chooses a voice. Without it the newest one made with Voice Design in
+// VOICE_ID chooses a voice, or two with a comma between. Without it the newest one made with Voice Design in
 // the account is used; if there is none, a popular Hindi voice is taken from the
 // library, or designed when the account may not use the library, or is one of the
 // standard ones.
@@ -33,7 +33,9 @@ const KEY = (process.env.ELEVENLABS_API_KEY || "").trim(),
   SAMPLE =
     "[excited] चलो शुरू! गिर मत जाना! [laughing] अरे, एक साथ इतने लोग पानी में? पूल पार्टी चल रही है क्या? [flirty] उफ़, दिल जीत लिया तुमने! [playful] ठंडा पानी, गरम दिमाग, फिर से!",
   TRY =
-    "[excited] चलो शुरू! गिर मत जाना! [flirty] उफ़! दिल जीत लिया तुमने! [laughing] भीग गए? फिर भी अच्छे लग रहे हो!";
+    "[excited] चलो शुरू! गिर मत जाना! [flirty] उफ़! दिल जीत लिया तुमने! [laughing] भीग गए? फिर भी अच्छे लग रहे हो!",
+  SMOOTH =
+    /^\[(flirty|teasing|playful|sympathetic|warm|sigh|dramatic|impressed|proud|amused)\]/;
 if (!KEY) {
   console.error("ELEVENLABS_API_KEY is missing.");
   process.exit(1);
@@ -209,7 +211,15 @@ if (process.env.AUDITION) {
 const STUDIO =
   "silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.03,areverse,silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.12,areverse,loudnorm=I=-16:TP=-2:LRA=9";
 try {
-  const voice = await choose(),
+  // Two voices, "VOICE_ID=lively,smooth", share the lines by how they are said.
+  const pair = (process.env.VOICE_ID || "").split(",").map((v) => v.trim()),
+    two = pair.length === 2 && pair[0] && pair[1];
+  if (two)
+    for (const v of pair)
+      if (!(await works(v, "of the pair")))
+        throw new Refused("The chosen voices cannot be used, see above.");
+  const voice = two ? pair[0] : await choose(),
+    of = (text) => (two && SMOOTH.test(text) ? pair[1] : voice),
     dir = mkdtempSync(join(tmpdir(), "voice-")),
     jobs = Object.entries(LINES).flatMap(([id, list]) =>
       list.map(([, spoken], i) => [`${id}${i + 1}`, spoken]),
@@ -220,7 +230,7 @@ try {
         const [id, text] = jobs.shift(),
           a = join(dir, id + ".in.mp3"),
           b = join(dir, id + ".mp3");
-        writeFileSync(a, await say(voice, text));
+        writeFileSync(a, await say(of(text), text));
         const r = spawnSync(
           "ffmpeg",
           `-y -loglevel error -i ${a} -af ${STUDIO} -ar 44100 -ac 1 -b:a 80k ${b}`.split(
@@ -229,7 +239,7 @@ try {
           { encoding: "utf8" },
         );
         if (r.status !== 0) throw Error(`ffmpeg: ${r.stderr || r.error}`);
-        console.log("Recorded", id);
+        console.log("Recorded", id, of(text));
       }
     }),
   );

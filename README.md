@@ -119,7 +119,7 @@ Set `STATS_KEY` to a long secret of your own and open `/stats?key=<that secret>`
 Lines are in `src/lines.js`, with stage directions for the voice. The recordings come from ElevenLabs (Eleven v4):
 
 1. On GitHub, under Settings, Secrets and variables, Actions, add the secret `ELEVENLABS_API_KEY`. The key needs access to Text to Speech and Voices.
-2. Under Actions, choose "Record the commentator" and Run workflow. A voice ID is optional: without one, the newest voice made with Voice Design in the account is used, or else a popular young female Hindi voice.
+2. Under Actions, choose "Record the commentator" and Run workflow. A voice ID is optional, and two with a comma between share the lines, the lively ones first and the teasing ones second: without one, the newest voice made with Voice Design in the account is used, or else a popular young female Hindi voice.
 
 It records every line and commits the files. Run it again after changing lines or for another voice.
 
