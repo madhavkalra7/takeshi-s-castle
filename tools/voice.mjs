@@ -4,7 +4,8 @@
 //   ELEVENLABS_API_KEY=... node tools/voice.mjs
 //
 // VOICE_ID chooses a voice. Without it a popular Hindi voice is taken from the
-// library, or designed when the account may not use the library.
+// library, or designed when the account may not use the library, or is one of the
+// standard ones.
 import { spawnSync } from "node:child_process";
 import {
   copyFileSync,
@@ -36,6 +37,7 @@ if (!KEY) {
 }
 const wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 class Refused extends Error {}
+let free = false;
 async function call(path, body, raw) {
   for (let n = 0; ; n++) {
     const r = await fetch(API + path, {
@@ -77,11 +79,13 @@ async function works(voice, name) {
     if (!(e instanceof Refused)) throw e;
     if (/: 401 /.test(e.message) && !/voice|subscription|plan/i.test(e.message))
       throw e;
+    free ||= /paid_plan_required/.test(e.message);
     console.log(`Not ${name}: ${e.message}`);
     return false;
   }
 }
 async function fromLibrary() {
+  if (free) return null;
   const q = new URLSearchParams({
       language: "hi",
       gender: "female",
@@ -113,6 +117,7 @@ async function fromLibrary() {
       console.log(`Could not add ${v.name}: ${e.message}`);
     }
     if (await works(id, v.name)) return id;
+    if (free) return null;
   }
   return null;
 }
@@ -135,13 +140,32 @@ async function choose() {
   const given = (process.env.VOICE_ID || "").trim();
   if (given) {
     if (await works(given, "as chosen")) return given;
-    throw new Refused("The chosen voice cannot be used, see above.");
+    // A free plan may not use the library here, but may well use the ways below.
+    if (!free) throw new Refused("The chosen voice cannot be used, see above.");
+    console.log("The library needs a paid plan: finding another voice.");
   }
   // The one from last time.
   const { voices = [] } = await call("/v1/voices"),
     old = voices.find((v) => v.name?.startsWith(NAME));
   if (old && (await works(old.voice_id, old.name))) return old.voice_id;
-  for (const way of [fromLibrary, designed])
+  // The voices every account has, which speak Hindi too.
+  const standard = async () => {
+    const lively = (v) =>
+      /playful|sassy|bright|warm|expressive|enthusias/i.test(
+        `${v.name} ${v.description} ${Object.values(v.labels || {})}`,
+      );
+    for (const v of voices
+      .filter((v) => v.category === "premade" && v.labels?.gender === "female")
+      .sort(
+        (a, b) =>
+          lively(b) - lively(a) ||
+          (b.labels.age === "young") - (a.labels.age === "young"),
+      )
+      .slice(0, 4))
+      if (await works(v.voice_id, v.name)) return v.voice_id;
+    return null;
+  };
+  for (const way of [fromLibrary, designed, standard])
     try {
       const id = await way();
       if (id) return id;
