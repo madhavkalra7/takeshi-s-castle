@@ -155,7 +155,17 @@ try {
       page.waitForFunction(
         () => document.querySelector("#cover").className === "off",
       );
-  const film = await opening();
+  // The page notes how far the film was when the title came: on a busy machine it
+  // is gone before anybody outside can ask.
+  const film = await opening(() =>
+    addEventListener("DOMContentLoaded", () => {
+      const cover = document.querySelector("#cover");
+      new MutationObserver(() => {
+        if (cover.dataset.act === "title")
+          window.__film ??= cover.querySelector("video")?.currentTime;
+      }).observe(cover, { attributes: true });
+    }),
+  );
   // Chromium without the H.264 codec goes to the title at once.
   if (
     await film.evaluate(() =>
@@ -172,8 +182,11 @@ try {
       assert.equal(await video("muted"), false);
       assert.equal(await film.getAttribute("#cover", "data-act"), "film");
     }
-    await act(film, "title");
-    assert.ok((await video("currentTime")) >= 3.7, "the title came early");
+    await film.waitForFunction(() => window.__film !== undefined);
+    assert.ok(
+      (await film.evaluate(() => window.__film)) >= 3.7,
+      "the title came early",
+    );
     await lifted(film);
     await on(film, "home");
     await film.waitForSelector("#cover video", { state: "detached" });
