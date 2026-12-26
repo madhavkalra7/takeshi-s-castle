@@ -263,3 +263,13 @@ test("frame rates: what was asked for, and what the screen can do", () => {
   assert.equal(refresh([]), 60);
   void none;
 });
+
+test("somebody on a very slow device still counts as playing", () => {
+  const { room, me } = play({ map: "splinter" });
+  for (let i = 0; i < 5 * TICK; i++) room.advance();
+  assert.ok(!me.moved);
+  room.input(me, [[room.tick - 30, 0, 0, 0]]);
+  assert.ok(!me.moved, "standing still is not playing");
+  room.input(me, [[room.tick - 90, 0, -1, 0]]);
+  assert.ok(me.moved);
+});

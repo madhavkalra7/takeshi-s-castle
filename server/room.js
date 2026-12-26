@@ -651,6 +651,9 @@ export class Room {
     for (const i of list.slice(-12)) {
       if (!Array.isArray(i) || !Number.isInteger(i[0])) continue;
       const [tick, x, z, flags] = i;
+      // Too late to count for the race, but somebody is there and tries: a slow
+      // device must not cost anybody their coins.
+      if (tick > this.tick - 20 * TICK && (x || z || flags)) m.moved = true;
       if (tick <= this.tick) {
         // On the rope a tap counts for the beat it was made on, even when it
         // arrives late.
@@ -659,7 +662,6 @@ export class Room {
       }
       if (tick > this.tick + 60 || !Number.isFinite(x) || !Number.isFinite(z))
         continue;
-      if (x || z || flags) m.moved = true;
       m.inputs.set(tick, {
         x: Math.max(-1, Math.min(1, x)),
         z: Math.max(-1, Math.min(1, z)),

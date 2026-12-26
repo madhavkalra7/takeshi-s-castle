@@ -166,7 +166,17 @@ try {
   assert.equal(await one.locator(".results .rows tr").count(), 12);
   assert.equal(await one.locator(".results .sides b").count(), 2);
   await one.waitForFunction(() => __hl.app.act === "podium");
-  await says(one, "#gain", "coin");
+  await says(one, "#gain", "coin").catch(async (e) => {
+    e.message += await one.evaluate(() =>
+      JSON.stringify([
+        __hl.app.screen,
+        __hl.net.course?.id,
+        !!__hl.app.results,
+        document.querySelector("#gain")?.innerHTML,
+      ]),
+    );
+    throw e;
+  });
   const next = await one.evaluate(() => __hl.app.results.vote[1].id);
   // The vote is open for five seconds: too short for a careful click on a busy
   // machine.
