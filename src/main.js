@@ -772,7 +772,7 @@ S.on("friend", ({ name, now }) =>
 );
 S.on("connect", async () => {
   net.probe();
-  document.body.classList.remove("offline");
+  linked();
   account.hello().then(() => push.sync());
   // An invite link to a different room wins over an old seat in this tab.
   const s = session(),
@@ -812,15 +812,34 @@ S.on("connect", async () => {
         toMenu("home"));
   }
 });
-// A hiccup of a second is nobody's business.
-let missing = 0;
-for (const e of ["disconnect", "connect_error"])
-  S.on(e, () => {
-    missing ||= setTimeout(() => {
-      missing = 0;
-      if (!S.connected) document.body.classList.add("offline");
-    }, 1200);
-  });
+// What the sign says while there is no server, by how long it has been gone.
+// Free hosts put a server to sleep that nobody uses; it needs a minute to wake.
+const signs = [];
+function sign(title, text = "", lost = false) {
+  if (S.connected) return;
+  $("#link b").textContent = title;
+  $("#link small").textContent = text;
+  $("#link").classList.toggle("lost", lost);
+  document.body.classList.add("offline");
+}
+function linked() {
+  signs.splice(0).forEach(clearTimeout);
+  document.body.classList.remove("offline");
+}
+function unlinked() {
+  if (signs.length || S.connected) return;
+  const at = (ms, ...a) => signs.push(setTimeout(() => sign(...a), ms));
+  // A hiccup of a second is nobody's business.
+  at(1200, "Connecting to the server…");
+  at(9000, "Waking the server up…", "This can take a minute.");
+  at(90000, "No connection to the server", "Check your internet.", true);
+}
+for (const e of ["disconnect", "connect_error"]) S.on(e, unlinked);
+$("#link button").onclick = () => {
+  linked();
+  unlinked();
+  S.disconnect().connect();
+};
 const thrown = (text) => (
   session(null),
   (app.lobby = null),

@@ -139,6 +139,9 @@ try {
   await page.reload();
   await home(page);
   await page.waitForSelector("body.offline", { state: "attached" });
+  // A small sign, not a sheet over the menu.
+  const sign = await page.locator("#link").boundingBox();
+  assert.ok(sign.height < 80 && sign.width < 420, JSON.stringify(sign));
   // Once it is back, the open page reconnects and can play.
   server = await startServer(PORT);
   await page.waitForSelector("body:not(.offline)");

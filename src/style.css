@@ -1531,18 +1531,94 @@ kbd:first-child {
 .fps #fpsbox {
   display: block;
 }
-.offline:after {
-  content: "Connecting to the server…";
+/* No server: a small sign, while the rest stays usable. */
+#link {
   position: fixed;
-  top: calc(var(--t) + 14px);
-  white-space: nowrap;
   left: 50%;
-  transform: translateX(-50%);
-  background: #b8342c;
-  padding: 7px 15px;
-  border-radius: 4px;
-  font-weight: 700;
+  bottom: calc(24px + env(safe-area-inset-bottom));
+  transform: translate(-50%, 24px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 11px 18px 11px 14px;
+  border-radius: 999px;
+  background: rgb(9 26 30 / 0.94);
+  color: var(--paper);
+  box-shadow:
+    0 6px 24px rgb(0 0 0 / 0.4),
+    inset 0 0 0 1px rgb(255 255 255 / 0.14);
+  font-size: 14px;
+  line-height: 1.3;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.25s,
+    transform 0.25s,
+    visibility 0.25s;
   z-index: 25;
+}
+.offline #link {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+#link i {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 3px solid rgb(255 255 255 / 0.2);
+  border-top-color: var(--orange);
+  animation: link 0.8s linear infinite;
+}
+#link b,
+#link small {
+  display: block;
+}
+#link small {
+  font-size: 12px;
+  opacity: 0.8;
+}
+#link small:empty,
+#link button {
+  display: none;
+}
+#link.lost i {
+  animation: none;
+  border-color: #ff7a5c;
+}
+#link.lost button {
+  display: block;
+  pointer-events: auto;
+  padding: 8px 14px;
+  border-radius: 999px;
+}
+/* On the menu of a phone the bottom is full of buttons. */
+@media (max-width: 720px), (max-height: 480px) {
+  body:has(#ui.home) #link {
+    top: 132px;
+    bottom: auto;
+  }
+}
+@media (max-height: 480px) and (orientation: landscape) {
+  body:has(#ui.home) #link {
+    top: 72px;
+    left: 77%;
+    max-width: 43vw;
+  }
+}
+@keyframes link {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #link i {
+    animation-duration: 3s;
+  }
 }
 input[type="range"] {
   width: 100%;
