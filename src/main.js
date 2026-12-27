@@ -17,6 +17,7 @@ import { Person } from "./people.js";
 import { makeEgg } from "./egg.js";
 import { TugView } from "./tugview.js";
 import { FootballView } from "./footballview.js";
+import { Arcade } from "./arcade.js";
 import { Recorder, Replay } from "./replay.js";
 import { Podium, podiumSpot } from "./podium.js";
 import { Fx } from "./fx.js";
@@ -350,6 +351,7 @@ function tidyUp() {
   still(false);
   bombs.clear();
   crowns.clear();
+  arcade.clear();
   grinder.clear();
   plates.clear();
   app.knocks = 0;
@@ -382,6 +384,7 @@ async function startRound(info) {
   tidyUp();
   if (info.round === 1) clearRating();
   app.round = info;
+  arcade.expect();
   stage = null;
   places = [];
   app.screen = "loading";
@@ -420,6 +423,11 @@ async function startRound(info) {
   if (course.duo) plates.build(course);
   if (course.type === "tug") rope.build(course, tier);
   input.football = course.type === "football";
+  input.gun = course.rumble
+    ? "drive"
+    : course.type === "gallery"
+      ? "still"
+      : false;
   if (input.football) foot.build(course, tier);
   renderer.compile(scene, camera);
   for (const p of people.values()) p.play(null);
@@ -431,7 +439,8 @@ async function startRound(info) {
         ? 0
         : Math.PI;
   input.pitch = 0.25;
-  input.follow = !course.arena;
+  arcade.build(course, tier, info);
+  input.follow = !course.arena || !!course.rumble;
   input.active = true;
   pwa.awake(true);
   input.jump = input.dive = false;
@@ -471,7 +480,10 @@ function wrapUp(r) {
   r.shown = true;
   // Everyone on the rope has just seen the only fall there was.
   // And every goal was shown when it fell.
-  const clip = alone() || pulling() || kicking() ? null : recorder.best();
+  const clip =
+    alone() || pulling() || kicking() || Arcade.has(net.course)
+      ? null
+      : recorder.best();
   // Somebody who went out early has no podium to look at yet.
   if (r.final && !alone() && !(r.keep > 1))
     raised = podium
@@ -1273,6 +1285,8 @@ function placeTag(per, id, pos, on) {
 }
 function drawPerson(per, st, pos, dt, id, tick) {
   if (!per) return;
+  const other = arcade.pose(st, pos, id);
+  if (other) ({ st, pos } = other);
   if (st.out || (st.down > 0 && pos.y < net.world.water(tick) - 0.6))
     return hide(per);
   per.visible = true;
@@ -1358,6 +1372,16 @@ function strike(events, at) {
   if (events & 2)
     (audio.any(["slam01", "slam02", "hit01"], 1, 1, at), fx.dust(at, 6));
 }
+const arcade = new Arcade({
+  scene,
+  camera,
+  net,
+  input,
+  audio,
+  fx,
+  cam,
+  commentary,
+});
 let wasStun = 0;
 // Statue!: the picture cools down while nobody may move.
 let frozen = false;
@@ -1499,6 +1523,7 @@ function parcels(dt, tick) {
         : [],
   );
   if (net.course.music) statues(tick);
+  if (arcade.course) return arcade.update(dt, tick, crew());
   if (net.course.catch) return chased(holders);
   if (net.course.crown) return reign(dt, tick, holders);
   if (net.course.boss) return fight(dt);
@@ -1526,6 +1551,15 @@ function parcels(dt, tick) {
     label(sub, left ? `Fuse ${Math.ceil(left)}` : "");
     sub.classList.toggle("low", mine || (left > 0 && left < 4));
   }
+}
+// Everybody who is in the round, with where they are drawn.
+function crew() {
+  const list = net.me
+    ? [{ id: net.id, st: net.me, ...net.lerp(net.me, net.prev, net.err) }]
+    : [];
+  for (const [id, g] of net.ghosts)
+    list.push({ id, st: g.p, ...net.lerp(g.p, g.prev, g.err) });
+  return list;
 }
 // Pakdam-Pakdai: how many are free, and whether I am.
 function chased(holders) {
@@ -1840,6 +1874,7 @@ function playFrame(dt) {
       );
   } else if (el) label(el, "");
   watchNext = 0;
+  if (focus && arcade.shoot(focus, dt)) return env.follow(cam.t);
   if (!focus)
     focus = me
       ? { x: me.x, y: Math.max(sea + 1, me.y), z: me.z }
@@ -1881,7 +1916,9 @@ function flyover() {
   env.follow(v);
 }
 function chase(f, dt) {
-  const dist = view.w < view.h ? 6.2 : 4.9,
+  // Room for a whole rickshaw, seen over its roof.
+  const far = net.course.rumble ? 3.6 : 0,
+    dist = (view.w < view.h ? 6.2 : 4.9) + far,
     cp = Math.cos(input.pitch),
     fy = Math.max(f.y, sea + 0.3);
   if (cam.snap) (cam.t.set(f.x, fy, f.z), (cam.snap = false));
@@ -1893,7 +1930,10 @@ function chase(f, dt) {
     cz = Math.cos(input.yaw);
   camera.position.set(
     cam.t.x - sx * cp * dist - cz * 0.35,
-    Math.max(sea + 0.6, cam.t.y + 1.5 + Math.sin(input.pitch) * dist),
+    Math.max(
+      sea + 0.6,
+      cam.t.y + 1.5 + far * 0.5 + Math.sin(input.pitch) * dist,
+    ),
     cam.t.z - cz * cp * dist + sx * 0.35,
   );
   cam.shake = Math.max(0, cam.shake - dt * 1.4);
@@ -2220,6 +2260,7 @@ input.onEmote = () => emote();
 input.onNext = () => watchNext++;
 window.__hl = {
   app,
+  arcade,
   net,
   input,
   renderer,

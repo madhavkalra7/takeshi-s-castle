@@ -26,14 +26,17 @@ export function hud(course, actions) {
     rope = course.type === "tug",
     kick = course.type === "football",
     raid = course.type === "kabaddi",
-    guard = member(app.net.id)?.guard;
+    guard = member(app.net.id)?.guard,
+    ride = course.rumble,
+    stall = course.type === "gallery";
   lesson = null;
   countdown = -99;
   ui.className = `hud ${course.type}`;
   ui.innerHTML = `<div class="top"><div id="place"></div><div class="mid"><div id="time"></div>${course.boss || raid ? '<div id="hp"><i></i></div>' : ""}<div id="sub"></div></div><div class="corner">${alone() ? `<button id="again" aria-label="Start over">${ICON.again}</button>` : talkButton()}<button id="menu" aria-label="Settings">${ICON.menu}</button></div></div>
   ${course.arena || mode() === "practice" ? "" : '<div id="track"><i></i></div>'}<div id="feed"></div><div id="boon"></div><div id="coach" aria-live="polite"></div><div id="banner"></div><div id="intro"><small>${kind}${sky}</small><h2>${guard ? "You are a guard" : course.name}</h2><p>${guard ? "Wait on your landing and shove back whoever comes. You cannot finish, and you do not have to." : course.blurb}</p></div><div id="watch"></div>
   ${rope ? '<div id="rope"></div>' : ""}${kick ? '<div id="pitch"></div>' : ""}
-  ${input.touch ? `<div class="reach"></div><div class="stick"><i></i></div><div class="pads">${kick ? '<button class="t-burst">Sprint</button>' : ""}<button class="t-shove">${raid ? "Grab" : "Shove"}</button><button class="t-dive">Dive</button><button class="t-jump">${rope ? "Pull" : "Jump"}</button></div>` : rope ? "" : '<div class="keys"><kbd>WASD</kbd> run <kbd>Space</kbd> jump <kbd>Q</kbd> dive <kbd>F</kbd> shove' + (alone() ? "" : " <kbd>C</kbd> chat") + "</div>"}`;
+  ${stall || ride ? '<div id="aim"></div>' : ""}
+  ${stall ? (input.touch ? '<div class="pads gun"><button class="t-shove">Shoot</button></div>' : '<div class="keys"><kbd>Mouse</kbd> aim <kbd>Click</kbd> or <kbd>Space</kbd> shoot <kbd>C</kbd> chat</div>') : ride ? (input.touch ? '<div class="reach"></div><div class="stick"><i></i></div><div class="pads gun"><button class="t-shove">Splash</button><button class="t-dive">Boost</button></div>' : '<div class="keys"><kbd>WASD</kbd> drive <kbd>Mouse</kbd> aim <kbd>Click</kbd> or <kbd>F</kbd> splash <kbd>Space</kbd> boost</div>') : input.touch ? `<div class="reach"></div><div class="stick"><i></i></div><div class="pads">${kick ? '<button class="t-burst">Sprint</button>' : ""}<button class="t-shove">${raid ? "Grab" : "Shove"}</button><button class="t-dive">Dive</button><button class="t-jump">${rope ? "Pull" : "Jump"}</button></div>` : rope ? "" : '<div class="keys"><kbd>WASD</kbd> run <kbd>Space</kbd> jump <kbd>Q</kbd> dive <kbd>F</kbd> shove' + (alone() ? "" : " <kbd>C</kbd> chat") + "</div>"}`;
   $("#watch").onclick = actions.watch;
   $("#menu").onclick = actions.menu;
   if ($("#again")) $("#again").onclick = actions.again;
@@ -157,7 +160,14 @@ export function updateHud(now, places, onCount) {
   if (alone() || c.type === "tug" || c.type === "football")
     place.textContent = "";
   // main.js writes the seconds.
-  else if (c.crown || c.boss || c.duo || c.catch || c.court);
+  else if (
+    c.crown ||
+    c.boss ||
+    c.duo ||
+    c.catch ||
+    c.court ||
+    c.type === "gallery"
+  );
   else if (me?.guard) place.innerHTML = `<b>${app.knocks || 0}</b> stopped`;
   else if (c.survival)
     place.innerHTML = teams

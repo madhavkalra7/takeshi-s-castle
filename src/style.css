@@ -1101,6 +1101,52 @@ kbd {
 kbd:first-child {
   margin-left: 0;
 }
+/* Where a shot goes, in the games with a trigger. */
+#aim {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 26px;
+  height: 26px;
+  margin: -13px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 1.5px rgba(13, 27, 30, 0.55),
+    inset 0 0 0 1.5px rgba(13, 27, 30, 0.55);
+  pointer-events: none;
+}
+#aim:after {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  background: var(--orange);
+}
+.gallery #sub,
+.survival #sub {
+  white-space: nowrap;
+}
+/* Nothing big in front of the targets. */
+.gallery #banner {
+  top: 20%;
+  scale: 0.5;
+}
+#intro.on ~ #aim,
+.survival #aim {
+  display: none;
+}
+.sign {
+  height: 1.9em;
+  vertical-align: middle;
+  margin: -0.5em 0;
+}
+#banner .sign {
+  height: 1.5em;
+  background: #fbf3dc;
+  border-radius: 0.2em;
+  margin: 0;
+}
 /* The corner in which the stick follows the thumb. */
 .reach {
   position: absolute;
@@ -1168,6 +1214,11 @@ kbd:first-child {
 .pads .t-shove {
   grid-column: 2;
   justify-self: end;
+}
+.pads.gun .t-shove {
+  width: 98px;
+  height: 98px;
+  background: var(--orange);
 }
 @media (pointer: coarse) {
   .x {

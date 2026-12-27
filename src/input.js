@@ -19,7 +19,9 @@ export class Input {
     this.jump = this.dive = false;
     // Football: buttons that are held, and those pressed since the last tick.
     this.football = false;
-    this.held = { kick: false, burst: false };
+    this.held = { kick: false, burst: false, fire: false };
+    // Games with a trigger: it is held, not tapped.
+    this.gun = this.mouse = false;
     this.pass = this.lob = false;
     this.steer = null;
     this.onShove = this.onEmote = this.onNext = () => {};
@@ -39,14 +41,14 @@ export class Input {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.code === "Space") this.jump = true;
       if (e.code === "KeyQ") this.dive = true;
-      if (e.code === "KeyF" || e.code === "KeyE") this.onShove();
+      if ((e.code === "KeyF" || e.code === "KeyE") && !this.gun) this.onShove();
       if (e.code === "KeyT") this.onEmote();
       if (e.code === "Tab") (e.preventDefault(), this.onNext());
     });
     addEventListener("keyup", (e) => this.keys.delete(e.code));
     addEventListener("blur", () => {
       this.keys.clear();
-      this.held.kick = this.held.burst = false;
+      this.held.kick = this.held.burst = this.held.fire = this.mouse = false;
       this.stick = { x: 0, y: 0 };
     });
     canvas.addEventListener(
@@ -60,12 +62,12 @@ export class Input {
     canvas.addEventListener("mousedown", (e) => {
       if (!this.active) return;
       if (document.pointerLockElement) {
-        if (e.button === 0) this.onShove();
+        if (e.button === 0) this.gun ? (this.mouse = true) : this.onShove();
         if (e.button === 2) this.dive = true;
       } else drag = [e.clientX, e.clientY];
     });
     canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-    addEventListener("mouseup", () => (drag = null));
+    addEventListener("mouseup", () => ((drag = null), (this.mouse = false)));
     addEventListener("mousemove", (e) => {
       if (!this.active) return;
       if (document.pointerLockElement) this.look(e.movementX, e.movementY);
@@ -218,10 +220,28 @@ export class Input {
       for (const e of ["touchend", "touchcancel"])
         b.addEventListener(e, () => set(false));
     };
+    if (this.gun)
+      return (
+        hold(".t-shove", "fire"),
+        hit(".t-dive", () => (this.dive = true))
+      );
     if (this.football) (hold(".t-jump", "kick"), hold(".t-burst", "burst"));
     hit(".t-jump", () => (this.jump = true));
     hit(".t-dive", () => (this.dive = true));
     hit(".t-shove", () => this.onShove());
+  }
+  get firing() {
+    const k = this.keys;
+    return (
+      this.active &&
+      this.gun &&
+      (this.mouse ||
+        this.held.fire ||
+        k.has("KeyF") ||
+        k.has("KeyE") ||
+        (this.gun === "still" && k.has("Space")) ||
+        !!(this.onPad && this.padFire))
+    );
   }
   sample() {
     const k = this.keys,
@@ -248,7 +268,8 @@ export class Input {
       if (lx || ly || g.buttons.some((x) => x.pressed)) this.onPad = g;
       if (b(0) && !this.g0) jump = true;
       if (b(1) && !this.g1) dive = true;
-      if (b(2) && !this.g2) this.onShove();
+      if (b(2) && !this.g2 && !this.gun) this.onShove();
+      this.padFire = b(2) || b(7) || b(5);
       if (b(5) && !this.g5) this.onNext();
       this.padKick = b(0);
       this.padBurst = b(7) || b(6) || b(4);

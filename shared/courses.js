@@ -4,6 +4,9 @@ import { compose, planInfo, tidyPlan } from "./plans.js";
 import { CUT, GOAL, LONG, SIDE, WIDE, lineUp } from "./football.js";
 import * as mat from "./kabaddi.js";
 import { score } from "./statue.js";
+import { YARD, YARD_BLOCKS } from "./drive.js";
+import * as floor from "./memory.js";
+import { HALF } from "./paint.js";
 // Every course runs towards -Z above a lake (water level y = 0).
 export const COURSES = [
   {
@@ -295,12 +298,50 @@ export const COURSES = [
     blurb: "Two teams, two goals, no referee. Tackles are head first.",
   },
   {
+    id: "rumble",
+    name: "Rickshaw Rumble",
+    type: "survival",
+    rumble: true,
+    stay: true,
+    sky: "lakeside_sunrise",
+    time: 110,
+    blurb:
+      "Drive, aim, splash. Crack the pots on their backs and guard your own.",
+  },
+  {
+    id: "gallery",
+    name: "Balloon Gallery",
+    type: "gallery",
+    stay: true,
+    sky: "lakeside",
+    time: 60,
+    blurb: "Stand still and shoot straight. Stars pay triple, bombs cost you.",
+  },
+  {
+    id: "memory",
+    name: "Memory Floor",
+    type: "survival",
+    quiz: true,
+    sky: "lakeside",
+    time: 128,
+    blurb: "Remember the pictures. All tiles but the right ones will drop.",
+  },
+  {
+    id: "riot",
+    name: "Colour Riot",
+    type: "paint",
+    stay: true,
+    sky: "lakeside_sunrise",
+    time: 75,
+    blurb: "Every step paints the floor. The most tiles in your colour win.",
+  },
+  {
     id: "longhaul",
     name: "The Long Haul",
     type: "race",
     sky: "montorfano",
     time: 200,
-    blurb: "A bit of everything, back to back. The finale.",
+    blurb: "A bit of everything, back to back.",
   },
 ];
 // Never offered in the course list: it has its own button.
@@ -2011,6 +2052,41 @@ const LAYOUT = {
     b.music = score(rng(b.seed ^ 0x3a1c));
     b.prop("radio", 0, b.y, b.z - 21, 1);
   },
+  // A round market yard. What stands in it is known to drive.js alone.
+  rumble(b) {
+    b.cyl(0, b.y - 0.3, 0, YARD, 0.6, "own");
+    b.blocks = YARD_BLOCKS;
+    b.reach = YARD;
+    b.ring = 11.4;
+  },
+  // One long counter; the targets are over the water behind it.
+  gallery(b) {
+    b.spots = Array.from({ length: 12 }, (_, i) => [(i - 5.5) * 1.9, b.y, 6.4]);
+    b.box(0, b.y - 0.25, 7, 25, 0.5, 5, "deck");
+    b.reach = 12;
+  },
+  memory(b) {
+    b.quiz = floor.score(rng(b.seed ^ 0x77aa));
+    for (let i = 0; i < floor.ROW ** 2; i++) {
+      const [x, z] = floor.tilePos(i);
+      b.box(x, b.y - 0.2, z, 3, 0.4, 3, "own", {
+        motion: {
+          k: "quiz",
+          off: b.quiz
+            .filter((q) => q.signs[i] !== q.ask)
+            .map((q) => [q.drop, q.back]),
+        },
+      });
+    }
+    b.reach = 7.6;
+    b.ring = 5;
+  },
+  riot(b) {
+    b.box(0, b.y - 0.25, 0, HALF * 2 + 0.6, 0.5, HALF * 2 + 0.6, "own");
+    b.court = [HALF, HALF];
+    b.reach = HALF;
+    b.ring = 7.6;
+  },
   // Two halves of a mat. The benches stand behind the back lines.
   kabaddi(b) {
     b.spots = Array.from({ length: 12 }, (_, i) => {
@@ -2596,7 +2672,15 @@ export function buildCourse(id, seed = 1, weather = "clear", plain = false) {
   const survival = info.type === "survival",
     arena =
       survival ||
-      ["tug", "football", "crown", "boss", "kabaddi"].includes(info.type);
+      [
+        "tug",
+        "football",
+        "crown",
+        "boss",
+        "kabaddi",
+        "gallery",
+        "paint",
+      ].includes(info.type);
   if (arena) {
     LAYOUT[id](b);
     b.checkpoints = [
@@ -2630,6 +2714,8 @@ export function buildCourse(id, seed = 1, weather = "clear", plain = false) {
     stage: b.stage,
     winds: b.winds,
     music: b.music,
+    blocks: b.blocks,
+    quiz: b.quiz,
     court: b.court,
     ...(b.plates.length && { plates: b.plates, stations: b.stations }),
     stooge: b.stooge,

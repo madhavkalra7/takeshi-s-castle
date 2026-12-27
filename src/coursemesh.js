@@ -483,6 +483,8 @@ export class CourseMesh {
       if (p.mat === "turf" || p.mat === "boards") continue;
       // stageview.js draws these.
       if (STAGE_MATS.has(p.mat)) continue;
+      // And these belong to arcadeview.js.
+      if (p.mat === "own") continue;
       const m = matrixOf(p.p, p.rot),
         s = p.s && p.s.map((v) => v * 2);
       const key =

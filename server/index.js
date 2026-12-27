@@ -659,6 +659,7 @@ io.on("connection", (socket) => {
   });
   on("in", (d, _r, room, m) => room?.input(m, d));
   on("shove", (_d, _r, room, m) => room?.shove(m));
+  on("fire", (d, _r, room, m) => room?.fire(m, d));
   on("emote", (d, _r, room, m) => {
     const e = d?.e ?? "wave";
     if (!room || now() - moved < 0.7) return;

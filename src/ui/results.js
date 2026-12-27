@@ -69,6 +69,10 @@ function result(r, m) {
   if (m.past) return "out earlier";
   if (m.guard) return `guard, ${m.knocks} stopped`;
   if (r.type === "boss") return `${m.hits} ${m.hits === 1 ? "hit" : "hits"}`;
+  if (r.type === "gallery")
+    return `${m.points} ${m.points === 1 ? "point" : "points"}`;
+  if (r.type === "paint")
+    return `${m.points} ${m.points === 1 ? "tile" : "tiles"}`;
   if (r.type === "crown") return `${m.held} s with the crown`;
   if (r.type === "tug") return m.gained > 5 ? "stayed dry" : "went swimming";
   if (r.type === "football") {

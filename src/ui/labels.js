@@ -18,6 +18,8 @@ export const KIND = {
   crown: "Everyone against the king",
   boss: "Everyone against the machine",
   kabaddi: "Two teams, one breath",
+  gallery: "Aim and shoot",
+  paint: "Most tiles win",
   practice: "Warm-up",
 };
 export const SPECIAL = {
@@ -32,7 +34,8 @@ export const SPECIAL = {
     id: "show",
     name: "Full show",
     kind: "5 rounds, points add up",
-    blurb: "Two races, a special game, a survival round and the finale.",
+    blurb:
+      "Two races, a special game, a survival round and the rickshaw showdown.",
   },
   knockout: {
     id: "knockout",
@@ -81,7 +84,15 @@ const art = (id) =>
 export function card(c, on, note) {
   const kind =
     c.kind ||
-    (c.egg ? "Egg race" : c.catch ? "Catchers and runners" : KIND[c.type]);
+    (c.egg
+      ? "Egg race"
+      : c.catch
+        ? "Catchers and runners"
+        : c.rumble
+          ? "The showdown"
+          : c.quiz
+            ? "Think, then stand"
+            : KIND[c.type]);
   return `<button class="card${on ? " on" : ""}" data-map="${c.id}">${art(c.id)}<b>${c.name}</b><small>${note ?? `${kind}${best(c.id) ? ` · best ${clock(best(c.id))}` : ""}`}</small><p>${c.blurb}</p></button>`;
 }
 export const grid = (current) =>

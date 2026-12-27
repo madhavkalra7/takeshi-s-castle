@@ -16,7 +16,7 @@ test("a full show runs five rounds, adds up points and returns to the lobby", ()
   assert.equal(room.members.length, 12);
   assert.equal(room.playlist.length, 5);
   assert.equal(new Set(room.playlist).size, 5);
-  assert.equal(room.playlist.at(-1), "longhaul");
+  assert.equal(room.playlist.at(-1), "rumble");
   play(room, () => room.phase === "lobby");
   const results = events.filter(([e]) => e === "results").map(([, d]) => d);
   assert.equal(results.length, 5);

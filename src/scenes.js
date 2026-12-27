@@ -12,7 +12,7 @@ const V = new THREE.Vector3(),
   C = new THREE.Color(),
   UP = new THREE.Vector3(0, 1, 0);
 // Colour and a little light from above, baked in: one material for all of it.
-function paint(g, hex, bright = 1) {
+export function paint(g, hex, bright = 1) {
   g = g.index ? g.toNonIndexed() : g;
   for (const k of Object.keys(g.attributes))
     if (k !== "position" && k !== "normal") g.deleteAttribute(k);

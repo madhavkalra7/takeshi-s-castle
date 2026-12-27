@@ -1,6 +1,7 @@
 // Deterministic obstacle-course simulation shared by the server, the bots and
 // the client's prediction. Every hazard is a pure function of the round tick,
 // so only players (and the few touch-activated tiles) travel over the network.
+import { drive } from "./drive.js";
 export const TICK = 60,
   DT = 1 / TICK;
 export const RADIUS = 0.36,
@@ -171,6 +172,17 @@ export function pose(part, t, touched) {
       }
       break;
     }
+    // Memory Floor: gone from the first to the second time of each pair.
+    case "quiz": {
+      const gap = m.off.find((g) => t >= g[0] && t < g[1]);
+      if (gap) {
+        const k = t - gap[0],
+          up = Math.max(0, 1 - (gap[1] - t) / 0.7);
+        o.y -= Math.min(5, k * k * 9) * (1 - up * up);
+        o.on = k < 0.12;
+      }
+      break;
+    }
     case "tile": {
       if (m.bob) o.y += Math.sin(t * 1.4 + m.ph) * m.bob;
       if (m.at !== undefined && t > m.at) {
@@ -242,7 +254,11 @@ function fence(part) {
   const { motion, m, p } = part;
   if (
     motion &&
-    !(motion.k === "tile" || (motion.k === "log" && part.shape === "cyl"))
+    !(
+      motion.k === "tile" ||
+      motion.k === "quiz" ||
+      (motion.k === "log" && part.shape === "cyl")
+    )
   )
     return null;
   const s =
@@ -300,7 +316,7 @@ export class World {
         right = x,
         low = y,
         high = y;
-      if (part.motion?.k === "tile") {
+      if (part.motion?.k === "tile" || part.motion?.k === "quiz") {
         // Tiles only bob and sink; they stop being solid after a short drop.
         const bob = part.motion.bob || 0;
         low -= bob + 0.6;
@@ -616,6 +632,11 @@ export function step(world, p, input, tick, dt = DT, dry = false) {
   p.ev = 0;
   // Someone holding the tug-of-war rope goes where the rope goes.
   if (p.out || p.rope || p.sit) return;
+  if (course.type === "gallery") return;
+  if (course.rumble) {
+    if (drive(course, p, input, dt)) p.ev |= EV.DIVE;
+    return;
+  }
   if (p.down > 0) {
     p.down -= dt;
     if (p.down <= 0) {

@@ -87,6 +87,10 @@ const MOOD = {
   statue: { sun: 0xffe0b0, fog: 0xe6d6b8, water: 0x1a5a58, power: 4.5 },
   pakdam: { sun: 0xffedc8, fog: 0xc9dde2, power: 4.6 },
   kabaddi: { sun: 0xffd39a, fog: 0xe6cda4, power: 4.4, exposure: 1.12 },
+  rumble: { sun: 0xffd08a, fog: 0xe8cfa6, power: 4.4, exposure: 1.1 },
+  gallery: { sun: 0xfff0d2, fog: 0xc8dfe6, power: 4.4 },
+  memory: { sun: 0xf3ecff, fog: 0xc3d0e6, power: 4.0 },
+  riot: { sun: 0xffe6c0, fog: 0xe9d6c6, power: 4.4, exposure: 1.08 },
   longhaul: { sun: 0xffd49c, fog: 0xe4cda8, power: 4.4, exposure: 1.1 },
 };
 // Rain, night and storm bring their own sky and light to any course. `bank` is

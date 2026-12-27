@@ -16,6 +16,11 @@ const OWN = [
   "grinder",
   "pakdam",
   "kabaddi",
+  // tests/arcade.test.js
+  "rumble",
+  "gallery",
+  "memory",
+  "riot",
 ];
 COURSES.filter(
   (c, i) => i % n === k - 1 && !OWN.includes(c.type) && !OWN.includes(c.id),

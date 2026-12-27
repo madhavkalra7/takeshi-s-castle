@@ -27,7 +27,17 @@ import { Boss } from "../shared/boss.js";
 import { Catch } from "../shared/catch.js";
 import { Kabaddi } from "../shared/kabaddi.js";
 import { Statue, music } from "../shared/statue.js";
+import { Rumble } from "../shared/rumble.js";
+import { Gallery } from "../shared/gallery.js";
+import { Paint } from "../shared/paint.js";
 import { kabaddiInput, statueInput } from "./kabaddibots.js";
+import {
+  galleryShot,
+  memoryInput,
+  paintInput,
+  rumbleInput,
+  rumbleShot,
+} from "./arcadebots.js";
 import {
   bossInput,
   bossPush,
@@ -93,7 +103,18 @@ const shuffled = (list) =>
 const special = (c) =>
   c.egg ||
   c.statue ||
-  ["climb", "tug", "football", "crown", "boss", "kabaddi"].includes(c.type);
+  [
+    "climb",
+    "tug",
+    "football",
+    "crown",
+    "boss",
+    "kabaddi",
+    "gallery",
+    "paint",
+  ].includes(c.type);
+// The showdown at the end of the long modes.
+const FINALE = "rumble";
 // Mostly fair weather, so that rain and night stay an event.
 const forecast = (last) => {
   const w = any(["clear", "clear", "clear", "clear", "rain", "night", "storm"]);
@@ -392,7 +413,11 @@ export class Room {
     if (s.mode === "ranked")
       return [
         races[0].id,
-        any(COURSES.filter((c) => c.type === "survival" || c.crown)).id,
+        any(
+          COURSES.filter(
+            (c) => c.crown || ["survival", "gallery", "paint"].includes(c.type),
+          ),
+        ).id,
         races[1].id,
       ];
     if (s.mode === "lastlight") return STAGES.map(([id]) => id);
@@ -400,15 +425,15 @@ export class Room {
       return [
         races[0].id,
         any(COURSES.filter((c) => c.egg || c.type === "climb")).id,
-        races[1].id,
-        any(COURSES.filter((c) => c.type === "survival")).id,
+        any(COURSES.filter((c) => c.type === "survival" && c.id !== FINALE)).id,
+        FINALE,
       ];
     return [
       races[0].id,
       any(COURSES.filter(special)).id,
-      any(COURSES.filter((c) => c.type === "survival")).id,
+      any(COURSES.filter((c) => c.type === "survival" && c.id !== FINALE)).id,
       races[1].id,
-      "longhaul",
+      FINALE,
     ];
   }
   // Bots take the empty places.
@@ -594,6 +619,17 @@ export class Room {
           ],
         })
       : null;
+    this.rumble = this.course.rumble
+      ? new Rumble(this.course, this.players)
+      : null;
+    this.gallery =
+      this.course.type === "gallery"
+        ? new Gallery(this.course, this.players)
+        : null;
+    this.paint =
+      this.course.type === "paint"
+        ? new Paint(this.course, this.players)
+        : null;
     this.tug = rope ? new Tug(this.course, this.players) : null;
     this.match = kick
       ? new Football(this.course, this.players, {
@@ -644,7 +680,17 @@ export class Room {
       round: this.round,
       rounds: this.playlist.length,
       touched: [...this.world.touched],
+      ...(this.paint && { floor: this.paint.floor }),
     };
+  }
+  // Pulls the trigger, in the games that have one.
+  fire(m, d) {
+    if (this.phase !== "play" || this.tick <= 0 || !m.p) return;
+    const game = this.rumble || this.gallery,
+      shot = game?.fire(m.p, this.rumble ? d?.yaw : d?.shot, this.tick);
+    if (!shot) return;
+    m.moved = true;
+    this.emit(null, "fire", { id: m.id, ...shot });
   }
   input(m, list) {
     if (!m.p || !Array.isArray(list) || this.phase !== "play") return;
@@ -689,6 +735,8 @@ export class Room {
       this.tick < 0 ||
       !m.p ||
       this.tug ||
+      this.rumble ||
+      this.gallery ||
       this.tick < (m.shoveAt || 0)
     )
       return;
@@ -721,6 +769,24 @@ export class Room {
     if (quiet && !target) return;
     this.emit(null, "shove", { from: m.id, to: target ? target.id : 0 });
   }
+  // What a bot does in the games of arcadebots.js; false in all others.
+  arcade(m, t) {
+    const { p, brain } = m,
+      level = this.settings.difficulty,
+      args = [p, brain, t, level, Math.random];
+    if (this.gallery) {
+      const shot = galleryShot(this.gallery, ...args);
+      if (shot) this.fire(m, { shot });
+      brain.does = { x: 0, z: 0 };
+    } else if (this.rumble) {
+      brain.does = rumbleInput(this.rumble, ...args);
+      const yaw = rumbleShot(this.rumble, ...args);
+      if (yaw !== null) this.fire(m, { yaw });
+    } else if (this.paint) brain.does = paintInput(this.paint, ...args);
+    else if (this.course.quiz) brain.does = memoryInput(this.course, ...args);
+    else return false;
+    return true;
+  }
   advance() {
     if (this.phase === "results") {
       if (--this.wait <= 0) this.proceed();
@@ -740,7 +806,9 @@ export class Room {
         // Stands in the way and looks at whoever is coming.
         inp = { x: 0, z: 0 };
         p.yaw = 0;
-      } else if (m.bot)
+      } else if (m.bot && this.course.arena && this.arcade(m, t))
+        inp = m.brain.does;
+      else if (m.bot)
         inp = p.rope
           ? { jump: botPress(p, t, this.settings.difficulty, Math.random) }
           : match
@@ -886,7 +954,21 @@ export class Room {
       tug.step(t);
       if (t >= this.endAt && tug.winner === null) tug.timeUp();
     }
-    separate(this.players);
+    if (this.rumble) {
+      for (const n of this.rumble.step(t, this.endAt))
+        this.emit(null, "soak", {
+          ...n,
+          from: this.idOf(n.ram ?? n.from),
+          to: this.idOf(n.to),
+        });
+    } else if (!this.gallery) separate(this.players);
+    if (this.paint) {
+      for (const [slot, x, z] of this.paint.step(t))
+        this.emit(null, "splat", { id: this.idOf(slot), x, z });
+      // The floor travels in small lots, and none of them may get lost.
+      if (t % 4 === 0 && this.paint.fresh.length)
+        this.emit(null, "paint", this.paint.fresh.splice(0));
+    }
     this.boss?.step(t);
     const idOf = (slot) => this.members.find((m) => m.p?.slot === slot)?.id;
     if (this.catch) {
@@ -961,6 +1043,9 @@ export class Room {
     )
       this.endAt = Math.min(this.endAt, t + LAST_CALL * TICK);
   }
+  idOf(slot) {
+    return this.members.find((m) => m.p?.slot === slot)?.id;
+  }
   over(t) {
     const { tug, match } = this;
     if (match) return match.over;
@@ -971,6 +1056,7 @@ export class Room {
     if (this.boss?.wonAt) return t > this.boss.wonAt + 3 * TICK;
     if (t >= this.endAt) return true;
     if (this.boss) return false;
+    if (this.gallery || this.paint) return false;
     if (this.crown) return this.crown.won !== null;
     if (this.catch) return this.catch.over();
     if (this.solo) {
@@ -994,7 +1080,10 @@ export class Room {
       stayed = (p) =>
         this.catch
           ? this.catch.worth(p.slot, this.tick)
-          : p.out || (c.survival && p.down > 0 ? this.tick : 1e9),
+          : p.out ||
+            (c.survival && p.down > 0
+              ? this.tick
+              : 1e9 + (this.rumble?.worth(p.slot) || 0)),
       crossed = (m) => this.finishOrder.indexOf(m.id),
       rank = this.members.filter((m) => m.p && !m.stooge);
     rank.sort((a, b) => {
@@ -1020,6 +1109,8 @@ export class Room {
           y.touches + y.tackles - x.touches - x.tackles
         );
       }
+      const points = this.gallery || this.paint;
+      if (points) return points.worth(q.slot) - points.worth(p.slot);
       if (c.survival) return stayed(q) - stayed(p);
       if (c.crown)
         return this.crown.held.get(q.slot) - this.crown.held.get(p.slot);
@@ -1045,7 +1136,13 @@ export class Room {
     const round = [0, 0];
     rank.forEach((m) => {
       const scored =
-        this.boss || c.survival || c.crown || c.type === "climb" || m.p.done;
+        this.boss ||
+        this.gallery ||
+        this.paint ||
+        c.survival ||
+        c.crown ||
+        c.type === "climb" ||
+        m.p.done;
       m.gained = solo
         ? 0
         : tug
@@ -1113,6 +1210,10 @@ export class Room {
           : null,
         catches: this.catch.count.get(m.p.slot),
       }),
+      ...((this.gallery || this.paint) && {
+        points: (this.gallery || this.paint).worth(m.p.slot),
+      }),
+      ...(this.rumble && { hits: this.rumble.hits.get(m.p.slot) }),
       ...(m.guard && { guard: true, knocks: m.knocks }),
       ...(this.boss && { hits: this.boss.hits.get(m.p.slot) }),
     }));
@@ -1417,6 +1518,8 @@ export class Room {
     if (this.match) s.g = this.match.state();
     if (this.crown) s.g = this.crown.state();
     if (this.boss) s.g = this.boss.state();
+    const arcade = this.rumble || this.gallery || this.paint;
+    if (arcade) s.g = arcade.state();
     if (this.bomb) s.g = this.bomb.state();
     if (this.catch) s.g = this.catch.state();
     if (this.kabaddi) s.g = this.kabaddi.state();

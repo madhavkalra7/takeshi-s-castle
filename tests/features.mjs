@@ -359,6 +359,16 @@ try {
         /free/.test(document.querySelector("#place").textContent),
     ],
     [
+      "gallery",
+      () => {
+        __hl.input.held.fire = true;
+        return /[1-9].*·/.test(document.querySelector("#place").textContent);
+      },
+    ],
+    ["rumble", () => __hl.net.game?.length === 24 && __hl.arcade.view.cars],
+    ["memory", () => !!document.querySelector("#sub .sign")],
+    ["riot", () => __hl.arcade.view.tally().size > 5],
+    [
       "statue",
       () => document.body.classList.contains("still") && __hl.app.audio.paused,
     ],

@@ -353,6 +353,22 @@ export function help() {
         "Touch whoever wears the crown to take it. Longest reign wins.",
       ],
       [
+        "Rickshaw Rumble",
+        "Hit the pots from behind or the side: the windscreen stops the rest. Three cracks and you are out. Boost to ram.",
+      ],
+      [
+        "Balloon Gallery",
+        "Balloons 1, stars 3, bombs cost 2. From the third hit in a row each is worth one more.",
+      ],
+      [
+        "Memory Floor",
+        "Remember where the pictures are. One is called: stand on it before the rest drops.",
+      ],
+      [
+        "Colour Riot",
+        "Your own colour is quick to run on, other colours are sticky. Dives and buckets paint more at once.",
+      ],
+      [
         "Power-ups",
         "Orange makes you faster, green jumps higher, blue takes one hit for you.",
       ],
