@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import "@fontsource/barlow-condensed/latin-700.css";
 import "@fontsource/barlow-condensed/latin-900-italic.css";
-import "@fontsource/dm-sans/latin-400.css";
-import "@fontsource/dm-sans/latin-700.css";
+import "@fontsource/barlow/latin-500.css";
+import "@fontsource/barlow/latin-600.css";
+import "@fontsource/barlow/latin-700.css";
 import "./style.css";
 import { buildCourse, courseInfo } from "../shared/courses.js";
 import { BOONS, BOON_TIME, EV, TICK } from "../shared/sim.js";
@@ -83,6 +84,8 @@ import { clearRating, onRating, onStarts } from "./ui/ranked.js";
 import { openClub } from "./ui/clubs.js";
 import { push } from "./push.js";
 import { stageView } from "./ui/wardrobe.js";
+// After every other sheet: the look of buttons, panels and the menu.
+import "./skin.css";
 
 const { audio, input, net, people } = app,
   tags = $("#tags"),
@@ -147,6 +150,7 @@ function lens() {
 new ResizeObserver(resize).observe(canvas);
 addEventListener("resize", resize);
 async function applyTier() {
+  document.body.classList.toggle("lite", !tier.pbr);
   applyShadows(renderer, env, tier);
   composer = null;
   if (tier.post) {

@@ -13,8 +13,8 @@
     "format:check": "prettier --check src shared server tests index.html vite.config.js package.json README.md CREDITS.md .github"
   },
   "dependencies": {
+    "@fontsource/barlow": "^5.3.1",
     "@fontsource/barlow-condensed": "^5.3.0",
-    "@fontsource/dm-sans": "^5.3.0",
     "express": "^5.1.0",
     "mongodb": "^7.10.1",
     "pg": "^8.23.1",

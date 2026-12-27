@@ -21,7 +21,7 @@
   height: 46px;
   padding: 0 0 0 16px;
   border-radius: 5px;
-  background: rgba(13, 27, 30, 0.78);
+  background: rgba(9, 21, 46, 0.78);
   box-shadow: inset 5px 0 var(--c);
   font: italic 900 21px/1 var(--head);
   letter-spacing: 0.02em;
@@ -67,7 +67,7 @@
   margin: 0 0 0 -46px;
   border-radius: 4px;
   overflow: hidden;
-  background: rgba(13, 27, 30, 0.8);
+  background: rgba(9, 21, 46, 0.8);
   opacity: 0;
 }
 #pitch .wind {

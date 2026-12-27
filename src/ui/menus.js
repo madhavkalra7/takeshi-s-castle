@@ -22,6 +22,7 @@ import { openWardrobe } from "./wardrobe.js";
 import { pwa } from "../pwa.js";
 import { AVATARS } from "../people.js";
 import { ORDER, RATES } from "../quality.js";
+import { file } from "../files.js";
 import { COURSES } from "../../shared/courses.js";
 import { TEAMS } from "../../shared/catalog.js";
 import { dailyChallenge, dayOf } from "../../shared/daily.js";
@@ -73,14 +74,16 @@ export function home() {
     party = app.festival,
     ui = $("#ui");
   ui.className = "home";
+  const tile = (id, shot, title, text, cls = "") =>
+    `<button id="${id}" class="mode ${cls}"><img src="${file(`shots/${shot}.webp`)}" alt=""><span><b>${title}</b><small>${text}</small></span></button>`;
   ui.innerHTML = `<section class="hero"><h1>HEADLONG</h1><p>Twelve contestants. ${COURSES.length} obstacle courses. One very cold lake.</p>${party ? `<div class="party"><span><b>${party.name}</b>${party.text} 25% more coins in every match.</span>${party.plan ? '<button id="party">Play</button>' : ""}</div>` : ""}
   <label for="name">Your name</label><input id="name" maxlength="16" autocomplete="nickname" value="${esc(store("name") || "")}" placeholder="Player">
-  <div class="row"><button class="${code ? "" : "go"}" id="solo">Play vs bots</button><button id="ranked">Ranked<small>${rankName()}</small></button><button id="rooms">Open rooms<i class="n"></i></button></div>
-  <button id="mela"><i>☾</i><span>Midnight Mela<small>Six games in one night. Twelve start, one is left.</small></span></button>
-  <div class="row"><button id="create">Create room</button><form id="join"><input id="code" maxlength="5" placeholder="CODE" aria-label="Room code" value="${esc(code)}"><button class="${code ? "go" : ""}">Join</button></form></div>
-  <div class="row ways${rookie ? " rookie" : ""}"><button id="daily" class="two">Daily race<small>${course(day.course).name}</small></button><button id="trial" class="two">Time trial<small>Beat your ghost</small></button><button id="practice" class="two${rookie ? " new" : ""}">Warm-up<small>${rookie ? "New? Start here" : "Learn the moves"}</small></button><button id="builder" class="two">Builder<small>Make a course</small></button></div></section>
+  <button class="launch${code ? "" : " go"}" id="solo">${ICON.play}<span>Play<small>against bots</small></span></button>
+  <div class="row"><button id="ranked">${ICON.trophy}<span>Ranked<small>${rankName()}</small></span></button><button id="rooms">${ICON.globe}<span>Open rooms<small>Play with anyone</small></span><i class="n"></i></button></div>
+  <div class="row"><button id="create">Create room</button><form id="join"><input id="code" maxlength="5" placeholder="CODE" aria-label="Room code" value="${esc(code)}"><button class="${code ? "go" : ""}">Join</button></form></div></section>
+  <div class="ways${rookie ? " rookie" : ""}">${tile("mela", "fair", "Midnight Mela", "Six games, one is left", "wide")}${tile("daily", day.course, "Daily race", course(day.course).name)}${tile("trial", "splinter", "Time trial", "Beat your ghost")}${tile("practice", "springs", "Warm-up", rookie ? "New? Start here" : "Learn the moves", rookie ? "new" : "")}${tile("builder", "crossfire", "Builder", "Make a course")}</div>
   <section class="wardrobe"><button id="prev" aria-label="Previous contestant">‹</button><span>${who()}</span><button id="next" aria-label="Next contestant">›</button><button id="outfit">Outfit</button></section>
-  <nav><button id="missions"><span>Rewards</span> <b>${tally(account.profile)}</b><i class="dot" ${waiting(account.profile) ? "" : "hidden"}></i></button><button id="friends">Friends</button><button id="club">Club</button><button id="account" aria-label="Your account">${chip(app.panel)}</button><button id="signin" aria-label="Sign in with Google" hidden>${GOOGLE}<span>Sign in</span></button><button id="help" aria-label="How to play"><span>How to play</span></button><button id="settings">Settings</button><button id="about">About</button><span class="phone">${phoneButtons()}</span></nav>`;
+  <nav><button id="missions">${ICON.gift}<span>Rewards</span> <b>${tally(account.profile)}</b><i class="dot" ${waiting(account.profile) ? "" : "hidden"}></i></button><button id="friends">${ICON.friends}<span>Friends</span></button><button id="club">${ICON.club}<span>Club</span></button><button id="account" aria-label="Your account">${chip(app.panel)}</button><button id="signin" aria-label="Sign in with Google" hidden>${GOOGLE}<span>Sign in</span></button><button id="help" aria-label="How to play">${ICON.help}<span>How to play</span></button><button id="settings">${ICON.gear}<span>Settings</span></button><button id="about">${ICON.info}<span>About</span></button><span class="phone">${phoneButtons()}</span></nav>`;
   bindPhone(ui);
   $("#solo").onclick = soloDialog;
   $("#rooms").onclick = () => (count("panel:rooms"), openRooms());
@@ -201,12 +204,12 @@ export function lobbyUI() {
     mine = member(app.net.id)?.side ?? null;
   ui.className = "lobby";
   if (lobby.ranked) {
-    ui.innerHTML = `<header><button id="leave">Leave</button><div class="corner">${talkButton()}<button id="settings" aria-label="Settings">${ICON.menu}</button></div></header><aside>${rankedLobby(lobby)}</aside>`;
+    ui.innerHTML = `<header><button id="leave">${ICON.back}<span>Leave</span></button><div class="corner">${talkButton()}<button id="settings" aria-label="Settings">${ICON.menu}</button></div></header><aside>${rankedLobby(lobby)}</aside>`;
     $("#leave").onclick = app.leave;
     $("#settings").onclick = settings;
     return bindTalk();
   }
-  ui.innerHTML = `<header><button id="leave">Leave</button><button id="copy" title="Copy invite link"><small>Room code · tap to copy invite</small>${lobby.code}</button><div class="corner"><button id="invite">Invite<i></i></button>${talkButton()}<button id="settings" aria-label="Settings">${ICON.menu}</button></div></header>
+  ui.innerHTML = `<header><button id="leave">${ICON.back}<span>Leave</span></button><button id="copy" title="Copy invite link"><small>Room code · tap to copy invite</small>${lobby.code}</button><div class="corner"><button id="invite">Invite<i></i></button>${talkButton()}<button id="settings" aria-label="Settings">${ICON.menu}</button></div></header>
   <aside><h2>${course(now()).name}</h2><p>${course(now()).blurb}</p>
   ${
     s.teams

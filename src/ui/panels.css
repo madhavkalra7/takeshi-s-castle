@@ -2,9 +2,9 @@
 .panel,
 .chip,
 .strip {
-  --soft: #aec2c3;
-  --tile: #1b363b;
-  --key: #24444a;
+  --soft: #a9bfe4;
+  --tile: #17305c;
+  --key: var(--raise);
   --hot: #ffb48f;
 }
 .icon {
@@ -35,7 +35,7 @@
   gap: 14px;
   padding: 7px 13px;
   border-radius: 4px;
-  background: rgba(13, 27, 30, 0.78);
+  background: rgba(9, 21, 46, 0.78);
   font-size: 13px;
   line-height: 1.15;
   white-space: nowrap;
@@ -87,7 +87,7 @@ button > .chip {
   height: 4px;
   margin-top: 4px;
   border-radius: 2px;
-  background: rgba(243, 239, 230, 0.24);
+  background: rgba(233, 241, 255, 0.24);
   overflow: hidden;
 }
 .xp i {
@@ -133,7 +133,7 @@ button > .chip {
   line-height: 1.15;
 }
 #modal .act[aria-disabled="true"] {
-  background: #1b363b;
+  background: #17305c;
   color: #d9e2df;
   cursor: default;
   font-size: 16px;
@@ -143,7 +143,7 @@ button > .chip {
   color: #fff;
 }
 #modal .act.go:hover {
-  background: #f57a42;
+  background: #ff8245;
 }
 .panel .act .icon {
   width: 21px;
@@ -211,7 +211,7 @@ body:has(#modal.for-dock) #ui {
   overscroll-behavior: contain;
   touch-action: pan-y;
   scrollbar-width: thin;
-  scrollbar-color: #3d646b transparent;
+  scrollbar-color: #3b5fa0 transparent;
   scroll-padding: 6px 0 24px;
   /* Room for the ring around the chosen item. */
   margin: -4px;
@@ -248,7 +248,7 @@ body:has(#modal.for-dock) #ui {
   overflow: hidden;
 }
 #modal .tile:hover {
-  background: #285058;
+  background: var(--raise-2);
 }
 #modal .tile[aria-checked="true"] {
   box-shadow: 0 0 0 3px var(--orange);
@@ -267,7 +267,7 @@ body:has(#modal.for-dock) #ui {
     ellipse at 40% 25%,
     #56797f,
     #375a61 55%,
-    #2b4a51
+    #26457d
   );
 }
 .cloth {
@@ -326,7 +326,7 @@ body:has(#modal.for-dock) #ui {
   height: 52px;
   padding: 13px;
   border-radius: 50%;
-  background: rgba(13, 27, 30, 0.78);
+  background: rgba(9, 21, 46, 0.78);
   display: none;
 }
 #modal.lens .turn {
@@ -354,7 +354,7 @@ body:has(#modal.for-dock) #ui {
     pointer-events: auto;
     padding: calc(var(--t) + 12px) calc(var(--r) + 62px) 12px
       calc(var(--l) + 16px);
-    background: linear-gradient(rgba(13, 27, 30, 0.8), rgba(13, 27, 30, 0.45));
+    background: linear-gradient(rgba(9, 21, 46, 0.8), rgba(9, 21, 46, 0.45));
   }
   .dock .x {
     pointer-events: auto;
@@ -372,7 +372,7 @@ body:has(#modal.for-dock) #ui {
     padding: 12px calc(var(--r) + 14px) calc(var(--b) + 12px)
       calc(var(--l) + 14px);
     gap: 10px;
-    background: #12262a;
+    background: #0e2147;
     border-radius: 8px 8px 0 0;
   }
   #modal.lens .shelf {
@@ -565,8 +565,8 @@ body:has(#modal.for-dock) #ui {
   position: absolute;
   inset: 0;
   background: linear-gradient(
-    rgba(9, 20, 22, 0.15) 20%,
-    rgba(9, 20, 22, 0.86) 92%
+    rgba(9, 21, 46, 0.15) 20%,
+    rgba(9, 21, 46, 0.86) 92%
   );
 }
 .daily .today .night::after {
@@ -576,7 +576,7 @@ body:has(#modal.for-dock) #ui {
       rgba(190, 215, 255, 0.16),
       transparent
     ),
-    linear-gradient(rgba(10, 24, 62, 0.4) 20%, rgba(7, 15, 24, 0.9) 92%);
+    linear-gradient(rgba(10, 24, 62, 0.4) 20%, rgba(6, 15, 34, 0.9) 92%);
 }
 .daily .today figcaption {
   position: absolute;
@@ -636,7 +636,7 @@ body:has(#modal.for-dock) #ui {
   font-variant-numeric: tabular-nums;
 }
 .daily .mine dd small {
-  font: 400 13px "DM Sans";
+  font: 400 13px "Barlow";
   color: var(--soft);
 }
 .daily .run {
@@ -660,7 +660,7 @@ body:has(#modal.for-dock) #ui {
   height: 20px;
   border-radius: 2px;
   transform: skewX(-12deg);
-  background: #2b4a51;
+  background: #26457d;
 }
 .daily .days i.on {
   background: linear-gradient(#ffc24a, var(--orange));
@@ -679,7 +679,7 @@ body:has(#modal.for-dock) #ui {
   padding: 4px 48px 0 0;
 }
 .daily .board h3 small {
-  font: 400 14px "DM Sans";
+  font: 400 14px "Barlow";
   color: var(--soft);
   margin-left: 6px;
 }
@@ -689,9 +689,9 @@ body:has(#modal.for-dock) #ui {
   overscroll-behavior: contain;
   touch-action: pan-y;
   scrollbar-width: thin;
-  scrollbar-color: #3d646b transparent;
+  scrollbar-color: #3b5fa0 transparent;
   border-radius: 6px;
-  background: rgba(13, 27, 30, 0.6);
+  background: rgba(9, 21, 46, 0.6);
 }
 .daily .list:focus-visible {
   outline: 3px solid #fff;
@@ -854,7 +854,7 @@ body:has(#modal.for-dock) #ui {
   .daily .x {
     right: 16px;
     top: 16px;
-    background: rgba(13, 27, 30, 0.6);
+    background: rgba(9, 21, 46, 0.6);
   }
   .daily .mine {
     gap: 6px;
@@ -1012,7 +1012,7 @@ body:has(#modal.for-dock) #ui {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  background: #0b191b;
+  background: #071533;
   border-radius: 6px;
   padding: 6px 6px 6px 14px;
 }
@@ -1192,7 +1192,7 @@ body:has(#modal.for-dock) #ui {
   min-height: 62px;
   padding: 8px 16px;
   border-radius: 6px;
-  background: rgba(27, 54, 59, 0.94);
+  background: rgba(24, 44, 84, 0.94);
   overflow: hidden;
   animation: rise 0.22s ease-out;
 }
@@ -1235,7 +1235,7 @@ body:has(#modal.for-dock) #ui {
   max-height: 2.9em;
   overflow: hidden;
   font-size: 14px;
-  color: #dfe5e3;
+  color: #dce7fb;
 }
 .gain .why span {
   white-space: nowrap;
@@ -1539,7 +1539,7 @@ body:has(#modal.for-dock) #ui {
   padding: 8px 16px;
   transform: translate(-50%, 10px);
   border-radius: 6px;
-  background: rgba(10, 24, 28, 0.82);
+  background: rgba(9, 21, 46, 0.86);
   color: #ffe2b8;
   font-weight: 700;
   font-size: 17px;
@@ -1889,7 +1889,7 @@ body:has(#modal.for-dock) #ui {
   }
 }
 .sheet button.go:not(.act) {
-  background: #d9541e;
+  background: #e2521a;
   color: #fff;
 }
 @media (max-width: 600px) and (orientation: portrait) {
@@ -1939,7 +1939,7 @@ body:has(#modal.for-dock) #ui {
   margin: 4px auto;
   overflow: hidden;
   border-radius: 6px;
-  background: rgba(8, 20, 24, 0.6);
+  background: rgba(6, 15, 34, 0.6);
 }
 #hp i {
   display: block;
@@ -1956,7 +1956,7 @@ body:has(#modal.for-dock) #ui {
   width: min(290px, 34vw);
   padding: 12px 14px 4px;
   border-radius: 6px;
-  background: rgba(13, 27, 30, 0.84);
+  background: rgba(9, 21, 46, 0.84);
   pointer-events: auto;
 }
 #pals[hidden] {
@@ -1980,7 +1980,7 @@ body:has(#modal.for-dock) #ui {
   margin-left: 7px;
   padding: 0 5px;
   border-radius: 10px;
-  background: #d9541e;
+  background: #e2521a;
   color: #fff;
   font-size: 13px;
   line-height: 20px;
@@ -2058,7 +2058,7 @@ body.still::before {
     var(--k) 45%,
     color-mix(in srgb, var(--k) 65%, black)
   );
-  color: #10201f;
+  color: #081329;
 }
 .shield b {
   font:
@@ -2125,7 +2125,7 @@ body.still::before {
 }
 .ladder li.on {
   background: var(--k);
-  color: #10201f;
+  color: #081329;
   font-weight: 700;
 }
 #starts {
@@ -2187,7 +2187,7 @@ body.still::before {
   padding: 1px 4px;
   border-radius: 3px;
   font:
-    700 11px "DM Sans",
+    700 11px "Barlow",
     sans-serif;
   background: rgb(255 255 255 / 0.18);
 }

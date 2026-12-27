@@ -68,14 +68,14 @@ export class Clip {
     c.textAlign = "left";
     c.fillText("HEADLONG", u * 4, bar / 2);
     c.textAlign = "right";
-    c.font = `600 ${u * 3.4}px "DM Sans", sans-serif`;
+    c.font = `600 ${u * 3.4}px "Barlow", sans-serif`;
     c.fillText(location.host, w - u * 4, bar / 2);
     c.textAlign = "left";
     c.shadowColor = "rgba(0,0,0,.7)";
     c.shadowBlur = u * 2;
     c.font = `italic 800 ${u * 10}px "Barlow Condensed", sans-serif`;
     c.fillText(this.title, u * 4, h - bar - u * 13, w - u * 8);
-    c.font = `600 ${u * 4.6}px "DM Sans", sans-serif`;
+    c.font = `600 ${u * 4.6}px "Barlow", sans-serif`;
     c.fillText(this.name, u * 4, h - bar - u * 5, w - u * 8);
     c.shadowBlur = 0;
   }

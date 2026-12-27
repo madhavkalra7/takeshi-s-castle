@@ -1,13 +1,16 @@
 :root {
-  --ink: #0d1b1e;
-  --paper: #f3efe6;
-  --orange: #e8622a;
-  --teal: #1f8a8c;
+  --ink: #0a1630;
+  --paper: #f2f6ff;
+  --orange: #ff6a2b;
+  --teal: #17b8b0;
   /* Notches, rounded corners and the home bar. */
   --l: env(safe-area-inset-left, 0px);
   --r: env(safe-area-inset-right, 0px);
   --t: env(safe-area-inset-top, 0px);
   --b: env(safe-area-inset-bottom, 0px);
+  --raise: #1d3a6e;
+  --raise-2: #284b8b;
+  --sun: #ffc93c;
   --head: "Barlow Condensed", Impact, sans-serif;
 }
 * {
@@ -21,7 +24,7 @@ body {
   background: var(--ink);
   color: var(--paper);
   font:
-    15px/1.45 "DM Sans",
+    15px/1.45 "Barlow",
     system-ui,
     sans-serif;
   -webkit-user-select: none;
@@ -55,13 +58,13 @@ button {
   border: 0;
   border-radius: 4px;
   padding: 11px 18px;
-  background: rgba(13, 27, 30, 0.78);
+  background: rgba(9, 21, 46, 0.78);
   font-weight: 700;
   cursor: pointer;
   transition: background 0.15s;
 }
 button:hover {
-  background: #24444a;
+  background: var(--raise);
 }
 button:focus-visible,
 input:focus-visible {
@@ -76,20 +79,20 @@ button:disabled {
   color: #fff;
 }
 .go:hover {
-  background: #f57a42;
+  background: #ff8245;
 }
 a.button {
   display: grid;
   place-items: center;
   padding: 11px 18px;
   border-radius: 4px;
-  background: #24444a;
+  background: var(--raise);
   color: inherit;
   font-weight: 700;
   text-decoration: none;
 }
 a.button:hover {
-  background: #2f5861;
+  background: var(--raise-2);
 }
 button svg {
   display: block;
@@ -113,7 +116,7 @@ h2 {
   letter-spacing: -0.01em;
 }
 input:not([type="range"], [type="checkbox"]) {
-  background: rgba(243, 239, 230, 0.95);
+  background: rgba(233, 241, 255, 0.95);
   color: var(--ink);
   border: 0;
   border-radius: 4px;
@@ -142,7 +145,7 @@ input:not([type="range"], [type="checkbox"]) {
   inset: 0;
   z-index: 20;
   overflow: hidden;
-  background: #050c0f;
+  background: #040b1a;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
@@ -251,9 +254,9 @@ input:not([type="range"], [type="checkbox"]) {
 #cover .film button {
   min-height: 44px;
   padding: 0 18px;
-  font: 700 15px/1 "DM Sans";
-  color: #f3efe6;
-  background: rgba(5, 12, 15, 0.6);
+  font: 700 15px/1 "Barlow";
+  color: #f2f6ff;
+  background: rgba(6, 15, 34, 0.6);
   border: 0;
   cursor: pointer;
 }
@@ -269,11 +272,11 @@ input:not([type="range"], [type="checkbox"]) {
   background:
     linear-gradient(
       0deg,
-      #050c0f 2%,
-      rgba(5, 12, 15, 0.82) 24%,
+      #040b1a 2%,
+      rgba(6, 15, 34, 0.82) 24%,
       transparent 62%
     ),
-    linear-gradient(90deg, rgba(5, 12, 15, 0.66), transparent 58%),
+    linear-gradient(90deg, rgba(6, 15, 34, 0.66), transparent 58%),
     radial-gradient(circle at 78% 18%, rgba(232, 98, 42, 0.2), transparent 46%);
 }
 #cover .show,
@@ -283,7 +286,7 @@ input:not([type="range"], [type="checkbox"]) {
 }
 #cover .show small {
   display: block;
-  font: 700 clamp(13px, 1.5vw, 18px) / 1.2 "DM Sans";
+  font: 700 clamp(13px, 1.5vw, 18px) / 1.2 "Barlow";
   color: #ffb48f;
   animation: rise 0.25s ease-out both;
 }
@@ -303,9 +306,9 @@ input:not([type="range"], [type="checkbox"]) {
 #cover:not([data-kind]) .slides::after {
   background: linear-gradient(
     0deg,
-    #050c0f 4%,
-    rgba(5, 12, 15, 0.45) 38%,
-    rgba(5, 12, 15, 0.12)
+    #040b1a 4%,
+    rgba(6, 15, 34, 0.45) 38%,
+    rgba(6, 15, 34, 0.12)
   );
 }
 /* One hit: the title drops on the picture, which shakes under it. */
@@ -338,14 +341,14 @@ input:not([type="range"], [type="checkbox"]) {
   min-height: 1.4em;
   font-size: clamp(13px, 1.3vw, 16px);
   line-height: 1.4;
-  color: #c3d0d0;
+  color: #c3d2ee;
 }
 #cover .track {
   grid-column: 1 / -1;
   height: 7px;
   overflow: hidden;
   transform: skewX(-24deg);
-  background: rgba(243, 239, 230, 0.16);
+  background: rgba(233, 241, 255, 0.16);
 }
 #bar {
   display: block;
@@ -529,8 +532,8 @@ input:not([type="range"], [type="checkbox"]) {
   inset: 0;
   background: linear-gradient(
     90deg,
-    rgba(13, 27, 30, 0.72),
-    rgba(13, 27, 30, 0.25) 42%,
+    rgba(9, 21, 46, 0.72),
+    rgba(9, 21, 46, 0.25) 42%,
     transparent 60%
   );
 }
@@ -635,7 +638,7 @@ input:not([type="range"], [type="checkbox"]) {
 }
 #copy small {
   display: block;
-  font: 400 12px "DM Sans";
+  font: 400 12px "Barlow";
   letter-spacing: 0;
   margin-bottom: 5px;
 }
@@ -644,7 +647,7 @@ input:not([type="range"], [type="checkbox"]) {
   right: calc(var(--r) + 26px);
   bottom: calc(var(--b) + 26px);
   width: min(320px, calc(100% - 52px));
-  background: rgba(13, 27, 30, 0.84);
+  background: rgba(9, 21, 46, 0.84);
   padding: 22px;
   border-radius: 6px;
   display: grid;
@@ -658,7 +661,7 @@ input:not([type="range"], [type="checkbox"]) {
   margin: 0;
 }
 .lobby aside .row button {
-  background: #24444a;
+  background: var(--raise);
 }
 .sum:first-letter {
   text-transform: uppercase;
@@ -685,11 +688,11 @@ input:not([type="range"], [type="checkbox"]) {
 }
 .line button {
   padding: 6px 14px;
-  background: #24444a;
+  background: var(--raise);
 }
 aside > button:not(.go),
 .sheet button:not(.x, .card) {
-  background: #24444a;
+  background: var(--raise);
 }
 .seg {
   display: flex;
@@ -700,7 +703,7 @@ aside > button:not(.go),
   flex: 1;
   padding: 9px 10px;
   text-transform: capitalize;
-  background: #24444a;
+  background: var(--raise);
 }
 .seg button.on {
   background: var(--paper) !important;
@@ -728,7 +731,7 @@ aside > button:not(.go),
   inset: 0;
   display: none;
   z-index: 15;
-  background: rgba(6, 14, 16, 0.6);
+  background: rgba(6, 15, 34, 0.6);
   padding: calc(var(--t) + 20px) calc(var(--r) + 20px) calc(var(--b) + 20px)
     calc(var(--l) + 20px);
   overflow: auto;
@@ -740,7 +743,7 @@ aside > button:not(.go),
 }
 .sheet {
   position: relative;
-  background: #12262a;
+  background: #0e2147;
   border-radius: 8px;
   padding: 30px;
   width: min(980px, 100%);
@@ -768,7 +771,7 @@ aside > button:not(.go),
   gap: 12px;
 }
 .card {
-  background: #1b363b;
+  background: #17305c;
   border-radius: 6px;
   padding: 0 0 13px;
   display: flex;
@@ -804,7 +807,7 @@ aside > button:not(.go),
   font-size: 13.5px;
 }
 button.card:hover {
-  background: #285058;
+  background: var(--raise-2);
 }
 .card.on {
   box-shadow: 0 0 0 3px var(--orange);
@@ -859,7 +862,7 @@ dt {
   display: inline-block;
   padding: 3px 11px;
   border-radius: 4px;
-  background: rgba(13, 27, 30, 0.78);
+  background: rgba(9, 21, 46, 0.78);
 }
 #rope {
   position: absolute;
@@ -882,7 +885,7 @@ dt {
   width: min(380px, 56vw);
   height: 5px;
   transform: translateX(-50%);
-  background: rgba(13, 27, 30, 0.55);
+  background: rgba(9, 21, 46, 0.55);
   border-radius: 3px;
 }
 #track s {
@@ -892,7 +895,7 @@ dt {
   height: 9px;
   margin: -4.5px;
   border-radius: 50%;
-  background: #dfe5e3;
+  background: #dce7fb;
   transition: left 0.15s linear;
 }
 #track s.me {
@@ -915,7 +918,7 @@ dt {
   transform: translateX(-50%);
   padding: 12px 22px 14px;
   border-radius: 6px;
-  background: rgba(13, 27, 30, 0.82);
+  background: rgba(9, 21, 46, 0.82);
   text-align: center;
   opacity: 0;
 }
@@ -941,7 +944,7 @@ dt {
 }
 @keyframes pulse {
   50% {
-    box-shadow: 0 0 0 9px rgba(243, 239, 230, 0.55);
+    box-shadow: 0 0 0 9px rgba(233, 241, 255, 0.55);
   }
 }
 #talkbox {
@@ -951,7 +954,7 @@ dt {
   width: min(330px, calc(100% - 48px));
   padding: 10px;
   border-radius: 8px;
-  background: rgba(13, 27, 30, 0.92);
+  background: rgba(9, 21, 46, 0.92);
   display: grid;
   gap: 10px;
   z-index: 8;
@@ -967,11 +970,11 @@ dt {
 #talkbox button {
   min-height: 44px;
   padding: 6px 10px;
-  background: #24444a;
+  background: var(--raise);
   text-align: left;
 }
 #talkbox button:hover {
-  background: #2f5861;
+  background: var(--raise-2);
 }
 #talkbox div + div button {
   text-align: center;
@@ -1092,10 +1095,10 @@ dt {
   text-shadow: 0 1px 4px #000;
 }
 kbd {
-  background: rgba(13, 27, 30, 0.7);
+  background: rgba(9, 21, 46, 0.7);
   padding: 3px 7px;
   border-radius: 3px;
-  font: 700 12px "DM Sans";
+  font: 700 12px "Barlow";
   margin: 0 3px 0 9px;
 }
 kbd:first-child {
@@ -1135,7 +1138,7 @@ kbd:first-child {
   background: linear-gradient(100deg, #2a1440, #6b1f45 60%, #a83c2c);
 }
 #mela i {
-  font: normal 26px/1 "DM Sans";
+  font: normal 26px/1 "Barlow";
   color: #ffb347;
 }
 #mela small {
@@ -1154,8 +1157,8 @@ kbd:first-child {
   border: 3px solid #fff;
   border-radius: 50%;
   box-shadow:
-    0 0 0 1.5px rgba(13, 27, 30, 0.55),
-    inset 0 0 0 1.5px rgba(13, 27, 30, 0.55);
+    0 0 0 1.5px rgba(9, 21, 46, 0.55),
+    inset 0 0 0 1.5px rgba(9, 21, 46, 0.55);
   pointer-events: none;
 }
 #aim:after {
@@ -1200,7 +1203,7 @@ kbd:first-child {
   touch-action: none;
 }
 .stick.held {
-  background: rgba(13, 27, 30, 0.52);
+  background: rgba(9, 21, 46, 0.52);
 }
 .pads button:active,
 .pads button.held {
@@ -1214,7 +1217,7 @@ kbd:first-child {
   width: 132px;
   height: 132px;
   border-radius: 50%;
-  background: rgba(13, 27, 30, 0.38);
+  background: rgba(9, 21, 46, 0.38);
   pointer-events: auto;
   display: grid;
   place-items: center;
@@ -1230,7 +1233,7 @@ kbd:first-child {
   width: 54px;
   height: 54px;
   border-radius: 50%;
-  background: rgba(243, 239, 230, 0.85);
+  background: rgba(233, 241, 255, 0.85);
 }
 .pads {
   position: absolute;
@@ -1275,7 +1278,7 @@ kbd:first-child {
 .results {
   padding: calc(var(--t) + 12px) calc(var(--r) + 12px) calc(var(--b) + 12px)
     calc(var(--l) + 12px);
-  background: rgba(9, 20, 22, 0.6);
+  background: rgba(9, 21, 46, 0.6);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1344,7 +1347,7 @@ kbd:first-child {
   width: min(500px, 46%);
   padding: 20px;
   border-radius: 8px;
-  background: rgba(13, 27, 30, 0.88);
+  background: rgba(9, 21, 46, 0.88);
 }
 .results.final h2 {
   font-size: clamp(36px, 4.4vw, 56px);
@@ -1363,12 +1366,12 @@ kbd:first-child {
   flex-direction: column;
   padding: 0 0 7px;
   overflow: hidden;
-  background: #24444a;
+  background: var(--raise);
   text-align: left;
   line-height: 1.15;
 }
 .votes button:hover {
-  background: #2f5861;
+  background: var(--raise-2);
 }
 .votes button.mine {
   box-shadow: 0 0 0 3px var(--orange);
@@ -1408,14 +1411,14 @@ kbd:first-child {
   width: min(480px, 100%);
   padding: 26px;
   border-radius: 8px;
-  background: rgba(13, 27, 30, 0.88);
+  background: rgba(9, 21, 46, 0.88);
 }
 .solo footer {
   flex-wrap: wrap;
 }
 .solo footer button {
   flex: 1 0 auto;
-  background: #24444a;
+  background: var(--raise);
 }
 .solo footer .go {
   background: var(--orange);
@@ -1484,7 +1487,7 @@ kbd:first-child {
   width: 100%;
   table-layout: fixed;
   border-collapse: collapse;
-  background: rgba(13, 27, 30, 0.8);
+  background: rgba(9, 21, 46, 0.8);
   border-radius: 6px;
   overflow: hidden;
 }
@@ -1500,7 +1503,7 @@ kbd:first-child {
   padding-right: 0;
 }
 .results tr + tr td {
-  border-top: 1px solid #24444a;
+  border-top: 1px solid var(--raise);
 }
 .results tr.me {
   background: var(--orange);
@@ -1534,7 +1537,7 @@ kbd:first-child {
   background: radial-gradient(
     ellipse at 50% 46%,
     transparent 58%,
-    rgba(8, 18, 24, 0.26)
+    rgba(6, 15, 34, 0.26)
   );
   inset: 0;
   pointer-events: none;
@@ -1544,7 +1547,7 @@ kbd:first-child {
   position: absolute;
   left: 0;
   top: 0;
-  font: 700 14px "DM Sans";
+  font: 700 14px "Barlow";
   text-shadow:
     0 0 4px #000,
     0 1px 3px #000;
@@ -1746,8 +1749,8 @@ input[type="range"] {
   .home:before {
     background: linear-gradient(
       0deg,
-      rgba(13, 27, 30, 0.88),
-      rgba(13, 27, 30, 0.2) 60%,
+      rgba(9, 21, 46, 0.88),
+      rgba(9, 21, 46, 0.2) 60%,
       transparent
     );
   }
@@ -2317,7 +2320,7 @@ body::after {
   background: radial-gradient(
     ellipse at center,
     transparent 58%,
-    rgba(4, 14, 18, 0.34)
+    rgba(6, 15, 34, 0.34)
   );
 }
 
@@ -2423,63 +2426,4 @@ body.hot #tags {
 }
 .missions .ok .bar i {
   background: #22a39a;
-}
-
-/* Low screens: the party and the Mela share a line above the rest. */
-@media (max-height: 700px) and (min-width: 561px) {
-  .hero {
-    display: flex;
-    flex-wrap: wrap;
-    column-gap: 10px;
-  }
-  .hero > * {
-    width: 100%;
-  }
-  .hero h1 {
-    order: -3;
-    font-size: clamp(52px, 13vh, 92px);
-  }
-  .hero > p {
-    order: -2;
-    max-width: none;
-    margin: 6px 0 4px;
-  }
-  .hero .party,
-  #mela {
-    order: -1;
-    flex: 1;
-    width: auto;
-    min-width: 0;
-    min-height: 46px;
-    margin: 8px 0;
-    padding: 6px 10px;
-    gap: 8px;
-  }
-  .hero .party span {
-    font-size: 0;
-    line-height: 1.1;
-  }
-  .hero .party b {
-    font-size: 14px;
-  }
-  #mela {
-    font-size: 14px;
-  }
-  #mela small {
-    display: none;
-  }
-}
-@media (max-height: 700px) and (min-width: 721px) {
-  .hero .ways {
-    gap: 8px;
-  }
-  .hero .ways button {
-    min-width: 0;
-    padding-left: 4px;
-    padding-right: 4px;
-    font-size: 14px;
-  }
-  .hero .ways small {
-    font-size: 11.5px;
-  }
 }

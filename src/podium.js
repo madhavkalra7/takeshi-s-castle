@@ -767,7 +767,7 @@ export class Podium {
     out.width = w;
     out.height = h;
     await Promise.all(
-      [HEAD(90), '700 40px "DM Sans"'].map((f) =>
+      [HEAD(90), '700 40px "Barlow"'].map((f) =>
         document.fonts?.load(f).catch(() => null),
       ),
     );
@@ -836,7 +836,7 @@ function caption(x, w, h, strip, title, lines) {
   x.fillStyle = "#fff";
   fit(x, title, 88, w - 104);
   x.fillText(title, 52, y + 94);
-  x.font = '700 31px "DM Sans", sans-serif';
+  x.font = '700 31px "Barlow", sans-serif';
   lines.forEach((line, i) => {
     x.fillStyle = i ? "#c9d6d5" : "#fff";
     let s = line;

@@ -36,7 +36,7 @@ body:has(.tugview.on) .pads .t-jump:after {
   align-items: center;
   padding: 11px 16px 9px;
   border-radius: 5px;
-  background: rgba(13, 27, 30, 0.72);
+  background: rgba(9, 21, 46, 0.72);
 }
 .tug-meter b {
   font: italic 900 24px/1 var(--head);
@@ -50,7 +50,7 @@ body:has(.tugview.on) .pads .t-jump:after {
   position: relative;
   height: 10px;
   border-radius: 5px;
-  background: rgba(243, 239, 230, 0.16);
+  background: rgba(233, 241, 255, 0.16);
 }
 /* Two halves that fill from the middle by scaling, never by layout. */
 .tug-meter .fill {
@@ -76,7 +76,7 @@ body:has(.tugview.on) .pads .t-jump:after {
 }
 .tug-meter .marks i {
   width: 2px;
-  background: rgba(243, 239, 230, 0.35);
+  background: rgba(233, 241, 255, 0.35);
 }
 .tug-meter .marks i:nth-child(4) {
   margin: -4px 0;
@@ -98,7 +98,7 @@ body:has(.tugview.on) .pads .t-jump:after {
   height: 31px;
   border-radius: 2px;
   background: #fff;
-  box-shadow: 0 0 0 1px rgba(13, 27, 30, 0.5);
+  box-shadow: 0 0 0 1px rgba(9, 21, 46, 0.5);
 }
 .tug-meter .slide:after {
   left: 1.5px;
@@ -175,8 +175,8 @@ body:has(.tugview.on) .pads .t-jump:after {
 .tug-beat .goal {
   border: 6px solid #fff;
   box-shadow:
-    0 0 0 2px rgba(13, 27, 30, 0.5),
-    inset 0 0 0 2px rgba(13, 27, 30, 0.5);
+    0 0 0 2px rgba(9, 21, 46, 0.5),
+    inset 0 0 0 2px rgba(9, 21, 46, 0.5);
 }
 .tug-beat .hoop {
   border: 6px solid #ffd34d;
@@ -193,9 +193,9 @@ body:has(.tugview.on) .pads .t-jump:after {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: rgba(13, 27, 30, 0.6);
+  background: rgba(9, 21, 46, 0.6);
   font:
-    700 17px "DM Sans",
+    700 17px "Barlow",
     system-ui,
     sans-serif;
 }
@@ -215,7 +215,7 @@ body:has(.tugview.on) .pads .t-jump:after {
   color: #ffd34d;
 }
 .tug-beat .q1 {
-  color: #f3efe6;
+  color: #f2f6ff;
 }
 .tug-beat .q0 {
   color: #ff8a70;
@@ -227,7 +227,7 @@ body:has(.tugview.on) .pads .t-jump:after {
   transform: translateX(-50%);
   padding: 9px 18px;
   border-radius: 4px;
-  background: rgba(13, 27, 30, 0.78);
+  background: rgba(9, 21, 46, 0.78);
   font: 700 21px/1.2 var(--head);
   white-space: nowrap;
   opacity: 0;
