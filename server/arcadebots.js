@@ -151,6 +151,37 @@ export function memoryInput(course, p, brain, tick, level, rand) {
     z: ((brain.to.z - p.z) / d) * f,
   };
 }
+// Kursi ----------------------------------------------------------------------
+export function kursiInput(game, p, brain, tick, level, rand) {
+  if (p.out || p.sit || p.stun > 0) return idle();
+  const k = skill(level),
+    run = (x, z, pace) => {
+      const d = Math.hypot(x - p.x, z - p.z);
+      return d < 0.2
+        ? idle()
+        : { x: ((x - p.x) / d) * pace, z: ((z - p.z) / d) * pace };
+    };
+  if (game.phase !== 1) {
+    // Round and round, each at their own distance.
+    const r = 4.2 + (p.slot % 4) * 1.1,
+      a = Math.atan2(p.x, p.z) + 0.5;
+    brain.rush = 0;
+    return run(Math.sin(a) * r, Math.cos(a) * r, 0.62);
+  }
+  brain.rush ||= tick + (0.18 + rand() * 0.6) * TICK * k.slow;
+  if (tick < brain.rush) return idle();
+  if (tick >= (brain.next || 0)) {
+    brain.next = tick + (0.12 + rand() * 0.3) * TICK * k.slow;
+    let low = 1e9;
+    brain.to = null;
+    for (const s of game.stools) {
+      if (s[2] >= 0) continue;
+      const d = Math.hypot(s[0] - p.x, s[1] - p.z) + rand() * 3 * k.slow;
+      if (d < low) ((low = d), (brain.to = s));
+    }
+  }
+  return brain.to ? run(brain.to[0], brain.to[1], k.pace) : idle();
+}
 // Colour Riot ----------------------------------------------------------------
 export function paintInput(game, p, brain, tick, level, rand) {
   if (p.stun > 0) return idle();

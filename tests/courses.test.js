@@ -21,6 +21,7 @@ const OWN = [
   "gallery",
   "memory",
   "riot",
+  "kursi",
 ];
 COURSES.filter(
   (c, i) => i % n === k - 1 && !OWN.includes(c.type) && !OWN.includes(c.id),

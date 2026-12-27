@@ -61,7 +61,7 @@ const pick = (root, name, done) =>
       }),
   );
 const chosen = (id) =>
-  ["show", "knockout", "lastlight", "guards", "duo"].includes(id)
+  ["show", "knockout", "lastlight", "mela", "guards", "duo"].includes(id)
     ? { mode: id }
     : { mode: "single", map: id };
 
@@ -76,6 +76,7 @@ export function home() {
   ui.innerHTML = `<section class="hero"><h1>HEADLONG</h1><p>Twelve contestants. ${COURSES.length} obstacle courses. One very cold lake.</p>${party ? `<div class="party"><span><b>${party.name}</b>${party.text} 25% more coins in every match.</span>${party.plan ? '<button id="party">Play</button>' : ""}</div>` : ""}
   <label for="name">Your name</label><input id="name" maxlength="16" autocomplete="nickname" value="${esc(store("name") || "")}" placeholder="Player">
   <div class="row"><button class="${code ? "" : "go"}" id="solo">Play vs bots</button><button id="ranked">Ranked<small>${rankName()}</small></button><button id="rooms">Open rooms<i class="n"></i></button></div>
+  <button id="mela"><i>☾</i><span>Midnight Mela<small>Six games in one night. Twelve start, one is left.</small></span></button>
   <div class="row"><button id="create">Create room</button><form id="join"><input id="code" maxlength="5" placeholder="CODE" aria-label="Room code" value="${esc(code)}"><button class="${code ? "go" : ""}">Join</button></form></div>
   <div class="row ways${rookie ? " rookie" : ""}"><button id="daily" class="two">Daily race<small>${course(day.course).name}</small></button><button id="trial" class="two">Time trial<small>Beat your ghost</small></button><button id="practice" class="two${rookie ? " new" : ""}">Warm-up<small>${rookie ? "New? Start here" : "Learn the moves"}</small></button><button id="builder" class="two">Builder<small>Make a course</small></button></div></section>
   <section class="wardrobe"><button id="prev" aria-label="Previous contestant">‹</button><span>${who()}</span><button id="next" aria-label="Next contestant">›</button><button id="outfit">Outfit</button></section>
@@ -86,6 +87,10 @@ export function home() {
   listRooms().then((l) => {
     if (l?.length && $("#rooms .n")) $("#rooms .n").textContent = l.length;
   });
+  $("#mela").onclick = () => (
+    count("panel:mela"),
+    app.enter("solo", { settings: { mode: "mela", bots: 11 } })
+  );
   $("#create").onclick = () => app.enter("create");
   $("#join").onsubmit = (e) => (
     e.preventDefault(),
@@ -351,6 +356,18 @@ export function help() {
       [
         "Crown Chase",
         "Touch whoever wears the crown to take it. Longest reign wins.",
+      ],
+      [
+        "Midnight Mela",
+        "Six games in one night: the fair, spinning tops, stools, pictures, paint and the rickshaws. Whoever is out stays out.",
+      ],
+      [
+        "Kursi",
+        "Run while the music plays. When it stops, get onto a stool before the others do.",
+      ],
+      [
+        "Lattu",
+        "The tops wind up as time goes by. Stay between them, not in their way.",
       ],
       [
         "Rickshaw Rumble",

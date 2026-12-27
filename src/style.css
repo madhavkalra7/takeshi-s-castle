@@ -1101,6 +1101,48 @@ kbd {
 kbd:first-child {
   margin-left: 0;
 }
+/* One small lantern for each of the twelve, in Midnight Mela. */
+#lamps {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--t) + 118px);
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+}
+#lamps i {
+  width: 10px;
+  height: 14px;
+  border-radius: 45%;
+  background: #ffb347;
+  box-shadow: 0 0 9px 2px rgba(255, 160, 50, 0.75);
+  transition: all 0.8s;
+}
+#lamps i.off {
+  background: #1d2230;
+  box-shadow: none;
+  opacity: 0.7;
+}
+#mela {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  margin-top: 10px;
+  text-align: left;
+  color: #ffe9c2;
+  background: linear-gradient(100deg, #2a1440, #6b1f45 60%, #a83c2c);
+}
+#mela i {
+  font: normal 26px/1 "DM Sans";
+  color: #ffb347;
+}
+#mela small {
+  display: block;
+  font-weight: 500;
+  opacity: 0.85;
+}
 /* Where a shot goes, in the games with a trigger. */
 #aim {
   position: absolute;
@@ -2381,4 +2423,63 @@ body.hot #tags {
 }
 .missions .ok .bar i {
   background: #22a39a;
+}
+
+/* Low screens: the party and the Mela share a line above the rest. */
+@media (max-height: 700px) and (min-width: 561px) {
+  .hero {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 10px;
+  }
+  .hero > * {
+    width: 100%;
+  }
+  .hero h1 {
+    order: -3;
+    font-size: clamp(52px, 13vh, 92px);
+  }
+  .hero > p {
+    order: -2;
+    max-width: none;
+    margin: 6px 0 4px;
+  }
+  .hero .party,
+  #mela {
+    order: -1;
+    flex: 1;
+    width: auto;
+    min-width: 0;
+    min-height: 46px;
+    margin: 8px 0;
+    padding: 6px 10px;
+    gap: 8px;
+  }
+  .hero .party span {
+    font-size: 0;
+    line-height: 1.1;
+  }
+  .hero .party b {
+    font-size: 14px;
+  }
+  #mela {
+    font-size: 14px;
+  }
+  #mela small {
+    display: none;
+  }
+}
+@media (max-height: 700px) and (min-width: 721px) {
+  .hero .ways {
+    gap: 8px;
+  }
+  .hero .ways button {
+    min-width: 0;
+    padding-left: 4px;
+    padding-right: 4px;
+    font-size: 14px;
+  }
+  .hero .ways small {
+    font-size: 11.5px;
+  }
 }

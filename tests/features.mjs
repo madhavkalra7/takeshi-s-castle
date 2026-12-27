@@ -367,6 +367,8 @@ try {
     ],
     ["rumble", () => __hl.net.game?.length === 24 && __hl.arcade.view.cars],
     ["memory", () => !!document.querySelector("#sub .sign")],
+    ["lattu", () => __hl.arcade.view.tops?.count === 7],
+    ["kursi", () => __hl.net.game?.length > 2 && __hl.app.audio.paused],
     ["riot", () => __hl.arcade.view.tally().size > 5],
     [
       "statue",

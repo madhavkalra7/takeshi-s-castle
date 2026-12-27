@@ -7,6 +7,7 @@ import { score } from "./statue.js";
 import { YARD, YARD_BLOCKS } from "./drive.js";
 import * as floor from "./memory.js";
 import { HALF } from "./paint.js";
+import { FIELD } from "./kursi.js";
 // Every course runs towards -Z above a lake (water level y = 0).
 export const COURSES = [
   {
@@ -325,6 +326,25 @@ export const COURSES = [
     sky: "lakeside",
     time: 128,
     blurb: "Remember the pictures. All tiles but the right ones will drop.",
+  },
+  {
+    id: "lattu",
+    name: "Lattu",
+    type: "survival",
+    tops: true,
+    sky: "lakeside_sunrise",
+    time: 90,
+    blurb: "Giant spinning tops, faster and faster. Do not get flicked off.",
+  },
+  {
+    id: "kursi",
+    name: "Kursi",
+    type: "survival",
+    stools: true,
+    stay: true,
+    sky: "lakeside",
+    time: 170,
+    blurb: "When the music stops, find a stool. There is always one too few.",
   },
   {
     id: "riot",
@@ -2080,6 +2100,42 @@ const LAYOUT = {
     }
     b.reach = 7.6;
     b.ring = 5;
+  },
+  // Tops of all sizes, each on a round of its own. They wind up as they go.
+  lattu(b) {
+    b.cyl(0, b.y - 0.3, 0, 9.2, 0.6, "own");
+    const top = (cx, cz, far, r, w, ph, acc) =>
+      b.cyl(cx + far, b.y + r * 1.1, cz, r, r * 2.2, "own", {
+        hit: 9.5,
+        top: true,
+        motion: { k: "spin", c: [cx, cz], w, ph, acc, until: 75 },
+      });
+    const turn = b.r() * Math.PI * 2;
+    top(0, 0, 0.01, 1.35, 0.5, 0, 0.01);
+    for (let i = 0; i < 2; i++)
+      top(0, 0, 7.3, 0.85, 0.42, turn + i * Math.PI, 0.017);
+    for (let i = 0; i < 2; i++)
+      top(0, 0, 4.1, 0.75, -0.5, turn + 1 + i * Math.PI, 0.02);
+    // And one on each side that wanders from the middle to the edge.
+    // They begin near the middle, away from where people stand.
+    for (const s of [-1, 1])
+      top(
+        s * 4.4,
+        s * 1.2,
+        3.1,
+        0.6,
+        s * 0.7,
+        Math.atan2(s * 1.2, -s * 4.4) - s * 0.5,
+        0.022,
+      );
+    b.reach = 9.2;
+    b.ring = 5.7;
+  },
+  kursi(b) {
+    b.box(0, b.y - 0.25, 0, FIELD * 2 + 0.6, 0.5, FIELD * 2 + 0.6, "own");
+    b.court = [FIELD, FIELD];
+    b.reach = FIELD;
+    b.ring = 6;
   },
   riot(b) {
     b.box(0, b.y - 0.25, 0, HALF * 2 + 0.6, 0.5, HALF * 2 + 0.6, "own");

@@ -3,7 +3,7 @@
 import { COURSES } from "../shared/courses.js";
 // The music of Statue! has to stop once, and the catchers need a moment.
 for (const c of COURSES)
-  c.time = c.statue ? 40 : c.catch || c.type === "kabaddi" ? 15 : 8;
+  c.time = c.statue || c.stools ? 40 : c.catch || c.type === "kabaddi" ? 15 : 8;
 // The browsers of the test share one busy processor: time enough to vote.
 process.env.VOTE_SECONDS = 90;
 // A Google that believes everyone: the code it is given says who comes.

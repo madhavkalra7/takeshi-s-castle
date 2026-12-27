@@ -2,13 +2,14 @@
 // the shooting stall, the tiles with pictures and the floor full of paint.
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { paint } from "./scenes.js";
+import { bulbs, paint } from "./scenes.js";
 import { TICK } from "../shared/sim.js";
 import { YARD } from "../shared/drive.js";
 import { FAR, FULL, JET } from "../shared/rumble.js";
 import { KINDS, WIDE, targetsAt } from "../shared/gallery.js";
 import { HALF, N, TILE, cellPos } from "../shared/paint.js";
 import { SIGNS, tilePos, turnAt } from "../shared/memory.js";
+import { FIELD, STOOL } from "../shared/kursi.js";
 import { TEAMS } from "../shared/catalog.js";
 export const COLOURS = [
   0xe8432f, 0x1f8fe0, 0xf5b81f, 0x22a861, 0x9a4fd6, 0xf2762b, 0x16b3b0,
@@ -17,6 +18,7 @@ export const COLOURS = [
 const css = (hex) => "#" + hex.toString(16).padStart(6, "0"),
   M = new THREE.Matrix4(),
   Q = new THREE.Quaternion(),
+  QQ = new THREE.Quaternion(),
   P = new THREE.Vector3(),
   S = new THREE.Vector3(1, 1, 1),
   C = new THREE.Color(),
@@ -122,6 +124,95 @@ const starShape = () => {
     bevelSegments: 2,
   }).translate(0, 0, -0.15);
 };
+// A spinning top, one metre in radius, on its nail. White parts take a colour.
+const topShape = () => {
+  const lathe = (list, hex, k) =>
+    paint(
+      new THREE.LatheGeometry(
+        list.map(([x, y]) => new THREE.Vector2(x, y)),
+        24,
+      ),
+      hex,
+      k,
+    );
+  const g = [
+    lathe(
+      [
+        [0.07, -1],
+        [0.3, -0.72],
+        [0.78, -0.2],
+        [0.98, 0.18],
+      ],
+      0xffffff,
+    ),
+    lathe(
+      [
+        [0.98, 0.18],
+        [1, 0.36],
+        [0.9, 0.52],
+      ],
+      0xfff0c4,
+      1.1,
+    ),
+    lathe(
+      [
+        [0.9, 0.52],
+        [0.5, 0.74],
+        [0.16, 0.8],
+        [0.14, 1.05],
+        [0, 1.08],
+      ],
+      0xffffff,
+      0.9,
+    ),
+    tube(0.03, 0.05, 0.16, 0, -1.02, 0, 0xc9d2d8, 8),
+  ];
+  // Marks that show how it turns.
+  for (let i = 0; i < 4; i++) {
+    const a = (i / 4) * Math.PI * 2;
+    g.push(
+      paint(
+        new THREE.SphereGeometry(0.13, 8, 6)
+          .scale(1, 1, 0.5)
+          .rotateY(a)
+          .translate(Math.sin(a) * 0.97, 0.3, Math.cos(a) * 0.97),
+        0x1c2430,
+      ),
+    );
+  }
+  return mergeGeometries(g);
+};
+// A stool of cane: two rings, a waist and a woven seat.
+function stoolShape() {
+  const g = [
+    tube(0.46, 0.46, 0.1, 0, STOOL - 0.05, 0, 0xe8432f, 20),
+    tube(0.36, 0.36, 0.02, 0, STOOL + 0.01, 0, 0xf6e7c0, 20),
+    tube(0.18, 0.18, 0.02, 0, STOOL + 0.022, 0, 0xe8432f, 20),
+  ];
+  for (const y of [0.05, STOOL - 0.13])
+    g.push(
+      paint(
+        new THREE.TorusGeometry(0.42, 0.04, 6, 24)
+          .rotateX(Math.PI / 2)
+          .translate(0, y, 0),
+        0xd9a24a,
+      ),
+    );
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    for (const s of [-1, 1])
+      g.push(
+        paint(
+          new THREE.CylinderGeometry(0.022, 0.022, STOOL * 0.95, 5)
+            .rotateX(s * 0.55)
+            .translate(0, STOOL * 0.44, 0.36)
+            .rotateY(a),
+          0xe3b565,
+        ),
+      );
+  }
+  return mergeGeometries(g);
+}
 // The six pictures, 256 pixels wide each.
 const INK = ["#f59a1b", "#f7d022", "#8fb4ff", "#25b4e8", "#ee3f5c", "#37b34a"];
 export function sign(x, k, s) {
@@ -229,6 +320,7 @@ export class ArcadeView {
     this.group.clear();
     this.course = this.cars = this.jets = this.marks = null;
     this.floor = this.tiles = this.shown = null;
+    this.lamps = this.tops = this.stools = null;
   }
   many(g, n, mat = this.flat, tint = false) {
     const o = new THREE.InstancedMesh(g, mat, n);
@@ -252,7 +344,193 @@ export class ArcadeView {
     if (course.rumble) this.yard(course);
     else if (course.type === "gallery") this.stall(course);
     else if (course.quiz) this.board(course);
+    else if (course.tops) this.ring(course);
+    else if (course.stools) this.carpet(course);
     else if (course.type === "paint") this.canvas(course, round);
+  }
+  // Midnight Mela: a lantern for everybody who began the night, in a circle
+  // round the place. It goes dark when they are out.
+  lanterns(course, n) {
+    const y = course.topY,
+      R = Math.max(12.5, (course.reach || 9) + 3.2),
+      g = [],
+      small = [],
+      at = (i) => (i / n) * Math.PI * 2 + Math.PI / n;
+    this.lampAt = [];
+    for (let i = 0; i < n; i++) {
+      const a = at(i),
+        x = Math.sin(a) * R,
+        z = Math.cos(a) * R;
+      this.lampAt.push([x, y + 4.2, z]);
+      g.push(tube(0.08, 0.12, y + 9.6, x, (y + 5.2) / 2, z, 0x3a2a20, 8));
+      g.push(tube(0.02, 0.02, 0.6, x, y + 5, z, 0x3a2a20, 4));
+      // Little lights from pole to pole.
+      const b = at(i + 1);
+      for (let k = 0; k < 9; k++) {
+        const t = k / 9,
+          sag = Math.sin(t * Math.PI) * 0.7;
+        small.push([
+          x + (Math.sin(b) * R - x) * t,
+          y + 5.35 - sag,
+          z + (Math.cos(b) * R - z) * t,
+          [0xffb347, 0xff6b4a, 0x5fe0c8][k % 3],
+          (i * 9 + k) / 12,
+        ]);
+      }
+    }
+    this.group.add(new THREE.Mesh(mergeGeometries(g), this.flat));
+    this.group.add(bulbs(small, 0.3));
+    this.lamps = this.many(
+      new THREE.LatheGeometry(
+        [
+          [0.2, 0.62],
+          [0.44, 0.4],
+          [0.52, 0],
+          [0.44, -0.4],
+          [0.2, -0.62],
+        ].map(([a, b]) => new THREE.Vector2(a, b)),
+        14,
+      ),
+      n,
+      new THREE.MeshBasicMaterial({
+        toneMapped: false,
+        side: THREE.DoubleSide,
+      }),
+      true,
+    );
+    this.burning = -1;
+  }
+  glow(left, fx) {
+    if (!this.lamps || this.burning === left) return;
+    this.lampAt.forEach((p, i) => {
+      const on = i < left;
+      M.makeTranslation(...p);
+      this.lamps.setMatrixAt(i, M);
+      this.lamps.setColorAt(i, C.set(on ? 0xffa63d : 0x1d2230));
+      if (!on && i < this.burning)
+        fx.burst({ x: p[0], y: p[1], z: p[2] }, 14, 0x9aa3b5, 2);
+    });
+    this.burning = left;
+    this.lamps.instanceMatrix.needsUpdate = true;
+    this.lamps.instanceColor.needsUpdate = true;
+  }
+  // Lattu --------------------------------------------------------------------
+  ring(course) {
+    const y = course.topY,
+      g = [];
+    [9.2, 7.4, 5.6, 3.8, 2].forEach((r, i) =>
+      g.push(
+        tube(
+          r,
+          r,
+          0.6 + i * 0.008,
+          0,
+          y - 0.3 + i * 0.004,
+          0,
+          [0x8a3f2a, 0xe9c88c, 0x2f8f88, 0xe9c88c, 0xd9512c][i],
+          64,
+        ),
+      ),
+    );
+    const o = new THREE.Mesh(mergeGeometries(g), this.flat);
+    o.receiveShadow = this.lit;
+    this.group.add(o);
+    this.list = course.parts.filter((p) => p.top);
+    this.tops = this.many(topShape(), this.list.length, this.flat, true);
+    this.tops.castShadow = this.lit;
+  }
+  whirl(world, tick) {
+    this.list.forEach((p, i) => {
+      const a = world.poseAt(p, Math.floor(tick)),
+        b = world.poseAt(p, Math.floor(tick) + 1),
+        k = tick - Math.floor(tick),
+        x = a.x + (b.x - a.x) * k,
+        z = a.z + (b.z - a.z) * k,
+        lean = 0.13;
+      // Tops lean, and the lean goes round.
+      Q.setFromAxisAngle(
+        P.set(Math.sin(tick * 0.06 + i), 0, Math.cos(tick * 0.06 + i)),
+        lean,
+      );
+      Q.multiply(QQ.setFromAxisAngle(UP, tick * (0.42 - i * 0.02)));
+      M.compose(P.set(x, a.y, z), Q, S.setScalar(p.r));
+      this.tops.setMatrixAt(i, M);
+      this.tops.setColorAt(i, C.set(COLOURS[(i * 5) % 12]));
+    });
+    this.tops.instanceMatrix.needsUpdate = true;
+    this.tops.instanceColor.needsUpdate = true;
+  }
+  // Kursi --------------------------------------------------------------------
+  carpet(course) {
+    const y = course.topY,
+      L = FIELD * 2,
+      g = [box(L + 0.6, 1, L + 0.6, 0, y - 0.5, 0, 0x7a2436)];
+    // A rug with borders and a big flower.
+    [
+      [L - 0.8, 0xe3b04b],
+      [L - 1.5, 0x1f6f78],
+      [L - 3.2, 0xf3e3bd],
+      [L - 3.7, 0x9c2f42],
+    ].forEach(([w, hex], i) =>
+      g.push(box(w, 0.01, w, 0, y + 0.004 + i * 0.004, 0, hex)),
+    );
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      g.push(
+        paint(
+          new THREE.CylinderGeometry(1, 1, 0.01, 20)
+            .scale(0.55, 1, 1.5)
+            .translate(0, 0, 3)
+            .rotateY(a)
+            .translate(0, y + 0.022, 0),
+          i % 2 ? 0xe3b04b : 0x2f8f88,
+        ),
+      );
+    }
+    g.push(tube(1.4, 1.4, 0.01, 0, y + 0.026, 0, 0xf3e3bd, 30));
+    for (const s of [-1, 1]) {
+      g.push(
+        box(L + 0.6, 0.45, 0.25, 0, y + 0.22, s * (FIELD + 0.2), 0xe3b04b),
+      );
+      g.push(
+        box(0.25, 0.45, L + 0.6, s * (FIELD + 0.2), y + 0.22, 0, 0xe3b04b),
+      );
+    }
+    const o = new THREE.Mesh(mergeGeometries(g), this.flat);
+    o.receiveShadow = this.lit;
+    this.group.add(o);
+    this.stools = this.many(stoolShape(), 12);
+    this.stools.castShadow = this.lit;
+    this.halos = this.many(
+      new THREE.RingGeometry(0.62, 0.8, 30).rotateX(-Math.PI / 2),
+      12,
+      new THREE.MeshBasicMaterial({
+        color: 0xffd76a,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+  }
+  // list: [x, z, slot or -1], up: seconds since they came.
+  seats(list, up) {
+    const y = this.course.topY,
+      k = Math.min(1, up / 0.22),
+      beat = 1 + Math.sin(up * 9) * 0.08;
+    let free = 0;
+    list.forEach(([x, z, slot], i) => {
+      M.makeTranslation(x, y - (1 - k) * STOOL, z);
+      this.stools.setMatrixAt(i, M);
+      if (slot >= 0) return;
+      M.compose(P.set(x, y + 0.04, z), Q.identity(), S.set(beat, 1, beat));
+      this.halos.setMatrixAt(free++, M);
+    });
+    this.stools.count = list.length;
+    this.halos.count = free;
+    this.stools.instanceMatrix.needsUpdate = true;
+    this.halos.instanceMatrix.needsUpdate = true;
+    return free;
   }
   // Rickshaw Rumble ----------------------------------------------------------
   yard(course) {

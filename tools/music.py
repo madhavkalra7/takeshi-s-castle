@@ -45,6 +45,8 @@ DRUMS = {
  "samba": {LOWT: ".-------X---.-x-", SHAKER: "x..xx..xx..xx..x", AGOGO: "x-x---x-x-x---x-", TAMB: "--x-x--x--x-x---", RIM: "x-x-x--x-x-x-x--"},
  "epic": {KICK: "X-----x-X---x---", SNARE: "----X-------X-..", LOWT: "X-----x-X-------", HAT: "x-x-x-x-x-x-x-x-"},
  "easy": {KICK: "x-------x-----x-", RIM: "----x-------x---", SHAKER: "x-x-x-x-x-x-x-x-"},
+ "keherwa": {CONGA: "X---x-.-x---x-.-", LOWC: "--.---X---.---x-", LOWT: "X---------x-----", TRI: "------------.---"},
+ "dhol": {LOWT: "X--x--X---X-x---", CONGA: "--x--x--xx-x--xx", TAMB: "x-.-x-.-x-.-x-.-", RIM: "----x-------x---"},
  "none": {},
  # The grooves: sixteen steps with ghost notes, some two bars long.
  "funk": {KICK: "X--x------x--x--X-x-------xx--x-", SNARE: "----X--.-.--X--.----X--.-.--X-..", HAT: "x.x.x.x.x.x.x.--x.x.x.x.x.x.x.x-", OPEN: "--------------x-----------------", TAMB: "----x-------x---"},
@@ -168,6 +170,11 @@ SONGS = {
  "midnight": G(57, "minor", 92, "i9 iv9 i9 V7 i9 iv9 i9 V7/i9", "r:2 5:2 1':3 7:1 5:6 r:2|6:3 5:1 4:4 1:6 r:2|3:3 4:1 5:4 7:4 5:4|#7:4 5:4 4:2 2:4 r:2|#7,:2 2:2 4:2 2:2 1:6 r:2",
    "bVImaj7 bIIImaj7 iv9 V7 bVImaj7 bIIImaj7 iv9 V7/i9", "3':4 1':2 7:2 5:6 r:2|5:4 7:2 5:2 3:6 r:2|4:3 5:1 6:4 1':4 6:4|#7:6 2':2 5:6 r:2|#7:2 2':2 5:4 1':6 r:2",
    66, 11, [(26, "lazy", 56), (4, "bed", 48)], (32, "walk"), "brush", None, 48, shuffle=.34, kit=40, room=.65, oct=-1),
+ "mela": G(57, "minor", 84, "i i bVI V i i iv V/i", "r:4 5,:4 1:6 2:2|3:4 2:4 1:6 r:2|6,:4 1:4 3:6 2:2|#7,:8 2:4 r:4|#7,:4 2:4 1:6 r:2",
+   "iv i bVI V iv i bVI V/i", "4:6 5:2 6:4 4:4|5:6 3:2 1:8|6:4 5:4 3:4 1:4|2:8 #7,:4 r:4|5:4 #7,:4 1:6 r:2",
+   104, 71, [(46, "wide", 52), (20, "hold", 34)], (43, "long"), "keherwa", None, 48, room=.8, warm=8000),
+ "kursi": T(62, "mixo", 152, "I I bVII I I I bVII I", "5 5 6 5 3:2 1:2|3 5 1' 5 3:4|4 2 4 7 4:2 2:2|5 3 2 3 1:4|5 3 5 3 1:2 r:2",
+   "IV I bVII IV IV I bVII I", "6 4 6 1' 6:4|5 3 1 3 5:4|7 4 2 4 7:4|6 5 4 6 1':4|5 3 2 3 1:4", 21, 72, [(105, "eighth", 50), (25, "off", 50)], (32, "two"), "dhol", 72, None),
 }
 
 def chord(name, song):

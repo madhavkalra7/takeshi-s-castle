@@ -46,9 +46,11 @@ function headline(r) {
         ? " the match"
         : r.mode === "lastlight"
           ? " Last Light"
-          : r.keep
-            ? " the knockout"
-            : " the show"
+          : r.mode === "mela"
+            ? " the Mela"
+            : r.keep
+              ? " the knockout"
+              : " the show"
       : "";
   if (r.teams || r.side !== null) {
     const best = r.teams

@@ -8,6 +8,7 @@ import { FULL, LAST, Rumble } from "../shared/rumble.js";
 import { Gallery, STREAK, WIDE, targetsAt } from "../shared/gallery.js";
 import { N, Paint, cellAt, cellPos } from "../shared/paint.js";
 import { SIGNS, tilePos, turnAt } from "../shared/memory.js";
+import { Kursi } from "../shared/kursi.js";
 import { Room } from "../server/room.js";
 import { newBrain } from "../server/bots.js";
 
@@ -220,4 +221,51 @@ test("the trigger only works in games that have one, and counts as playing", () 
 test("the long modes end with the showdown", () => {
   for (const mode of ["show", "knockout"])
     assert.equal(match({ mode }).room.playlist.at(-1), "rumble");
+});
+test("Kursi: one stool too few, every time", () => {
+  const { course, players } = field("kursi", 5);
+  let random = 0;
+  const game = new Kursi(course, players, {
+    random: () => (random = (random * 7 + 0.31) % 1),
+  });
+  let t = 1,
+    left = 5;
+  while (left > 1) {
+    const news = [];
+    do news.push(...game.step(++t));
+    while (!news.length);
+    assert.equal(news[0].stop, left - 1);
+    assert.equal(game.stools.length, left - 1);
+    // All but the last one find theirs.
+    const on = players.filter((p) => !p.out);
+    on.slice(0, -1).forEach((p, i) => {
+      [p.x, p.z] = game.stools[i];
+    });
+    Object.assign(on.at(-1), { x: 99, z: 99 });
+    const end = [...game.step(++t), ...game.step(++t)].find((n) => n.end);
+    assert.deepEqual(end.end, [on.at(-1).slot]);
+    assert.ok(on[0].sit && on[0].y > course.topY + 0.3);
+    left--;
+    for (;;) if (game.step(++t).some((n) => n.play)) break;
+    assert.ok(!on[0].sit && !game.stools.length);
+  }
+});
+test("Midnight Mela: six games by night, from twelve to one", () => {
+  for (let n = 0; n < 4; n++) {
+    const { room, me } = match({ mode: "mela" });
+    me.bot = true;
+    me.brain = newBrain("hard");
+    const left = [];
+    for (;;) {
+      assert.equal(room.weather, "night");
+      for (let i = 0; i < 300 * TICK && room.phase === "play"; i++)
+        room.advance();
+      assert.equal(room.phase, "results");
+      left.push(room.last.table.filter((m) => m.through).length);
+      if (room.last.final) break;
+      room.wait = 0;
+      room.advance();
+    }
+    assert.deepEqual(left, [10, 8, 6, 4, 3, 1].slice(0, left.length));
+  }
 });

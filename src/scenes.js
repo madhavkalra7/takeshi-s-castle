@@ -33,7 +33,7 @@ const box = (w, h, d, x, y, z, hex, k) =>
     paint(new THREE.SphereGeometry(r, 14, 10).translate(x, y, z), hex, k);
 
 // Little lamps that run round in turns: position, colour, phase.
-function bulbs(list, size = 0.5) {
+export function bulbs(list, size = 0.5) {
   const g = new THREE.BufferGeometry();
   g.setAttribute(
     "position",

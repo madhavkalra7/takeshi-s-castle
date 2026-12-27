@@ -14,6 +14,14 @@ import { nameOf } from "./ui/results.js";
 const D = new THREE.Vector3();
 const label = (el, text) =>
   el && el.textContent !== text && (el.textContent = text);
+// How many of those who began the night are still in it.
+export function burning() {
+  const { net, lobby } = app;
+  return lobby.members.filter(
+    (m) =>
+      !m.gone && !(m.id === net.id ? net.me : net.ghosts.get(m.id)?.p)?.out,
+  ).length;
+}
 export class Arcade {
   // stage: {scene, camera, net, input, audio, fx, cam, commentary}
   constructor(stage) {
@@ -25,6 +33,7 @@ export class Arcade {
         S.on(event, (d) => this.course && !app.results && fn(d));
     on("fire", (d) => this.fired(d));
     on("soak", (d) => this.soaked(d));
+    on("kursi", (d) => this.called(d));
     on("splat", (d) => this.splashed(d));
     // Paint may arrive while the round still loads.
     S.on("paint", (list) => {
@@ -38,6 +47,8 @@ export class Arcade {
     return !!(
       course?.rumble ||
       course?.quiz ||
+      course?.tops ||
+      course?.stools ||
       ["gallery", "paint"].includes(course?.type)
     );
   }
@@ -53,6 +64,8 @@ export class Arcade {
     this.course = course;
     this.view.teams = !!round.teams;
     this.view.build(course, tier, round);
+    if (round.mode === "mela")
+      this.view.lanterns(course, app.lobby.members.length);
     for (let i = 0; i < this.early.length; i += 2)
       this.view.daub(this.early[i], this.early[i + 1]);
     this.early = [];
@@ -63,6 +76,7 @@ export class Arcade {
     // The floor matters more than the view.
     if (course.quiz) this.input.pitch = 0.62;
     if (course.type === "paint") this.input.pitch = 0.55;
+    if (course.tops || course.stools) this.input.pitch = 0.5;
     this.faced = course.type === "gallery";
     if (course.type === "gallery")
       ((this.input.pitch = 0.16), (this.input.yaw = Math.PI));
@@ -197,6 +211,45 @@ export class Arcade {
     if (mine) banner("SMASHED!", member(d.to)?.name || "", 1300);
     if (own || mine) commentary.say("boom");
   }
+  // Kursi: what the server says about the stools.
+  called(d) {
+    const { net, audio, input } = this;
+    if (d.stop) {
+      audio.play("gong", 0.45, 1.5);
+      input.rumble(0.4, 120);
+      if (!net.me?.out)
+        banner("GRAB A STOOL!", d.stop === 1 ? "Only one" : "", 1000);
+    } else if (d.seat !== undefined) {
+      const own = d.seat === net.id;
+      audio.any(["wood01", "wood02"], own ? 0.9 : 0.35, 1.1, this.at(d.seat));
+      if (own) banner("SAFE!", "", 800);
+    } else if (d.end) {
+      audio.play("crowd_ooh", 0.5);
+      if (d.end.length) say(`No stool for ${d.end.map(nameOf).join(" and ")}`);
+    }
+  }
+  chairs(tick, g, sub) {
+    const { net, view, audio } = this,
+      [phase = 0, at = 0, ...rest] = g,
+      list = [];
+    for (let i = 0; i < rest.length; i += 3) list.push(rest.slice(i, i + 3));
+    const free = view.seats(list, Math.max(0, tick - at) / TICK);
+    audio.pause(phase !== 0 && net.tick > 0 && !app.results);
+    if (app.results) return;
+    label(
+      sub,
+      net.tick < 0
+        ? "Listen to the music"
+        : phase === 0
+          ? "Keep moving…"
+          : phase === 1
+            ? net.me?.sit
+              ? "You have one"
+              : `${free} free`
+            : "",
+    );
+    sub?.classList.toggle("low", phase === 1 && !net.me?.sit);
+  }
   splashed({ id, x, z }) {
     const own = id === this.net.id,
       m = member(id),
@@ -239,6 +292,7 @@ export class Arcade {
       this.input.yaw = Math.atan2(-net.me.x, -net.me.z);
     }
     this.trigger(tick);
+    if (view.lamps) view.glow(burning(), fx);
     const g = net.game || [],
       by = new Map(),
       me = member(net.id),
@@ -288,6 +342,8 @@ export class Arcade {
           : this.leader(by, (slot) => (m) => m.slot === slot),
       );
     } else if (course.quiz) this.remember(tick, sub);
+    else if (course.tops) view.whirl(net.world, Math.max(0, tick));
+    else if (course.stools) this.chairs(tick, g, sub);
     else {
       view.buckets(g);
       if (app.results) return;

@@ -18,10 +18,12 @@ const LISTS = {
 };
 const turns = new Map();
 // The pull of the rope and the finale live from their own music.
-const OWN = ["tug", "lighthouse"];
+const OWN = ["tug", "lighthouse", "kursi"];
 let race = 0;
-export function tuneFor(place) {
+export function tuneFor(place, mode) {
   if (OWN.includes(place)) return place;
+  // One tune for the whole night, but for the stools and the showdown.
+  if (mode === "mela" && place !== "rumble") return "mela";
   const n = turns.get(place) ?? 0;
   turns.set(place, n + 1);
   if (LISTS[place]) return LISTS[place][n % LISTS[place].length];

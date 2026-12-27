@@ -90,6 +90,8 @@ const MOOD = {
   rumble: { sun: 0xffd08a, fog: 0xe8cfa6, power: 4.4, exposure: 1.1 },
   gallery: { sun: 0xfff0d2, fog: 0xc8dfe6, power: 4.4 },
   memory: { sun: 0xf3ecff, fog: 0xc3d0e6, power: 4.0 },
+  lattu: { sun: 0xffdca8, fog: 0xe2cfb2, power: 4.3, exposure: 1.08 },
+  kursi: { sun: 0xfff0d0, fog: 0xd2dce0, power: 4.4 },
   riot: { sun: 0xffe6c0, fog: 0xe9d6c6, power: 4.4, exposure: 1.08 },
   longhaul: { sun: 0xffd49c, fog: 0xe4cda8, power: 4.4, exposure: 1.1 },
 };

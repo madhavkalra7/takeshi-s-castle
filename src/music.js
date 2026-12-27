@@ -40,4 +40,6 @@ export const LOOPS = {
   neosoul: 106.666667,
   pfunk: 97.959184,
   midnight: 104.347823,
+  mela: 114.285714,
+  kursi: 63.157891,
 };

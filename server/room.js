@@ -30,9 +30,11 @@ import { Statue, music } from "../shared/statue.js";
 import { Rumble } from "../shared/rumble.js";
 import { Gallery } from "../shared/gallery.js";
 import { Paint } from "../shared/paint.js";
+import { Kursi } from "../shared/kursi.js";
 import { kabaddiInput, statueInput } from "./kabaddibots.js";
 import {
   galleryShot,
+  kursiInput,
   memoryInput,
   paintInput,
   rumbleInput,
@@ -70,18 +72,19 @@ const DIFFICULTY = ["easy", "normal", "hard"];
 // Rooms for one: started, restarted and left as the player likes.
 const SOLO = ["practice", "daily", "trial"];
 // Modes of several rounds.
-const LONG = ["show", "knockout", "lastlight", "ranked"];
+const LONG = ["show", "knockout", "lastlight", "mela", "ranked"];
 // A ranked match starts by itself: seconds to wait for more people, and how long
 // it takes once somebody has joined.
 const GATHER = Number(process.env.RANKED_WAIT) || 20;
 // Everything that is a mode rather than a course.
 const WHOLE = [...LONG, "guards", "duo"];
 // Those in which people drop out.
-const CUT = ["knockout", "lastlight"];
+const CUT = ["knockout", "lastlight", "mela"];
 // Knockout: the share of the field that is left after each round but the last.
 const LEFT = {
   knockout: [0.67, 0.42, 0.25],
   lastlight: [0.84, 0.67, 0.5, 0.34, 0.25],
+  mela: [0.84, 0.67, 0.5, 0.34, 0.25],
 };
 // Last Light: always the same six stages, from the morning to the night.
 const STAGES = [
@@ -92,6 +95,8 @@ const STAGES = [
   ["tubrun", "clear"],
   ["lighthouse", "night"],
 ];
+// Midnight Mela: one night at the fair, six games, and nobody comes back.
+const MELA = ["fair", "lattu", "kursi", "memory", "riot", "rumble"];
 // Time trials are run on one layout for ever, so that times can be compared.
 const TRIAL_SEED = 4242;
 const any = (list) => list[randomInt(list.length)];
@@ -420,6 +425,7 @@ export class Room {
         ).id,
         races[1].id,
       ];
+    if (s.mode === "mela") return [...MELA];
     if (s.mode === "lastlight") return STAGES.map(([id]) => id);
     if (s.mode === "knockout")
       return [
@@ -537,6 +543,7 @@ export class Room {
     this.weather =
       this.challenge?.weather ??
       (this.settings.mode === "lastlight" ? STAGES[this.round - 1][1] : null) ??
+      (this.settings.mode === "mela" ? "night" : null) ??
       this.outlook ??
       (this.solo ? "clear" : set === "mixed" ? forecast(this.weather) : set);
     this.outlook = null;
@@ -580,6 +587,8 @@ export class Room {
         m.stooge ? this.course.stooge : m.guard || 0,
       );
       if (m.team !== null) m.p.team = m.team;
+      // Time to look round before the first top arrives.
+      if (this.course.tops) m.p.safe = 6;
       if (m.guard) Object.assign(m.p, { guard: 1, pace: 1.06, yaw: 0 });
       // The runners are in this together.
       if (this.settings.mode === "guards") m.p.team = +!!m.guard;
@@ -630,6 +639,9 @@ export class Room {
       this.course.type === "paint"
         ? new Paint(this.course, this.players)
         : null;
+    this.kursi = this.course.stools
+      ? new Kursi(this.course, this.players, { keep: this.keep })
+      : null;
     this.tug = rope ? new Tug(this.course, this.players) : null;
     this.match = kick
       ? new Football(this.course, this.players, {
@@ -783,6 +795,7 @@ export class Room {
       const yaw = rumbleShot(this.rumble, ...args);
       if (yaw !== null) this.fire(m, { yaw });
     } else if (this.paint) brain.does = paintInput(this.paint, ...args);
+    else if (this.kursi) brain.does = kursiInput(this.kursi, ...args);
     else if (this.course.quiz) brain.does = memoryInput(this.course, ...args);
     else return false;
     return true;
@@ -962,6 +975,12 @@ export class Room {
           to: this.idOf(n.to),
         });
     } else if (!this.gallery) separate(this.players);
+    for (const n of this.kursi?.step(t) || [])
+      this.emit(null, "kursi", {
+        ...n,
+        ...(n.seat !== undefined && { seat: this.idOf(n.seat) }),
+        ...(n.end && { end: n.end.map((s) => this.idOf(s)) }),
+      });
     if (this.paint) {
       for (const [slot, x, z] of this.paint.step(t))
         this.emit(null, "splat", { id: this.idOf(slot), x, z });
@@ -1068,7 +1087,8 @@ export class Room {
     // Survival ends when only one contestant, or one side, is left.
     return this.settings.teams
       ? new Set(active.map((p) => p.team)).size < 2
-      : active.length <= (this.players.length > 1 ? 1 : 0);
+      : // A knockout is decided as soon as only those are left who go on.
+        active.length <= Math.max(this.players.length > 1 ? 1 : 0, this.keep);
   }
   finishRound() {
     const { course: c, tug, match, solo } = this,
@@ -1518,7 +1538,7 @@ export class Room {
     if (this.match) s.g = this.match.state();
     if (this.crown) s.g = this.crown.state();
     if (this.boss) s.g = this.boss.state();
-    const arcade = this.rumble || this.gallery || this.paint;
+    const arcade = this.rumble || this.gallery || this.paint || this.kursi;
     if (arcade) s.g = arcade.state();
     if (this.bomb) s.g = this.bomb.state();
     if (this.catch) s.g = this.catch.state();

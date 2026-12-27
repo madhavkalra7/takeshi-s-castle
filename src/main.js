@@ -449,7 +449,7 @@ async function startRound(info) {
   pace = app.rate;
   app.screen = "play";
   // Every course has a tune of its own, and takes turns with the funky ones.
-  audio.music(tuneFor(course.id));
+  audio.music(tuneFor(course.id, info.mode));
   audio.dunk(0);
   audio.crowd(0.55);
   if (first && !same) audio.play("horn", 0.5);
@@ -943,7 +943,15 @@ S.on("out", (d) => {
   );
   if (d.id === net.id)
     banner(
-      wet ? "TOO SLOW" : blown ? "BOOM!" : "SPLASHED OUT",
+      wet
+        ? "TOO SLOW"
+        : blown
+          ? "BOOM!"
+          : net.course?.stools
+            ? "NO STOOL"
+            : net.course?.rumble
+              ? "POT SMASHED"
+              : "SPLASHED OUT",
       `${d.left} still in`,
     );
   audio.play("crowd_ooh", 0.5);
