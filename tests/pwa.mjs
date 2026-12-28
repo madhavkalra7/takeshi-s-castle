@@ -1,5 +1,6 @@
 // The installable side of the built game: install checks, opening without a
 // connection, updates, full screen and rotation. Needs `npm run build` first.
+import { copyFile, readFile, rm, writeFile } from "node:fs/promises";
 import assert from "node:assert/strict";
 import { chromium } from "@playwright/test";
 import { startServer } from "./helpers.js";
@@ -148,6 +149,29 @@ try {
   await page.tap("#solo");
   await page.tap("#modal [data-map=splinter]");
   await page.waitForFunction(() => __hl.screen === "play" && __hl.net.me);
+  await page.evaluate(() => __hl.app.leave());
+  await page.waitForFunction(() => __hl.screen === "home");
+
+  // A new release: the open page notices and starts again with it by itself.
+  const html = await readFile("dist/index.html", "utf8"),
+    css = html.match(/\/assets\/index-[^"]+\.css/)[0];
+  try {
+    await copyFile("dist" + css, "dist/assets/index-next.css");
+    await writeFile(
+      "dist/index.html",
+      html.replaceAll(css, "/assets/index-next.css"),
+    );
+    server.stop();
+    await new Promise((r) => server.child.once("exit", r));
+    server = await startServer(PORT);
+    await page.waitForSelector('link[href="/assets/index-next.css"]', {
+      state: "attached",
+    });
+    await home(page);
+  } finally {
+    await writeFile("dist/index.html", html);
+    await rm("dist/assets/index-next.css", { force: true });
+  }
   await page.context().close();
 
   // iPhone has no install prompt, so the button explains the steps.

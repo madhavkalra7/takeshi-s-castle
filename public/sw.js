@@ -1,9 +1,11 @@
 // Keeps the game's files on the phone, so it opens fast, and opens at all on a
 // bad connection or while the server is still waking up. Playing needs the
 // server: nothing here touches /socket.io or /health.
-const PAGE = "hl-page-1",
+const PAGE = "hl-page-2",
   CODE = "hl-code-1",
   GAME = "hl-game-3";
+// Hosts that are waking up may answer with a page of their own.
+const ours = (text) => text.includes("/assets/");
 const good = (r) => r && r.status === 200 && r.type === "basic";
 const put = async (name, key, res) => {
   try {
@@ -11,7 +13,7 @@ const put = async (name, key, res) => {
   } catch {} // Storage full: carry on without a copy.
 };
 
-async function page() {
+async function page(event) {
   const cache = await caches.open(PAGE),
     old = await cache.match("/");
   const fresh = fetch("/", { cache: "no-cache" }).then(async (r) => {
@@ -20,12 +22,18 @@ async function page() {
       return r;
     }
     const text = await r.clone().text();
+    if (!ours(text)) {
+      if (old) throw new Error("server not ready");
+      return r;
+    }
     // A new release: its code has new names, so the old copies can go.
     if (old && (await old.clone().text()) !== text) await caches.delete(CODE);
     await put(PAGE, "/", r.clone());
     return r;
   });
   if (!old) return fresh;
+  // Goes on after the old page was shown, or the new one would never arrive.
+  event.waitUntil(fresh.catch(() => {}));
   const late = new Promise((ok) => setTimeout(ok, 4000, old.clone()));
   return Promise.race([fresh.catch(() => old.clone()), late]);
 }
@@ -65,6 +73,7 @@ self.addEventListener("install", (e) =>
       const r = await fetch("/", { cache: "no-cache" });
       if (!good(r)) throw new Error("server not ready");
       const text = await r.clone().text();
+      if (!ours(text)) throw new Error("server not ready");
       await put(PAGE, "/", r);
       await (
         await caches.open(CODE)
@@ -76,10 +85,17 @@ self.addEventListener("install", (e) =>
 self.addEventListener("activate", (e) =>
   e.waitUntil(
     (async () => {
+      let stale = false;
       for (const k of await caches.keys())
-        if (k.startsWith("hl-") && ![PAGE, CODE, GAME].includes(k))
+        if (k.startsWith("hl-") && ![PAGE, CODE, GAME].includes(k)) {
+          stale ||= k.startsWith("hl-page-");
           await caches.delete(k);
+        }
       await self.clients.claim();
+      // Pages from before src/update.js cannot renew themselves.
+      if (stale)
+        for (const c of await self.clients.matchAll({ type: "window" }))
+          c.navigate(c.url).catch(() => {});
     })(),
   ),
 );
@@ -88,7 +104,7 @@ self.addEventListener("fetch", (e) => {
     url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== location.origin) return;
   if (request.mode === "navigate") {
-    if (url.pathname === "/") e.respondWith(page());
+    if (url.pathname === "/") e.respondWith(page(e));
   } else if (request.headers.has("range")) return;
   else if (url.pathname.startsWith("/assets/")) e.respondWith(code(request));
   else if (url.pathname.startsWith("/game/")) e.respondWith(game(e));

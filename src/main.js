@@ -86,6 +86,7 @@ import { push } from "./push.js";
 import { stageView } from "./ui/wardrobe.js";
 // After every other sheet: the look of buttons, panels and the menu.
 import "./skin.css";
+import { lookForUpdate } from "./update.js";
 
 const { audio, input, net, people } = app,
   tags = $("#tags"),
@@ -789,6 +790,14 @@ S.on("friend", ({ name, now }) =>
 S.on("connect", async () => {
   net.probe();
   linked();
+  // At the menu, with nothing open and nobody typing.
+  lookForUpdate(
+    () =>
+      app.screen === "home" &&
+      !app.lobby &&
+      !$("#modal").classList.contains("on") &&
+      !document.activeElement?.matches("input"),
+  );
   account.hello().then(() => push.sync());
   // An invite link to a different room wins over an old seat in this tab.
   const s = session(),
