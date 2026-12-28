@@ -192,6 +192,23 @@ test("Knockout: a shared last place standing is a shared title", () => {
     two.map((m) => m.id).sort(),
   );
 });
+test("Knockout: level at the cut, but only one of them goes on", () => {
+  const { room } = make({}, { mode: "knockout" });
+  room.playlist = ["sweep", "sweep"];
+  room.round = 0;
+  room.seats = 12;
+  room.nextRound();
+  room.keep = 8;
+  while (room.tick < 1) room.advance();
+  // Seven stay, five fall at the same moment.
+  room.members.forEach((m, i) => i > 6 && (m.p.out = 5));
+  room.endAt = room.tick + 1;
+  const { table } = finish(room),
+    inn = table.filter((m) => m.through);
+  assert.equal(inn.length, 8);
+  const low = Math.min(...inn.map((m) => m.score));
+  assert.ok(table.every((m) => m.through || m.score < low));
+});
 test("Knockout: people who are out watch, newcomers too", () => {
   const { room, me } = make({}, { mode: "knockout" }),
     ben = room.members.find((m) => m.bot);

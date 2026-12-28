@@ -1198,6 +1198,8 @@ export class Room {
         // Whoever shares the first place of the last round shares the title.
         m.through = this.keep > 1 ? i < this.keep : m.place === 1;
         m.gone = !m.through;
+        // Level with somebody at the cut, but only one of them goes on.
+        if (m.gone && this.keep > 1) m.place = Math.max(m.place, this.keep + 1);
         m.fell = m.place;
         m.score = 1000 - m.place;
       });
